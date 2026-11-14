@@ -17,6 +17,96 @@
     </DrawingBrush.Drawing>
   </DrawingBrush>
 
+  <Style x:Key="PetScrollButton" TargetType="RepeatButton">
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RepeatButton">
+          <Border x:Name="Button" Background="Transparent" CornerRadius="4">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Accent}"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Button" Property="Background" Value="{StaticResource Outline}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="PetScrollPage" TargetType="RepeatButton">
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="Template">
+      <Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="PetScrollThumb" TargetType="Thumb">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Thumb">
+          <Border Background="Transparent">
+            <Border x:Name="Handle" Margin="2" CornerRadius="4" Background="#9A4A63"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Handle" Property="Background" Value="{StaticResource Accent}"/></Trigger>
+            <Trigger Property="IsDragging" Value="True"><Setter TargetName="Handle" Property="Background" Value="#EE94AC"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType="ScrollBar">
+    <Setter Property="Width" Value="16"/>
+    <Setter Property="MinWidth" Value="0"/>
+    <Setter Property="MinHeight" Value="0"/>
+    <Setter Property="Background" Value="#1C141E"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ScrollBar">
+          <Border Background="{TemplateBinding Background}" CornerRadius="6">
+            <Grid>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <RepeatButton x:Name="Previous" Grid.Column="1" Height="16" Content="▴"
+                            Command="ScrollBar.LineUpCommand" Style="{StaticResource PetScrollButton}"/>
+              <Track x:Name="PART_Track" Grid.Row="1" Grid.Column="1" IsDirectionReversed="True"
+                     Orientation="{TemplateBinding Orientation}" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                     ViewportSize="{TemplateBinding ViewportSize}" Value="{TemplateBinding Value}">
+                <Track.DecreaseRepeatButton>
+                  <RepeatButton x:Name="PagePrevious" Command="ScrollBar.PageUpCommand" Style="{StaticResource PetScrollPage}"/>
+                </Track.DecreaseRepeatButton>
+                <Track.Thumb><Thumb Style="{StaticResource PetScrollThumb}"/></Track.Thumb>
+                <Track.IncreaseRepeatButton>
+                  <RepeatButton x:Name="PageNext" Command="ScrollBar.PageDownCommand" Style="{StaticResource PetScrollPage}"/>
+                </Track.IncreaseRepeatButton>
+              </Track>
+              <RepeatButton x:Name="Next" Grid.Row="2" Grid.Column="1" Height="16" Content="▾"
+                            Command="ScrollBar.LineDownCommand" Style="{StaticResource PetScrollButton}"/>
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Orientation" Value="Horizontal">
+              <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
+              <Setter TargetName="Previous" Property="Grid.Row" Value="1"/><Setter TargetName="Previous" Property="Grid.Column" Value="0"/>
+              <Setter TargetName="Next" Property="Grid.Row" Value="1"/><Setter TargetName="Next" Property="Grid.Column" Value="2"/>
+              <Setter TargetName="Previous" Property="Width" Value="16"/><Setter TargetName="Previous" Property="Height" Value="Auto"/>
+              <Setter TargetName="Next" Property="Width" Value="16"/><Setter TargetName="Next" Property="Height" Value="Auto"/>
+              <Setter TargetName="Previous" Property="Content" Value="◂"/><Setter TargetName="Next" Property="Content" Value="▸"/>
+              <Setter TargetName="Previous" Property="Command" Value="ScrollBar.LineLeftCommand"/>
+              <Setter TargetName="Next" Property="Command" Value="ScrollBar.LineRightCommand"/>
+              <Setter TargetName="PagePrevious" Property="Command" Value="ScrollBar.PageLeftCommand"/>
+              <Setter TargetName="PageNext" Property="Command" Value="ScrollBar.PageRightCommand"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <Trigger Property="Orientation" Value="Horizontal"><Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="16"/></Trigger>
+    </Style.Triggers>
+  </Style>
+
   <Style x:Key="PetContextMenu" TargetType="ContextMenu">
     <Setter Property="Foreground" Value="{StaticResource Ink}"/>
     <Setter Property="FontFamily" Value="Microsoft YaHei UI"/>
