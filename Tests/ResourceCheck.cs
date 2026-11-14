@@ -1,0 +1,78 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+
+internal static class ResourceCheck
+{
+    [STAThread] static int Main()
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        try
+        {
+            Require(ReferenceEquals(AppResources.Theme("DialogTheme.xaml"), AppResources.Theme("DialogTheme.xaml")), "Theme dictionary reused");
+            var icon = AppResources.Image("AppIcon.ico");
+            Require(icon.IsFrozen && icon.PixelWidth == 256 && ReferenceEquals(icon, AppResources.Image("AppIcon.ico")), "Cached high-resolution ICO image");
+            Require(!typeof(PetWindow).Assembly.GetManifestResourceNames().Contains("AppIcon.png"), "Full-size icon master is not embedded twice");
+            var rabbit = AppResources.Image("Rabbit.png", 256);
+            Require(rabbit.PixelWidth == 256 && rabbit.IsFrozen && ReferenceEquals(rabbit, AppResources.Image("Rabbit.png", 256)), "Rabbit decoded once at effect resolution");
+            foreach (var look in PetAppearance.All)
+                Require(look.Image.PixelWidth >= 1024 && look.Image.IsFrozen && ReferenceEquals(look.Image, AppResources.Image(look.ResourceName)), "Original artwork resolution preserved: " + look.Id);
+            Console.WriteLine("PASS cached themes/icon/effect image and all eight original-resolution character images");
+
+            string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "resource-check");
+            var storage = new ChatStorage(root);
+            storage.SaveDraft("same draft");
+            string draft = Path.Combine(root, "draft.txt");
+            DateTime marker = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(draft, marker);
+            storage.SaveDraft("same draft");
+            Require(File.GetLastWriteTimeUtc(draft) == marker, "Unchanged draft is not rewritten");
+            storage.SaveDraft("changed draft");
+            Require(File.ReadAllText(draft) == "changed draft", "Changed draft is persisted");
+
+            storage.SaveSettings(new ChatSettings { ServiceUrl = "http://localhost/v1", Model = "test" });
+            var turns = Enumerable.Range(0, 101).Select(i => new ChatTurn { User = "question " + i, Assistant = "reply " + i }).ToList();
+            storage.SaveHistory(turns);
+            var model = new PendingModel();
+            using (var session = new ChatSession(storage, model))
+            {
+                Require(ReferenceEquals(session.History, session.History), "History view is not allocated repeatedly");
+                var transcript = new ChatTranscriptView();
+                Require(transcript.Refresh(session) && transcript.Children.Count == 100, "Visible history stays bounded at 100 pairs");
+                var first = transcript.Children[0]; var second = transcript.Children[1];
+                Require(!transcript.Refresh(session) && ReferenceEquals(first, transcript.Children[0]), "Unchanged history preserves existing controls");
+                Task pending = session.SendAsync("new question");
+                Require(transcript.Refresh(session) && transcript.Children.Count == 101 && ReferenceEquals(first, transcript.Children[0]), "Waiting message does not rebuild completed history");
+                model.Result.SetResult("new reply");
+                while (!pending.IsCompleted)
+                {
+                    var frame = new DispatcherFrame();
+                    Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate { frame.Continue = false; }));
+                    Dispatcher.PushFrame(frame);
+                }
+                pending.GetAwaiter().GetResult();
+                Require(transcript.Refresh(session) && transcript.Children.Count == 100 && ReferenceEquals(second, transcript.Children[0]), "Appending one turn only removes the oldest visible turn");
+                Require(session.History.Count == 102 && storage.LoadHistory().Count == 102, "Full local history retained");
+                session.ClearHistory(); transcript.Refresh(session);
+                Require(transcript.Children.Count == 1 && transcript.Children[0] is TextBlock, "Clear renders empty state correctly");
+            }
+            Console.WriteLine("PASS unchanged draft write suppression and incremental transcript rendering without losing stored history");
+            app.Shutdown(); return 0;
+        }
+        catch (Exception e) { Console.Error.WriteLine(e); app.Shutdown(); return 1; }
+    }
+    static void Require(bool yes, string message) { if (!yes) throw new InvalidOperationException(message); }
+    sealed class PendingModel : IChatModelClient
+    {
+        internal readonly TaskCompletionSource<string> Result = new TaskCompletionSource<string>();
+        public Task<string> ReplyAsync(ChatSettings settings, IList<ChatMessage> messages, CancellationToken token) { return Result.Task; }
+        public Task<IList<string>> ModelsAsync(ChatSettings settings, CancellationToken token) { return Task.FromResult<IList<string>>(new string[0]); }
+        public void Dispose() { }
+    }
+}

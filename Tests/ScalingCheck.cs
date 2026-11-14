@@ -1,0 +1,236 @@
+using System;
+using System.Collections;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+internal static class ScalingCheck
+{
+    const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    static string output = AppDomain.CurrentDomain.BaseDirectory;
+
+    [STAThread]
+    static int Main()
+    {
+        try
+        {
+            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            string preferences = Path.Combine(output, "scaling-preferences.txt");
+            File.WriteAllLines(preferences, new[] { "False", "False", "portrait-original", "0" });
+            var pet = new PetWindow(preferences);
+            Require((int)Get(pet, "scalePercent") == 100, "Legacy preferences must default to 100%");
+            pet.Show();
+            Pump(40);
+            Rect work = SystemParameters.WorkArea;
+            pet.Left = work.Left + work.Width / 2 - pet.Width / 2;
+            pet.Top = work.Bottom - pet.Height - 30;
+            double center = pet.Left + pet.Width / 2;
+            double bottom = pet.Top + pet.Height;
+            Call(pet, "StartCountdown", TimeSpan.FromMinutes(5));
+            object deadline = Get(pet, "deadline");
+            foreach (PetAppearance appearance in PetAppearance.All)
+            {
+                Call(pet, "SetAppearance", appearance);
+                for (int percent = 20; percent <= 120; percent += 10)
+                {
+                    Call(pet, "SetScalePercent", percent);
+                    Pump(15);
+                    double factor = percent / 100.0;
+                    Near(pet.ActualWidth, 300 * factor, "Window width");
+                    Near(pet.ActualHeight, 440 * factor, "Window height");
+                    Near(pet.Left + pet.Width / 2, center, "Horizontal anchor");
+                    Near(pet.Top + pet.Height, bottom, "Feet anchor");
+                    var sprite = (Image)Get(pet, "sprite");
+                    var screen = (Grid)Get(pet, "screen");
+                    var transform = sprite.TransformToAncestor(pet);
+                    Rect bounds = transform.TransformBounds(new Rect(0, 0, sprite.ActualWidth, sprite.ActualHeight));
+                    Near(bounds.Width, sprite.ActualWidth * factor, "Sprite width");
+                    Near(bounds.Height, sprite.ActualHeight * factor, "Sprite height");
+                    Rect display = screen.TransformToAncestor(pet).TransformBounds(new Rect(0, 0, screen.ActualWidth, screen.ActualHeight));
+                    Near(display.Width, screen.ActualWidth * factor, "Timer width");
+                    Require(pet.InputHitTest(transform.Transform(new Point(sprite.ActualWidth / 2, sprite.ActualHeight / 2))) == sprite,
+                        "Scaled character must remain clickable and draggable");
+                    Require(deadline.Equals(Get(pet, "deadline")), "Scaling must preserve active deadline");
+                }
+            }
+            Console.WriteLine("PASS all 8 appearances at all 11 sizes: uniform artwork/timer scaling, hit testing, anchors and active countdown");
+
+            var dialog = new TimerDialog(TimeSpan.FromHours(3), true, false, false,
+                delegate { }, delegate { }, delegate { }, AlertEffect.Cards, delegate { }, delegate { },
+                100, delegate(int size) { Call(pet, "SetScalePercent", size); });
+            dialog.Show();
+            Pump(30);
+            Slider slider = Find<Slider>(dialog);
+            Require(slider != null && slider.IsSnapToTickEnabled && slider.TickFrequency == 10, "Snapping slider");
+            Track track = (Track)slider.Template.FindName("PART_Track", slider);
+            slider.Value = 20;
+            Pump(15);
+            double stepDistance = (track.ActualWidth - track.Thumb.ActualWidth) / 10;
+            Require(stepDistance > 0, "Slider layout");
+            for (int percent = 30; percent <= 120; percent += 10)
+            {
+                track.Thumb.RaiseEvent(new DragDeltaEventArgs(stepDistance, 0) { RoutedEvent = Thumb.DragDeltaEvent });
+                Pump(15);
+                Near(slider.Value, percent, "Thumb drag snap");
+                Require((int)Get(pet, "scalePercent") == percent, "Live slider callback");
+            }
+            for (int percent = 110; percent >= 20; percent -= 10)
+            {
+                track.Thumb.RaiseEvent(new DragDeltaEventArgs(-stepDistance, 0) { RoutedEvent = Thumb.DragDeltaEvent });
+                Pump(15);
+                Near(slider.Value, percent, "Reverse drag snap");
+            }
+            Slider.IncreaseSmall.Execute(null, slider);
+            Near(slider.Value, 30, "Keyboard command increment");
+            slider.Value = 120;
+            Slider.IncreaseSmall.Execute(null, slider);
+            Near(slider.Value, 120, "Upper limit");
+            slider.Value = 20;
+            Slider.DecreaseSmall.Execute(null, slider);
+            Near(slider.Value, 20, "Lower limit");
+            slider.Value = 80;
+            Pump(20);
+            SaveImage(dialog, "scaling-settings.png");
+            dialog.Close();
+            Console.WriteLine("PASS themed slider thumb drag in both directions, 10% snapping, keyboard control and 20%-120% limits");
+
+            Call(pet, "SetAppearance", PetAppearance.All[0]);
+            foreach (AlertEffect effect in new[] { AlertEffect.Cards, AlertEffect.Rabbits, AlertEffect.Stars })
+            {
+                Call(pet, "SetScalePercent", 100);
+                Call(pet, "SetEffect", effect);
+                Call(pet, "PreviewEffect");
+                Pump(80);
+                var effects = (AlertEffectsWindow)Get(pet, "effectsWindow");
+                var clock = (Stopwatch)Get(effects, "clock");
+                var canvas = (Canvas)Get(effects, "canvas");
+                object firstParticle = ((IList)Get(effects, "particles"))[0];
+                foreach (int percent in new[] { 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120 })
+                {
+                    Call(pet, "SetScalePercent", percent);
+                    Pump(20);
+                    Require(ReferenceEquals(effects, Get(pet, "effectsWindow")), "Live resize must not restart effect");
+                    Require(((IList)Get(effects, "particles")).Contains(firstParticle), "Live resize must retain particles");
+                    double factor = percent / 100.0;
+                    var scale = (ScaleTransform)canvas.RenderTransform;
+                    Require(Math.Abs(scale.ScaleX - factor) < 0.000001, "Effect X scale");
+                    Require(Math.Abs(scale.ScaleY - factor) < 0.000001, "Effect Y scale");
+                    Near(effects.Width, Math.Min(580 * factor, work.Width), "Effect travel area width");
+                    Near(effects.Height, Math.Min(640 * factor, work.Height), "Effect travel area height");
+                    foreach (FrameworkElement visual in canvas.Children)
+                    {
+                        Matrix matrix = visual.TransformToAncestor(effects).ValueOrMatrix();
+                        double length = Math.Sqrt(matrix.M11 * matrix.M11 + matrix.M12 * matrix.M12);
+                        Require(Math.Abs(length - factor) < 0.000001, "Particle visual size including rotation");
+                        Require(Canvas.GetLeft(visual) >= 0 && Canvas.GetTop(visual) >= 0, "Particle canvas bounds");
+                    }
+                    if (effect == AlertEffect.Cards && (percent == 20 || percent == 100 || percent == 120))
+                        SaveComposite(pet, effects, "scaling-" + percent + "-cards.png");
+                }
+                Require(clock.IsRunning, "Effect clock survives resize");
+                Call(pet, "StopAlert");
+                Require((bool)Get(effects, "stopped"), "Effect cleanup");
+            }
+            Console.WriteLine("PASS all particle effects at all 11 sizes: scaled particles/travel area and continuous live animation");
+
+            Call(pet, "SetScalePercent", 20);
+            pet.Left = work.Right - pet.Width;
+            pet.Top = work.Bottom - pet.Height;
+            Call(pet, "SetScalePercent", 120);
+            Pump(20);
+            Require(pet.Left >= work.Left && pet.Top >= work.Top && pet.Left + pet.Width <= work.Right + 1 && pet.Top + pet.Height <= work.Bottom + 1,
+                "Enlarging at screen edge must remain on screen");
+            Call(pet, "SetScalePercent", 20);
+            Call(pet, "SetEffect", AlertEffect.Glow);
+            Call(pet, "SetLayer", false);
+            Call(pet, "StartCountdown", TimeSpan.FromSeconds(2));
+            Pump(2300);
+            Require((bool)Get(pet, "alerting") && pet.Topmost, "Small pet timer must alert above applications");
+            Call(pet, "SetScalePercent", 120);
+            Require((bool)Get(pet, "alerting") && pet.Topmost, "Resizing during alert must preserve alert");
+            Call(pet, "StopAlert");
+            Require(!pet.Topmost, "Acknowledgement restores bottom layer");
+            Call(pet, "SetScalePercent", 40);
+            pet.Close();
+            var restored = new PetWindow(preferences);
+            Require((int)Get(restored, "scalePercent") == 40 && restored.Width == 120 && restored.Height == 176,
+                "Size must persist and be applied before startup");
+            restored.Close();
+            foreach (string bad in new[] { "nonsense", "999", "-5", "55" })
+            {
+                File.WriteAllLines(preferences, new[] { "False", "False", "portrait-original", "0", bad });
+                var loaded = new PetWindow(preferences);
+                int expected = bad == "nonsense" ? 100 : bad == "999" ? 120 : bad == "-5" ? 20 : 60;
+                Require((int)Get(loaded, "scalePercent") == expected, "Stored scale normalization");
+                loaded.Close();
+            }
+            Console.WriteLine("PASS monitor edge clamp, 2-second timer at 20%, glow alert resize, persistence and legacy/invalid preferences");
+            app.Shutdown();
+            return 0;
+        }
+        catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
+    }
+
+    static object Get(object instance, string field) { return instance.GetType().GetField(field, Flags).GetValue(instance); }
+    static void Call(object instance, string method, params object[] args) { instance.GetType().GetMethod(method, Flags).Invoke(instance, args); }
+    static void Require(bool ok, string message) { if (!ok) throw new InvalidOperationException(message); }
+    static void Near(double value, double expected, string label) { Require(Math.Abs(value - expected) < 1.1, label + ": " + value + " != " + expected); }
+    static T Find<T>(DependencyObject root) where T : DependencyObject
+    {
+        if (root is T) return (T)root;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        { var found = Find<T>(VisualTreeHelper.GetChild(root, i)); if (found != null) return found; }
+        return null;
+    }
+    static void Pump(int ms)
+    {
+        var time = Stopwatch.StartNew();
+        do
+        {
+            var frame = new DispatcherFrame();
+            Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate { frame.Continue = false; }));
+            Dispatcher.PushFrame(frame);
+            Thread.Sleep(5);
+        } while (time.ElapsedMilliseconds < ms);
+    }
+    static RenderTargetBitmap Render(Window window)
+    {
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth * 2), (int)Math.Ceiling(window.ActualHeight * 2), 192, 192, PixelFormats.Pbgra32);
+        bitmap.Render(window);
+        return bitmap;
+    }
+    static void SaveImage(Window window, string name) { Save(Render(window), name); }
+    static void SaveComposite(Window pet, Window effects, string name)
+    {
+        var visual = new DrawingVisual();
+        using (var drawing = visual.RenderOpen())
+        {
+            drawing.DrawRectangle(new SolidColorBrush(Color.FromRgb(28, 25, 35)), null, new Rect(0, 0, effects.Width, effects.Height));
+            drawing.DrawImage(Render(pet), new Rect(pet.Left - effects.Left, pet.Top - effects.Top, pet.Width, pet.Height));
+            drawing.DrawImage(Render(effects), new Rect(0, 0, effects.Width, effects.Height));
+        }
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(effects.Width * 2), (int)Math.Ceiling(effects.Height * 2), 192, 192, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        Save(bitmap, name);
+    }
+    static void Save(BitmapSource bitmap, string name)
+    {
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using (var file = File.Create(Path.Combine(output, name))) encoder.Save(file);
+    }
+    static Matrix ValueOrMatrix(this GeneralTransform transform)
+    {
+        Point origin = transform.Transform(new Point());
+        Point x = transform.Transform(new Point(1, 0));
+        Point y = transform.Transform(new Point(0, 1));
+        return new Matrix(x.X - origin.X, x.Y - origin.Y, y.X - origin.X, y.Y - origin.Y, origin.X, origin.Y);
+    }
+}

@@ -1,0 +1,204 @@
+using System;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using Forms = System.Windows.Forms;
+
+internal sealed partial class PetWindow
+{
+    private void BeginPress(object sender, MouseButtonEventArgs e)
+    {
+        chatPress = clickGesture.Begin(e.Timestamp, PointToScreen(e.GetPosition(this)));
+        singleClick.Stop();
+        pressPoint = e.GetPosition(this);
+        ((Image)sender).CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void MovePet(object sender, MouseEventArgs e)
+    {
+        if (!pressPoint.HasValue || e.LeftButton != MouseButtonState.Pressed) return;
+        Vector delta = e.GetPosition(this) - pressPoint.Value;
+        if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+
+        CancelClickGesture();
+        chatPress = false;
+        pressPoint = null;
+        ((Image)sender).ReleaseMouseCapture();
+        DragMove();
+    }
+
+    private void EndPress(object sender, MouseButtonEventArgs e)
+    {
+        if (!pressPoint.HasValue) return;
+        bool startChat = chatPress;
+        chatPress = false;
+        pressPoint = null;
+        ((Image)sender).ReleaseMouseCapture();
+        e.Handled = true;
+        // Acknowledge the alert immediately, then resolve the single/double-click action.
+        if (alerting) StopAlert();
+        if (startChat) OpenChatFromClick();
+        else singleClick.Start();
+    }
+
+    private void CancelClickGesture()
+    {
+        singleClick.Stop();
+        clickGesture.Cancel();
+    }
+
+    private void OpenChatFromClick()
+    {
+        CancelClickGesture();
+        // Closing an unsubmitted settings window must not start or stop a countdown.
+        if (settingsDialog != null) settingsDialog.Close();
+        OpenChat(false);
+    }
+
+    private void OpenSettings() { OpenSettings(false); }
+
+    private void OpenSettings(bool fromClick)
+    {
+        singleClick.Stop();
+        if (!fromClick) clickGesture.Cancel();
+        StopAlert();
+        if (settingsDialog != null)
+        {
+            settingsDialog.Activate();
+            return;
+        }
+        var dialog = new TimerDialog(lastDuration, deadline.HasValue, alwaysOnTop, playSound,
+            SetLayer, delegate(bool value) { playSound = value; SavePreferences(); }, OpenAppearance,
+            alertEffect, SetEffect, PreviewEffect, scalePercent, SetScalePercent,
+            wheelScalingEnabled, SetWheelScalingEnabled) { Owner = this };
+        settingsDialog = dialog;
+        dialog.WindowStartupLocation = WindowStartupLocation.Manual;
+        PositionSettings(dialog);
+        dialog.Loaded += delegate { PositionSettings(dialog); };
+        AttachSettingsClickBridge(dialog);
+        dialog.Closed += delegate
+        {
+            if (settingsDialog == dialog) settingsDialog = null;
+            CancelClickGesture();
+            if (dialog.Accepted)
+            {
+                if (dialog.Duration.HasValue) StartCountdown(dialog.Duration.Value);
+                else
+                {
+                    deadline = null;
+                    refresh.Stop();
+                    digits.Text = "00:00:00";
+                    tray.Text = "甜梦计时 · 双击设置";
+                }
+            }
+            ApplyLayer();
+        };
+        try { dialog.ShowModeless(); }
+        catch { settingsDialog = null; CancelClickGesture(); throw; }
+    }
+
+    private void PositionSettings(TimerDialog dialog)
+    {
+        PetChatAnchor anchor = ChatAnchor();
+        Rect work = anchor.WorkArea;
+        double width = dialog.Width;
+        double height = dialog.ActualHeight > 0 ? dialog.ActualHeight : Math.Min(670, dialog.MaxHeight);
+        double right = anchor.Body.Right + 12;
+        double left = anchor.Body.Left - width - 12;
+        double x = right + width <= work.Right - 8 ? right : left;
+        dialog.Left = Math.Max(work.Left + 8, Math.Min(x, work.Right - width - 8));
+        dialog.Top = Math.Max(work.Top + 8, Math.Min(anchor.Head.Y - 40, work.Bottom - height - 8));
+    }
+
+    private void AttachSettingsClickBridge(TimerDialog dialog)
+    {
+        // Small screens can force the popup over the original click point. Recognize the
+        // second click there before it reaches a button/text box in the new window.
+        bool completing = false, moved = false;
+        Point down = new Point();
+        dialog.PreviewMouseDown += delegate(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ChangedButton != MouseButton.Left) { CancelClickGesture(); return; }
+            Point point = dialog.PointToScreen(e.GetPosition(dialog));
+            bool match = clickGesture.IsContinuation(e.Timestamp, point);
+            CancelClickGesture();
+            if (!match) return;
+            completing = true; moved = false; down = point;
+            e.Handled = true;
+            dialog.CaptureMouse();
+        };
+        dialog.PreviewMouseMove += delegate(object sender, MouseEventArgs e)
+        {
+            if (!completing) return;
+            Point point = dialog.PointToScreen(e.GetPosition(dialog));
+            var size = Forms.SystemInformation.DragSize;
+            if (Math.Abs(point.X - down.X) > size.Width / 2.0 || Math.Abs(point.Y - down.Y) > size.Height / 2.0) moved = true;
+        };
+        dialog.PreviewMouseUp += delegate(object sender, MouseButtonEventArgs e)
+        {
+            if (!completing || e.ChangedButton != MouseButton.Left) return;
+            completing = false;
+            dialog.ReleaseMouseCapture();
+            e.Handled = true;
+            if (!moved) OpenChatFromClick();
+        };
+        dialog.LostMouseCapture += delegate { completing = false; };
+        dialog.PreviewKeyDown += delegate { CancelClickGesture(); };
+    }
+
+    private void OpenAppearance()
+    {
+        if (appearanceDialog != null)
+        {
+            appearanceDialog.Activate();
+            return;
+        }
+        appearanceDialog = new AppearanceDialog(appearance, SetAppearance)
+        {
+            Owner = (Window)settingsDialog ?? this
+        };
+        try { appearanceDialog.ShowDialog(); }
+        finally { appearanceDialog = null; ApplyLayer(); }
+    }
+
+    private void OpenChat(bool configure)
+    {
+        CancelClickGesture();
+        try
+        {
+            if (chat == null)
+            {
+                chat = new ChatController(this, ChatAnchor, Path.Combine(Path.GetDirectoryName(preferencesPath), "Chat"));
+                if (alerting) chat.SetAlertActive(true);
+            }
+            if (configure) chat.OpenSettings();
+            else chat.Open();
+        }
+        catch (Exception e)
+        {
+            MessageBox.Show(this, e is ChatException ? e.Message : "聊天模块未能打开，请检查本地数据目录是否可读写。",
+                "聊天", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+    }
+
+    private PetChatAnchor ChatAnchor()
+    {
+        var presentation = PresentationSource.FromVisual(this);
+        Matrix fromDevice = presentation == null ? Matrix.Identity : presentation.CompositionTarget.TransformFromDevice;
+        var display = Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).WorkingArea;
+        Point bodyTop = fromDevice.Transform(sprite.PointToScreen(new Point(0, 0)));
+        Point bodyBottom = fromDevice.Transform(sprite.PointToScreen(new Point(sprite.ActualWidth, sprite.ActualHeight)));
+        Point head = fromDevice.Transform(sprite.PointToScreen(new Point(sprite.ActualWidth * appearance.Head.X, sprite.ActualHeight * appearance.Head.Y)));
+        return new PetChatAnchor
+        {
+            Body = new Rect(bodyTop, bodyBottom), Head = head, Topmost = Topmost,
+            WorkArea = new Rect(fromDevice.Transform(new Point(display.Left, display.Top)), fromDevice.Transform(new Point(display.Right, display.Bottom)))
+        };
+    }
+
+}

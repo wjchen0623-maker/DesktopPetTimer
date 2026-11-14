@@ -1,0 +1,111 @@
+using System;
+using System.Media;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using Forms = System.Windows.Forms;
+
+internal sealed partial class PetWindow
+{
+    private void StartCountdown(TimeSpan duration)
+    {
+        StopAlert();
+        lastDuration = duration;
+        deadline = DateTimeOffset.UtcNow + duration;
+        UpdateCountdown();
+        refresh.Start();
+    }
+
+    internal static string FormatRemaining(TimeSpan remaining)
+    {
+        int seconds = Math.Max(0, (int)Math.Ceiling(remaining.TotalSeconds));
+        return string.Format("{0:00}:{1:00}:{2:00}", seconds / 3600, seconds / 60 % 60, seconds % 60);
+    }
+
+    private void UpdateCountdown()
+    {
+        if (!deadline.HasValue) return;
+
+        TimeSpan remaining = deadline.Value - DateTimeOffset.UtcNow;
+        string formatted = FormatRemaining(remaining);
+        if (digits.Text != formatted)
+        {
+            digits.Text = formatted;
+            tray.Text = "甜梦计时 · 剩余 " + formatted;
+        }
+        if (remaining > TimeSpan.Zero) return;
+
+        deadline = null;
+        refresh.Stop();
+        previewTimer.Stop();
+        previewing = false;
+        alerting = true;
+        if (chat != null) chat.SetAlertActive(true);
+        WindowState = WindowState.Normal;
+        ApplyLayer();
+        tray.Text = "甜梦计时 · 时间到";
+        StartVisuals();
+        if (playSound) SystemSounds.Exclamation.Play();
+        tray.ShowBalloonTip(10000, "甜梦计时 · 时间到", "计时已结束。点击桌宠或此通知即可确认。", Forms.ToolTipIcon.Info);
+    }
+
+    private void StartVisuals()
+    {
+        StopVisuals();
+        var pulse = new DoubleAnimation(0.15, 0.95, TimeSpan.FromMilliseconds(800))
+        {
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever
+        };
+        flash.BeginAnimation(OpacityProperty, pulse);
+        glow.BeginAnimation(DropShadowEffect.OpacityProperty, pulse);
+        if (alertEffect != AlertEffect.Glow)
+        {
+            effectsWindow = new AlertEffectsWindow(this,
+                delegate { return new Rect(Canvas.GetLeft(sprite), Canvas.GetTop(sprite), sprite.Width, sprite.Height); },
+                alertEffect, delegate { return ScaleFactor; });
+            effectsWindow.Closed += delegate { effectsWindow = null; };
+            effectsWindow.Show();
+        }
+    }
+
+    private void StopVisuals()
+    {
+        flash.BeginAnimation(OpacityProperty, null);
+        glow.BeginAnimation(DropShadowEffect.OpacityProperty, null);
+        if (effectsWindow == null) return;
+        effectsWindow.Close();
+        effectsWindow = null;
+    }
+
+    private void SetEffect(AlertEffect selected)
+    {
+        alertEffect = selected;
+        SavePreferences();
+        if (alerting || previewing) StartVisuals();
+    }
+
+    private void PreviewEffect()
+    {
+        previewTimer.Stop();
+        previewing = !alerting;
+        ApplyLayer();
+        StartVisuals();
+        if (previewing) previewTimer.Start();
+    }
+
+    private void StopAlert()
+    {
+        if (!alerting && !previewing) return;
+        bool wasAlerting = alerting;
+        alerting = false;
+        previewing = false;
+        previewTimer.Stop();
+        StopVisuals();
+        ApplyLayer();
+        if (wasAlerting) tray.Text = "甜梦计时 · 双击设置";
+        if (wasAlerting && chat != null) chat.SetAlertActive(false);
+    }
+
+}

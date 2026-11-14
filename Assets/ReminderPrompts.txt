@@ -1,0 +1,10 @@
+Built-in image_gen. Standing references ChibiAngry.png and Pet.png. Icon references Pet.png.
+
+Standing
+Make one transparent full-body CHIBI sprite, matching the head/body proportions, clothes and exact identity of reference 1, and adopting the simple calm standing pose of reference 2. Silver-white twin tails with pale pink tips and thin red strands, red heart sunglasses on head, red eyes, black off-shoulder top, white bow, red plaid skirt, asymmetrical black stockings and black heart boots. Neutral relaxed straight standing, feet close together, soft closed-mouth smile. BOTH hands hold the same red-black rectangular digital timer centered in front of the waist. Front-facing timer with a wide perfectly horizontal blank black screen, no digits. Keep full silhouette and feet, 5 percent transparent margin, clean cel shading, no floor, no backdrop, no aura, no text, no watermark.
+
+AppIcon
+Make a square application icon by reframing ONLY the original girl from this reference as a half-body bust portrait. Faithfully preserve her original face, red eyes, silver-white hair, red heart sunglasses on top of head, black bows, black off-shoulder outfit, and white waist bow. Frame from top of hair to waist, shoulders and long hair filling the square, face large and readable at small icon size. Calm small closed-mouth smile. Clean transparent outside silhouette, no backdrop, no border, no text or symbols, no new costume. Same polished anime cel shading, recognizable as the original standing portrait.
+
+Rabbit
+One tiny cute white bunny plush toy sprite for a desktop animation, front facing, full toy isolated, truly transparent background. Soft cream white plush texture, two long upright ears with pale pink lining, bead-like deep brown eyes, tiny pink nose, sewn curved smile, short rounded arms, seated rounded feet, small dark red bow tie to match an anime girl's red-black outfit. Clean readable silhouette, polished 2D illustrated shading with soft stuffed-toy volume, centered square composition with margin. No text, no floor, no shadow or backdrop.

@@ -1,0 +1,20 @@
+# Reproducible compiler, validation and installer output
+/bin/
+/build/
+/dist/
+/Assets/AppIcon.ico
+
+# User settings and credentials belong outside the source repository
+.vs/
+.vscode/
+*.user
+*.suo
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.key
+/Chat/settings.json
+/Chat/history.json
+/Chat/draft.txt

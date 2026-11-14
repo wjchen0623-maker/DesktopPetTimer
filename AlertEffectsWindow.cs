@@ -1,0 +1,239 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+internal enum AlertEffect { Glow, Cards, Rabbits, Stars }
+
+internal sealed class AlertEffectsWindow : Window
+{
+    internal static readonly string[] Labels = { "柔光呼吸", "扑克牌散射", "兔子玩偶雨", "星光环绕" };
+    private readonly Canvas canvas = new Canvas { IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+    private readonly ScaleTransform scaleTransform = new ScaleTransform(1, 1);
+    private readonly List<Particle> particles = new List<Particle>();
+    private readonly DispatcherTimer timer = new DispatcherTimer();
+    private readonly Stopwatch clock = new Stopwatch();
+    private readonly Random random = new Random();
+    private readonly Window pet;
+    private readonly Func<Rect> petBounds;
+    private readonly Func<double> petScale;
+    private readonly AlertEffect effect;
+    private readonly BitmapSource rabbit;
+    private double nextEmission;
+    private Rect anchor = Rect.Empty;
+    private bool stopped;
+
+    private sealed class Particle
+    {
+        internal FrameworkElement Visual;
+        internal RotateTransform Rotation;
+        internal TranslateTransform Translation;
+        internal double Born, Lifetime, X, Y, Vx, Vy, Spin, Floor;
+    }
+
+    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr window, int index);
+    [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr window, int index, int value);
+
+    internal AlertEffectsWindow(Window pet, Func<Rect> petBounds, AlertEffect effect, Func<double> petScale = null)
+    {
+        this.pet = pet;
+        this.petBounds = petBounds;
+        this.petScale = petScale;
+        this.effect = effect;
+        Owner = pet;
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        ShowInTaskbar = false;
+        ShowActivated = false;
+        Topmost = true;
+        IsHitTestVisible = false;
+        Focusable = false;
+        Content = canvas;
+        canvas.RenderTransform = scaleTransform;
+        if (effect == AlertEffect.Rabbits) rabbit = AppResources.Image("Rabbit.png", 256);
+        SourceInitialized += delegate
+        {
+            IntPtr handle = new WindowInteropHelper(this).Handle;
+            // The decoration neither takes focus nor intercepts mouse input.
+            SetWindowLong(handle, -20, GetWindowLong(handle, -20) | 0x20 | 0x80 | 0x08000000);
+        };
+        pet.LocationChanged += FollowPet;
+        pet.SizeChanged += FollowPetSize;
+        UpdateBounds();
+        timer.Interval = TimeSpan.FromMilliseconds(33);
+        timer.Tick += Tick;
+        Loaded += delegate { clock.Start(); timer.Start(); Tick(null, EventArgs.Empty); };
+        Closed += delegate
+        {
+            stopped = true;
+            timer.Stop();
+            clock.Stop();
+            pet.LocationChanged -= FollowPet;
+            pet.SizeChanged -= FollowPetSize;
+            particles.Clear();
+            canvas.Children.Clear();
+        };
+    }
+
+    private void FollowPet(object sender, EventArgs e) { UpdateBounds(); }
+    private void FollowPetSize(object sender, SizeChangedEventArgs e) { UpdateBounds(); }
+
+    private void UpdateBounds()
+    {
+        Rect body = petBounds();
+        double scale = petScale == null ? 1 : petScale();
+        scaleTransform.ScaleX = scaleTransform.ScaleY = scale;
+        Width = pet.Width + 280 * scale;
+        Height = pet.Height + 200 * scale;
+        // Keep the effect on the monitor that currently contains the pet.
+        var display = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(pet).Handle).WorkingArea;
+        var source = PresentationSource.FromVisual(pet);
+        Matrix fromDevice = source == null ? Matrix.Identity : source.CompositionTarget.TransformFromDevice;
+        Point topLeft = fromDevice.Transform(new Point(display.Left, display.Top));
+        Point bottomRight = fromDevice.Transform(new Point(display.Right, display.Bottom));
+        Width = Math.Min(Width, bottomRight.X - topLeft.X);
+        Height = Math.Min(Height, bottomRight.Y - topLeft.Y);
+        Left = Math.Max(topLeft.X, Math.Min(pet.Left - 140 * scale, bottomRight.X - Width));
+        Top = Math.Max(topLeft.Y, Math.Min(pet.Top - 100 * scale, bottomRight.Y - Height));
+        // Animate in 100% coordinates, then scale the entire effect, including its travel distance.
+        canvas.Width = Width / scale;
+        canvas.Height = Height / scale;
+        Rect previous = anchor;
+        anchor = new Rect((pet.Left - Left) / scale + body.X, (pet.Top - Top) / scale + body.Y, body.Width, body.Height);
+        if (!previous.IsEmpty && effect != AlertEffect.Stars)
+        {
+            foreach (Particle particle in particles)
+            {
+                particle.X += anchor.X - previous.X;
+                particle.Y += anchor.Y - previous.Y;
+                particle.Floor += anchor.Y - previous.Y;
+            }
+        }
+    }
+
+    private void Tick(object sender, EventArgs args)
+    {
+        if (stopped) return;
+        double now = clock.Elapsed.TotalSeconds;
+        if (now >= nextEmission)
+        {
+            Emit(now);
+            nextEmission = now + (effect == AlertEffect.Cards ? 2.8 : 0.38);
+        }
+        for (int i = particles.Count - 1; i >= 0; i--)
+        {
+            Particle p = particles[i];
+            double age = now - p.Born;
+            if (age >= p.Lifetime)
+            {
+                canvas.Children.Remove(p.Visual);
+                particles.RemoveAt(i);
+                continue;
+            }
+            double x = p.X + p.Vx * age;
+            double y = p.Y + p.Vy * age;
+            if (effect == AlertEffect.Rabbits)
+            {
+                y = p.Y + 150 * age * age;
+                double landing = Math.Sqrt(Math.Max(0, (p.Floor - p.Y) / 150));
+                if (age >= landing)
+                {
+                    double afterLanding = age - landing;
+                    y = p.Floor - Math.Abs(Math.Sin(afterLanding * 9)) * 14 * Math.Exp(-afterLanding * 4);
+                    x = p.X + p.Vx * landing;
+                }
+            }
+            else if (effect == AlertEffect.Cards) y += 28 * age * age;
+            else
+            {
+                x = anchor.X + anchor.Width / 2 + Math.Cos(p.X + age * 1.4) * (anchor.Width / 2 + 34);
+                y = anchor.Y + anchor.Height / 2 + Math.Sin(p.X + age * 1.4) * (anchor.Height / 2 + 24);
+            }
+            // Render transforms do not invalidate the canvas layout on every animation frame.
+            p.Translation.X = Math.Max(0, Math.Min(canvas.Width - p.Visual.Width, x));
+            p.Translation.Y = Math.Max(0, Math.Min(canvas.Height - p.Visual.Height, y));
+            p.Rotation.Angle = p.Spin * age;
+            p.Visual.Opacity = Math.Min(1, age * 7) * Math.Min(1, (p.Lifetime - age) * 2);
+        }
+    }
+
+    private void Emit(double now)
+    {
+        int count = effect == AlertEffect.Cards ? 12 : 1;
+        for (int index = 0; index < count && particles.Count < 40; index++)
+        {
+            FrameworkElement visual;
+            if (effect == AlertEffect.Cards) visual = MakeCard(index);
+            else if (effect == AlertEffect.Rabbits)
+                visual = new Image { Source = rabbit, Width = 44, Height = 52, Stretch = Stretch.Uniform };
+            else
+                visual = new TextBlock { Text = "✦", FontSize = 28, Width = 32, Height = 36, Foreground = random.Next(2) == 0 ? Brushes.LightPink : Brushes.Gold };
+
+            var rotation = new RotateTransform();
+            var translation = new TranslateTransform();
+            var transforms = new TransformGroup();
+            transforms.Children.Add(rotation);
+            transforms.Children.Add(translation);
+            visual.RenderTransform = transforms;
+            Canvas.SetLeft(visual, 0);
+            Canvas.SetTop(visual, 0);
+            visual.RenderTransformOrigin = new Point(0.5, 0.5);
+            visual.IsHitTestVisible = false;
+            var particle = new Particle
+            {
+                Visual = visual,
+                Rotation = rotation,
+                Translation = translation,
+                Born = now,
+                Lifetime = effect == AlertEffect.Rabbits ? 4.2 : 2.4,
+                X = anchor.X + anchor.Width / 2 - visual.Width / 2,
+                Y = anchor.Y + anchor.Height * 0.45,
+                Spin = random.Next(-110, 111)
+            };
+            if (effect == AlertEffect.Cards)
+            {
+                double angle = index * Math.PI * 2 / count;
+                particle.Vx = Math.Cos(angle) * 88;
+                particle.Vy = Math.Sin(angle) * 88 - 25;
+            }
+            else if (effect == AlertEffect.Rabbits)
+            {
+                particle.X = anchor.X + random.NextDouble() * Math.Max(1, anchor.Width - 44);
+                particle.Y = Math.Max(0, anchor.Y - 72);
+                particle.Floor = Math.Min(canvas.Height - 52, anchor.Bottom - 46);
+                particle.Vx = random.Next(-12, 13);
+                particle.Spin = random.Next(-8, 9);
+            }
+            else particle.X = random.NextDouble() * Math.PI * 2;
+            particles.Add(particle);
+            canvas.Children.Add(visual);
+        }
+    }
+
+    private static FrameworkElement MakeCard(int index)
+    {
+        string[] suits = { "♥", "♠", "♦", "♣" };
+        var face = new StackPanel { Margin = new Thickness(3, 0, 3, 0) };
+        Brush ink = index % 2 == 0 ? Brushes.Crimson : Brushes.Black;
+        face.Children.Add(new TextBlock { Text = "A", FontSize = 10, Foreground = ink });
+        face.Children.Add(new TextBlock { Text = suits[index % 4], FontSize = 18, Foreground = ink, HorizontalAlignment = HorizontalAlignment.Center });
+        return new Border
+        {
+            Width = 30,
+            Height = 43,
+            CornerRadius = new CornerRadius(3),
+            Background = Brushes.FloralWhite,
+            BorderBrush = Brushes.IndianRed,
+            BorderThickness = new Thickness(1),
+            Child = face
+        };
+    }
+}

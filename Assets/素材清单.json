@@ -1,0 +1,52 @@
+[
+  {
+    "File": "AppIcon.png",
+    "Bytes": 2395248,
+    "SHA256": "a51456ad7b90cba278e05d4e0d355a3389ab13d305137f01d7c2de9097219cc2"
+  },
+  {
+    "File": "ChibiAngry.png",
+    "Bytes": 1939254,
+    "SHA256": "7224e28affa9476fe35f2438b081c1bbb89b2042856d3966ec4209837d12e229"
+  },
+  {
+    "File": "ChibiHappy.png",
+    "Bytes": 1780533,
+    "SHA256": "b6b37fc0da1f230a76bc1302cee1db609ab8fab66144b26e7731c40cb94ea84c"
+  },
+  {
+    "File": "ChibiStanding.png",
+    "Bytes": 1644410,
+    "SHA256": "7be6fa5106ad83fb1bb8f0a4b1ee3cab584779e9239cc0740953993b82c9c646"
+  },
+  {
+    "File": "ChibiUneasy.png",
+    "Bytes": 2261621,
+    "SHA256": "6a201bf6d08826b8351cdb4d999aadbaeea06404e0d04c85f1c0d67303faa0bb"
+  },
+  {
+    "File": "Pet.png",
+    "Bytes": 1956990,
+    "SHA256": "9ede085e5d0db204b6199a5ed4006582fc13aba6f65ad3c72913f6450d74eff2"
+  },
+  {
+    "File": "PortraitAngry.png",
+    "Bytes": 2107580,
+    "SHA256": "b0e9c39ca4ca9f0d1f47e76fc8a0498682b9a8a08e2f57aa1b87e580a91e4150"
+  },
+  {
+    "File": "PortraitHappy.png",
+    "Bytes": 1985220,
+    "SHA256": "286cae0d8c741b532bda9d0f08a21b20ecc6406b4dbed1584f8b39609ce9ca6d"
+  },
+  {
+    "File": "PortraitUneasy.png",
+    "Bytes": 2001550,
+    "SHA256": "9dbdb6a4ddb6d3c5c1dc0bb02cefc873efad1667797be1f53c51052f9f5e5bc3"
+  },
+  {
+    "File": "Rabbit.png",
+    "Bytes": 1188948,
+    "SHA256": "cb1e4ddf175d46902a80b99e4205c6b0f20f6e430e347fe859da429f57b17fe1"
+  }
+]
