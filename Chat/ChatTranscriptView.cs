@@ -19,7 +19,7 @@ internal sealed class ChatTranscriptView : StackPanel
         if (changed)
         {
             RemovePending();
-            bool appended = count == renderedCount + 1 &&
+            bool appended = renderedCount >= 0 && count == renderedCount + 1 &&
                 (renderedCount == 0 || ReferenceEquals(history[count - 2], lastRendered));
             if (appended)
             {

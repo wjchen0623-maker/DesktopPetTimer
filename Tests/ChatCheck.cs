@@ -208,6 +208,14 @@ internal static class ChatCheck
         Pump(60);
         var bubble = (ChatBubbleWindow)Get(controller, "bubble");
         Require(bubble.IsVisible && bubble.Kind == ChatBubbleKind.Input && !bubble.ShowInTaskbar, "Input bubble, no taskbar");
+        Call(controller, "SwitchToFull"); Pump(40);
+        var emptyFull = (ChatWindow)Get(controller, "full");
+        Require(emptyFull.IsVisible && session.History.Count == 0 &&
+            ((Panel)Get(emptyFull, "messages")).Children.Count == 1,
+            "First full conversation opens with an empty-history hint");
+        session.SaveSettings(config); Pump(20);
+        Require(emptyFull.IsVisible, "Empty conversation can refresh before its first message");
+        Call(controller, "SwitchToBubble"); Pump(30);
         var input = (TextBox)Get(bubble, "input");
         Require(input.Template.FindName("Zero", input) == null, "Chat input must not inherit numeric zero watermark");
         input.Text = "我忙了一天，有点累。"; Pump(30);

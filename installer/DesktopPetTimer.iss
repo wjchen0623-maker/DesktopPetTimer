@@ -36,7 +36,7 @@ UsePreviousTasks=yes
 Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [Messages]
-WelcomeLabel2=为桌面添加一个陪你计时的小伙伴。%n%n安装后，单击人物设置倒计时，按住人物拖动。到时会自动置顶提醒。%n%n程序显示在系统托盘中，不占用任务栏。
+WelcomeLabel2=为桌面添加一个陪你计时、聊天的小伙伴。%n%n安装后，单击人物设置倒计时，双击人物开始聊天，按住人物拖动。到时会自动置顶提醒。%n%n程序显示在系统托盘中，不占用任务栏。聊天接口可在右键菜单的“聊天设置”中配置。
 FinishedLabel=甜梦计时已安装。%n%n可从桌面或开始菜单启动；右击人物或系统托盘图标可退出。
 
 [Tasks]
