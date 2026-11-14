@@ -5,6 +5,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'tools\Compile.Common.ps1')
+& (Join-Path $PSScriptRoot 'BuildIcon.ps1')
 $inputs = Get-PetCompileInputs $PSScriptRoot
 $output = Join-Path $PSScriptRoot 'build\checks'
 New-Item -ItemType Directory -Path $output -Force | Out-Null
