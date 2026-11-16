@@ -11,7 +11,9 @@ internal sealed partial class PetWindow
 {
     private void BeginPress(object sender, MouseButtonEventArgs e)
     {
-        chatPress = clickGesture.Begin(e.Timestamp, PointToScreen(e.GetPosition(this)));
+        alertPress = alerting || previewing;
+        if (alertPress) CancelClickGesture();
+        chatPress = !alertPress && clickGesture.Begin(e.Timestamp, PointToScreen(e.GetPosition(this)));
         singleClick.Stop();
         pressPoint = e.GetPosition(this);
         ((Image)sender).CaptureMouse();
@@ -27,6 +29,7 @@ internal sealed partial class PetWindow
 
         CancelClickGesture();
         chatPress = false;
+        alertPress = false;
         pressPoint = null;
         ((Image)sender).ReleaseMouseCapture();
         DragMove();
@@ -36,12 +39,20 @@ internal sealed partial class PetWindow
     {
         if (!pressPoint.HasValue) return;
         bool startChat = chatPress;
+        bool acknowledge = alertPress || alerting || previewing;
         chatPress = false;
+        alertPress = false;
         pressPoint = null;
         ((Image)sender).ReleaseMouseCapture();
         e.Handled = true;
-        // Acknowledge the alert immediately, then resolve the single/double-click action.
-        if (alerting) StopAlert();
+        // This gesture only acknowledges the reminder, even if a preview expired
+        // between mouse-down and mouse-up. It must not seed another double click.
+        if (acknowledge)
+        {
+            CancelClickGesture();
+            StopAlert();
+            return;
+        }
         if (startChat) OpenChatFromClick();
         else singleClick.Start();
     }

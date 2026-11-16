@@ -37,6 +37,7 @@ internal sealed partial class PetWindow : Window
     private TimeSpan lastDuration = TimeSpan.FromHours(3);
     private Point? pressPoint;
     private bool chatPress;
+    private bool alertPress;
     private bool alwaysOnTop = true;
     private bool playSound = true;
     private int scalePercent = 100;
@@ -159,6 +160,7 @@ internal sealed partial class PetWindow : Window
         {
             if (pressPoint.HasValue) CancelClickGesture();
             pressPoint = null;
+            alertPress = false;
         };
         sprite.MouseLeave += delegate { wheelRemainder = 0; };
 
@@ -222,7 +224,7 @@ internal sealed partial class PetWindow : Window
         SourceInitialized += delegate
         {
             source = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
-            source.AddHook(KeepAtBottom);
+            source.AddHook(EnforceLayer);
             source.AddHook(HandleWheelMessage);
         };
         Loaded += delegate { ApplyLayer(); };
@@ -242,7 +244,7 @@ internal sealed partial class PetWindow : Window
             if (chat != null) chat.Dispose();
             if (source != null)
             {
-                source.RemoveHook(KeepAtBottom);
+                source.RemoveHook(EnforceLayer);
                 source.RemoveHook(HandleWheelMessage);
             }
             tray.Dispose();

@@ -1,8 +1,22 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Threading;
 
 internal sealed partial class PetWindow
 {
+    private DispatcherOperation layerRestore;
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLong(IntPtr window, int index);
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr window);
+
     private void SetLayer(bool onTop)
     {
         alwaysOnTop = onTop;
@@ -23,17 +37,35 @@ internal sealed partial class PetWindow
         Topmost = raised;
         if (source != null)
         {
-            // Keep the position and size, and avoid taking keyboard focus.
-            SetWindowPos(source.Handle, new IntPtr(raised ? -1 : 1), 0, 0, 0, 0, 0x13);
+            // Keep geometry/focus and avoid reordering WPF's hidden taskbar owner.
+            SetWindowPos(source.Handle, new IntPtr(raised ? -1 : 1), 0, 0, 0, 0, 0x213);
+            if (raised && effectsWindow != null && effectsWindow.IsVisible)
+                SetWindowPos(new WindowInteropHelper(effectsWindow).Handle, new IntPtr(-1), 0, 0, 0, 0, 0x213);
         }
         if (chat != null) chat.RefreshPlacement();
     }
 
-    private IntPtr KeepAtBottom(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    private void RestoreForAlert()
+    {
+        if (!IsVisible) Show();
+        // WPF IsVisible/WindowState can remain unchanged when Windows hides the HWND.
+        // Explicitly restore native visibility without taking the user's keyboard focus.
+        if (source != null && (!IsWindowVisible(source.Handle) || IsIconic(source.Handle)))
+            ShowWindow(source.Handle, 4); // SW_SHOWNOACTIVATE
+        WindowState = WindowState.Normal;
+        Rect work = ChatAnchor().WorkArea;
+        Left = Math.Max(work.Left, Math.Min(Left, work.Right - Width));
+        Top = Math.Max(work.Top, Math.Min(Top, work.Bottom - Height));
+        ApplyLayer();
+        InvalidateVisual();
+    }
+
+    private IntPtr EnforceLayer(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         const int WindowPosChanging = 0x0046;
+        const int WindowPosChanged = 0x0047;
         const uint NoZOrder = 0x0004;
-        if (!alwaysOnTop && !alerting && !previewing && message == WindowPosChanging)
+        if (message == WindowPosChanging && !alwaysOnTop && !alerting && !previewing)
         {
             var position = (WindowPosition)Marshal.PtrToStructure(lParam, typeof(WindowPosition));
             if ((position.Flags & NoZOrder) == 0)
@@ -41,6 +73,21 @@ internal sealed partial class PetWindow
                 position.InsertAfter = new IntPtr(1); // HWND_BOTTOM
                 Marshal.StructureToPtr(position, lParam, false);
             }
+        }
+        if (message == WindowPosChanged && (alerting || previewing) && layerRestore == null)
+        {
+            // Let native owner/owned-window ordering finish before repairing the pair.
+            // Do not poll or rewrite an in-progress topmost reorder: that can split it.
+            layerRestore = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate
+            {
+                try
+                {
+                    if ((alerting || previewing) && source != null && !source.IsDisposed &&
+                        (!IsWindowVisible(source.Handle) || IsIconic(source.Handle) || (GetWindowLong(source.Handle, -20) & 8) == 0))
+                        RestoreForAlert();
+                }
+                finally { layerRestore = null; }
+            }));
         }
         return IntPtr.Zero;
     }

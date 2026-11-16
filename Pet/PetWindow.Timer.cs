@@ -41,9 +41,9 @@ internal sealed partial class PetWindow
         previewTimer.Stop();
         previewing = false;
         alerting = true;
+        CancelClickGesture();
         if (chat != null) chat.SetAlertActive(true);
-        WindowState = WindowState.Normal;
-        ApplyLayer();
+        RestoreForAlert();
         tray.Text = "甜梦计时 · 时间到";
         StartVisuals();
         if (playSound) SystemSounds.Exclamation.Play();
@@ -67,6 +67,8 @@ internal sealed partial class PetWindow
                 alertEffect, delegate { return ScaleFactor; });
             effectsWindow.Closed += delegate { effectsWindow = null; };
             effectsWindow.Show();
+            // Showing an owned effect can also reorder its owner; keep the pair together.
+            ApplyLayer();
         }
     }
 
@@ -90,7 +92,7 @@ internal sealed partial class PetWindow
     {
         previewTimer.Stop();
         previewing = !alerting;
-        ApplyLayer();
+        RestoreForAlert();
         StartVisuals();
         if (previewing) previewTimer.Start();
     }

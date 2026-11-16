@@ -1,7 +1,9 @@
 param(
-    [ValidateSet('ChatCheck','DialogCheck','InteractionCheck','ScalingCheck','WheelCheck','NumberLayoutCheck','ResourceCheck','RuntimeBench')]
-    [string[]]$Checks = @('ResourceCheck','DialogCheck','InteractionCheck','ScalingCheck','WheelCheck','NumberLayoutCheck','ChatCheck'),
-    [switch]$KeepArtifacts
+    [ValidateSet('ChatCheck','DialogCheck','InteractionCheck','AlertCheck','ScalingCheck','WheelCheck','NumberLayoutCheck','ResourceCheck','RuntimeBench')]
+    [string[]]$Checks = @('ResourceCheck','DialogCheck','InteractionCheck','AlertCheck','ScalingCheck','WheelCheck','NumberLayoutCheck','ChatCheck'),
+    [switch]$KeepArtifacts,
+    [ValidateScript({ $_ -eq 0 -or ($_ -ge 65 -and $_ -le 600) })]
+    [int]$AlertWaitSeconds = 0
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'tools\Compile.Common.ps1')
@@ -16,7 +18,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Compilation failed: $check" }
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'App.config') -Destination ($exe + '.config') -Force
         Write-Output "Checking $check"
-        & $exe
+        if ($check -eq 'AlertCheck' -and $AlertWaitSeconds -gt 0) { & $exe $AlertWaitSeconds }
+        else { & $exe }
         if ($LASTEXITCODE -ne 0) { throw "Check failed: $check" }
     }
 } finally {
