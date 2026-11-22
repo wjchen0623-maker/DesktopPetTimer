@@ -124,11 +124,14 @@ internal static class ChatCheck
                 var settings = Config(); settings.ServiceUrl = "http://127.0.0.1:" + port + "/v1";
                 using (var cancellation = new CancellationTokenSource(5000))
                 {
-                    string reply = await client.ReplyAsync(settings, new[] { new ChatMessage("system", settings.Persona), new ChatMessage("user", "你好") }, cancellation.Token);
+                    var history = new[] { new ChatTurn { User = "昨天的话题", Assistant = "明天继续", TimeUtc = "2026-11-21T09:00:00Z" } };
+                    var messages = ChatContext.Build(settings, history, "你好", new DateTimeOffset(2026, 11, 22, 9, 0, 0, TimeSpan.Zero), TimeZoneInfo.Utc);
+                    string reply = await client.ReplyAsync(settings, messages, cancellation.Token);
                     Require(reply == "搭档，连接成功。", "Real loopback HTTP response");
                 }
                 await serve;
                 Require(received.Contains("POST /v1/chat/completions") && received.Contains("Bearer fixture-key-not-a-real-secret") && received.Contains("搭档") && received.Contains("local-fixture-model"), "HTTP route, auth and context payload");
+                Require(received.Contains("2026-11-22") && received.Contains("2026-11-21") && received.Contains("上一轮回复在昨天"), "Current and historical dates reach the actual HTTP request");
             }
         }
         finally { server.Stop(); }
@@ -182,10 +185,10 @@ internal static class ChatCheck
         Task retry = session.SendAsync(session.LastInput); fake.Calls[4].SetResult("重试成功"); await retry;
         Require(session.History.Count == 3, "Retry does not duplicate failed turn");
         var huge = new List<ChatTurn> { new ChatTurn { User = "older", Assistant = new string('x', 20000) }, new ChatTurn { User = "recent", Assistant = "small" } };
-        var context = ChatSession.BuildMessages(Config(), huge, "current");
+        var context = ChatContext.Build(Config(), huge, "current", DateTimeOffset.UtcNow, TimeZoneInfo.Local);
         Require(context.Count == 4 && context[1].content == "recent", "Context budget keeps newest whole pairs");
         var noMemory = Config(); noMemory.HistoryRounds = 0;
-        Require(ChatSession.BuildMessages(noMemory, huge, "current").Count == 2, "Zero-history setting");
+        Require(ChatContext.Build(noMemory, huge, "current", DateTimeOffset.UtcNow, TimeZoneInfo.Local).Count == 2, "Zero-history setting");
         session.Dispose();
         Console.WriteLine("PASS state transitions, duplicate prevention, cancel/late-reply race, retry, persona/history assembly and context budget");
     }

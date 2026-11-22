@@ -3,7 +3,8 @@
 入口与依赖
 PetWindow 负责菜单入口、人物位置和计时提醒通知；聊天功能按需创建，不主动联网。
 ChatController 负责窗口生命周期、气泡/完整窗口切换、跟随人物及到时提醒避让。
-ChatSession 负责会话状态、草稿、近期上下文、人设组合、停止与重试；两个聊天界面共享同一会话。
+ChatSession 负责会话状态、草稿、发送/回复时间、停止与重试；两个聊天界面共享同一会话。
+ChatContext 负责人设、近期上下文和时间信息组合；每次请求读取电脑当前日期/时区，标记历史消息时间和跨日间隔，不额外调用模型或启动报时定时器。
 IChatModelClient 是模型接口；ChatModelClient 实现 Chat Completions 与模型列表请求。
 ChatStorage 负责独立数据目录中的配置、记录和草稿，密钥使用 Windows DPAPI；采用临时文件原子替换保存。
 ChatSettingsWindow、ChatBubbleWindow、ChatWindow 负责界面；ChatTranscriptView 增量维护最近 100 轮可见消息。
@@ -13,17 +14,22 @@ TimerDialog 在正式桌宠中以非模态窗口打开；双击可关闭未提�
 
 后续扩展
 接入其他模型协议：新增 IChatModelClient 实现。
-增加记忆或上下文整理：从 ChatSession.BuildMessages 抽取独立的上下文模块。
+增加记忆或上下文整理：在 ChatContext 扩展内容选择与预算管理。
 增加语音、表情联动：订阅会话状态变化，接入独立模块，避免在 HTTP 请求层直接操作人物。
 增加流式回复：扩展模型接口的增量回调，并由 ChatSession 统一发布更新，两个界面共用。
 
 当前边界
 纯文字、非流式；单次输入最多 4000 字；上下文最多 20 轮，并有约 16000 字符的预算（非 token 计数）。
 完整窗口展示最近 100 轮，本地仍保存全部已完成的会话。尚未实现多会话管理、语音或自动表情。
+时间信息仅添加到请求的 system 消息，用户和角色的消息正文保持原样，时间元数据也计入字符预算。
+新记录使用 UserTimeUtc 保存用户发送时间，TimeUtc 保留其原有含义（角色回复完成时间）；旧记录可直接读取，缺失时间标为未知。
+按本机时区区分自然日，以 UTC 计算经过时间；提示模型正确理解历史里的“今天/明天”，跨天不强制开启新话题或清空记录。
+时间以电脑时钟为准；本地时钟回拨导致记录在未来时，不推算负数间隔。关闭携带历史时仍提供当前时间，但不发送历史时间。
 HTTP 客户端只接受 HTTPS 和本机 HTTP，不跟随重定向；系统按 App.config 选择 TLS 协议。
 TLS 配置参考：https://learn.microsoft.com/en-us/dotnet/framework/network-programming/tls
 
 构建与检查
 Build.ps1 和 Test.ps1 共用 tools/Compile.Common.ps1 中的源码、引用和资源清单，不需要额外 NuGet 包。
 Test.ps1 检查资源缓存、计时、缩放、交互、本地 HTTP、会话竞态、持久化和 WPF 界面，默认自动清理产物。
+Test.ps1 -Checks ChatTimeCheck,ChatCheck 可验证跨天、跨年、闰日、时区/夏令时、旧记录兼容、重启续聊及实际请求中的时间字段。
 真实服务接通后仍需要验证相应服务商的模型名称、额度和接口兼容性。

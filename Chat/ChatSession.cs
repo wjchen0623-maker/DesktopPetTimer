@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -11,6 +10,7 @@ internal sealed class ChatSession : IDisposable
 {
     private readonly ChatStorage storage;
     private readonly IChatModelClient model;
+    private readonly Func<DateTimeOffset> utcNow;
     private readonly List<ChatTurn> history;
     private readonly IList<ChatTurn> historyView;
     private CancellationTokenSource pending;
@@ -27,10 +27,11 @@ internal sealed class ChatSession : IDisposable
     internal IList<ChatTurn> History { get { return historyView; } }
     internal bool Busy { get { return State == ChatState.Waiting; } }
 
-    internal ChatSession(ChatStorage storage, IChatModelClient model)
+    internal ChatSession(ChatStorage storage, IChatModelClient model, Func<DateTimeOffset> utcNow = null)
     {
         this.storage = storage;
         this.model = model;
+        this.utcNow = utcNow ?? delegate { return DateTimeOffset.UtcNow; };
         Settings = storage.LoadSettings();
         history = storage.LoadHistory();
         historyView = history.AsReadOnly();
@@ -53,29 +54,6 @@ internal sealed class ChatSession : IDisposable
         catch (UnauthorizedAccessException) { Notice = "草稿暂时无法保存，请检查数据目录权限。"; }
     }
 
-    internal static IList<ChatMessage> BuildMessages(ChatSettings settings, IList<ChatTurn> history, string input)
-    {
-        var messages = new List<ChatMessage> { new ChatMessage("system", settings.Persona +
-            "\n你正在桌面宠物中与用户聊天。请直接输出回复正文，不要附加内部分析或动作标记。") };
-        int available = 16000 - messages[0].content.Length - input.Length;
-        var selected = new List<ChatTurn>();
-        for (int index = history.Count - 1; index >= 0 && selected.Count < settings.HistoryRounds; index--)
-        {
-            ChatTurn turn = history[index];
-            int length = turn.User.Length + turn.Assistant.Length;
-            if (length > available) break;
-            selected.Insert(0, turn);
-            available -= length;
-        }
-        foreach (ChatTurn turn in selected)
-        {
-            messages.Add(new ChatMessage("user", turn.User));
-            messages.Add(new ChatMessage("assistant", turn.Assistant));
-        }
-        messages.Add(new ChatMessage("user", input));
-        return messages;
-    }
-
     internal async Task SendAsync(string text)
     {
         if (disposed || Busy || string.IsNullOrWhiteSpace(text)) return;
@@ -89,6 +67,7 @@ internal sealed class ChatSession : IDisposable
             settings.Validate(true);
         }
         catch (ChatException e) { State = ChatState.Error; Error = e.Message; Draft = text; Notify(); return; }
+        DateTimeOffset sentAt = utcNow().ToUniversalTime();
         int current = ++generation;
         var cancellation = new CancellationTokenSource();
         pending = cancellation;
@@ -99,12 +78,13 @@ internal sealed class ChatSession : IDisposable
         Notify();
         try
         {
-            string reply = await model.ReplyAsync(settings, BuildMessages(settings, history, text), cancellation.Token);
+            string reply = await model.ReplyAsync(settings, ChatContext.Build(settings, history, text, sentAt, TimeZoneInfo.Local), cancellation.Token);
             if (disposed || current != generation) return;
             cancellation.Token.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(reply)) throw new ChatException("这次没有收到回复，请重试。");
             Reply = reply;
-            history.Add(new ChatTurn { User = text, Assistant = reply, TimeUtc = DateTime.UtcNow.ToString("o") });
+            history.Add(new ChatTurn { User = text, Assistant = reply, UserTimeUtc = sentAt.ToString("o"),
+                TimeUtc = utcNow().ToUniversalTime().ToString("o") });
             try { storage.SaveHistory(history); }
             catch (IOException) { Notice = "已收到回复，但记录未能保存到磁盘。"; }
             catch (UnauthorizedAccessException) { Notice = "已收到回复，但记录目录无法写入。"; }

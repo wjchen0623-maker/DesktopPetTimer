@@ -66,7 +66,7 @@ internal sealed class ChatSettingsWindow : Window
         timeout = AddNumber(numbers, "请求超时（秒）", settings.TimeoutSeconds);
         body.Children.Add(numbers);
         body.Children.Add(ChatUi.Hint("历史 0–20 轮；气泡 0–600 秒，0 表示常驻；超时 10–180 秒。\n鼠标停留或选中文字时，回复气泡暂停自动收起。"));
-        body.Children.Add(ChatUi.Hint("本次输入、人设及选定的近期记录会发送到配置的接口。聊天记录保存在本机，密钥由当前 Windows 用户加密保存。"));
+        body.Children.Add(ChatUi.Hint("本次输入、人设、近期记录及电脑时间/时区会发送到配置的接口。聊天记录保存在本机，密钥由当前 Windows 用户加密保存。"));
         status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) };
         status.SetResourceReference(TextBlock.ForegroundProperty, "Error");
         body.Children.Add(status);

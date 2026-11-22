@@ -64,6 +64,8 @@ internal sealed class ChatTurn
 {
     public string User { get; set; }
     public string Assistant { get; set; }
+    public string UserTimeUtc { get; set; }
+    // Completion timestamp retained for compatibility with existing histories.
     public string TimeUtc { get; set; }
 }
 
