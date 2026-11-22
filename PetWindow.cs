@@ -34,7 +34,8 @@ internal sealed partial class PetWindow : Window
     private readonly Forms.ToolStripMenuItem trayBottom;
     private readonly string preferencesPath;
     private DateTimeOffset? deadline;
-    private TimeSpan lastDuration = TimeSpan.FromHours(3);
+    private TimeSpan lastDuration = TimeSpan.Zero;
+    private TimeSpan defaultDuration = TimeSpan.Zero;
     private Point? pressPoint;
     private bool chatPress;
     private bool alertPress;

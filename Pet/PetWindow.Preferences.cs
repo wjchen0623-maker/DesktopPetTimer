@@ -22,20 +22,36 @@ internal sealed partial class PetWindow
             if (values.Length > 4 && int.TryParse(values[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out size))
                 scalePercent = PetScale.Normalize(size);
             if (values.Length > 5 && bool.TryParse(values[5], out parsed)) wheelScalingEnabled = parsed;
+            int defaultSeconds;
+            if (values.Length > 6 && int.TryParse(values[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out defaultSeconds) &&
+                defaultSeconds >= 0 && defaultSeconds <= 359999)
+                defaultDuration = TimeSpan.FromSeconds(defaultSeconds);
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
     }
 
-    private void SavePreferences()
+    private bool SetDefaultDuration(TimeSpan duration)
+    {
+        TimeSpan previous = defaultDuration;
+        defaultDuration = duration;
+        if (SavePreferences()) return true;
+        defaultDuration = previous;
+        return false;
+    }
+
+    private bool SavePreferences()
     {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(preferencesPath));
             File.WriteAllLines(preferencesPath, new[] { alwaysOnTop.ToString(), playSound.ToString(), appearance.Id,
-                ((int)alertEffect).ToString(), scalePercent.ToString(CultureInfo.InvariantCulture), wheelScalingEnabled.ToString() });
+                ((int)alertEffect).ToString(), scalePercent.ToString(CultureInfo.InvariantCulture), wheelScalingEnabled.ToString(),
+                ((int)defaultDuration.TotalSeconds).ToString(CultureInfo.InvariantCulture) });
+            return true;
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+        return false;
     }
 }

@@ -1,7 +1,9 @@
 using System;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 
 internal sealed class TimerDialog : Window
@@ -9,6 +11,7 @@ internal sealed class TimerDialog : Window
     private readonly TextBox hours;
     private readonly TextBox minutes;
     private readonly TextBox seconds;
+    private readonly TextBox[] durationInputs;
     private readonly TextBlock error;
 
     internal TimeSpan? Duration { get; private set; }
@@ -21,7 +24,8 @@ internal sealed class TimerDialog : Window
         Action<bool> changeLayer, Action<bool> changeSound, Action chooseAppearance = null,
         AlertEffect effect = AlertEffect.Glow, Action<AlertEffect> changeEffect = null, Action previewEffect = null,
         int scalePercent = 100, Action<int> changeScale = null,
-        bool wheelScalingEnabled = false, Action<bool> changeWheelScaling = null)
+        bool wheelScalingEnabled = false, Action<bool> changeWheelScaling = null,
+        TimeSpan? defaultDuration = null, Func<TimeSpan, bool> saveDefaultDuration = null)
     {
         Title = "设置倒计时";
         Width = 420;
@@ -50,10 +54,12 @@ internal sealed class TimerDialog : Window
         hours = AddInput(inputs, (int)previous.TotalHours, "小时");
         minutes = AddInput(inputs, previous.Minutes, "分钟");
         seconds = AddInput(inputs, previous.Seconds, "秒");
+        durationInputs = new[] { hours, minutes, seconds };
+        foreach (TextBox input in durationInputs) input.PreviewKeyDown += OnDurationKeyDown;
         form.Children.Add(inputs);
         form.Children.Add(new TextBlock
         {
-            Text = "留空按 0 计算",
+            Text = "← → 切换格子 · ↑ ↓ 加减 1\n留空按 0 计算；小时 0–99，分钟和秒 0–59",
             FontSize = 12,
             Foreground = (Brush)FindResource("Muted"),
             Margin = new Thickness(0, 8, 0, 0)
@@ -67,6 +73,33 @@ internal sealed class TimerDialog : Window
             Margin = new Thickness(0, 6, 0, 0)
         };
         form.Children.Add(error);
+
+        if (saveDefaultDuration != null)
+        {
+            var defaults = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
+            var clear = new Button { Content = "清除默认", Padding = new Thickness(8, 5, 8, 5), FontSize = 12 };
+            var save = new Button { Content = "设为默认", Padding = new Thickness(8, 5, 8, 5), FontSize = 12, Margin = new Thickness(6, 0, 6, 0) };
+            clear.ToolTip = "清除后，下次空闲时打开从 0 开始填写。";
+            save.ToolTip = "保存上方填写的时长；不会启动或改动当前倒计时。";
+            DockPanel.SetDock(clear, Dock.Right); defaults.Children.Add(clear);
+            DockPanel.SetDock(save, Dock.Right); defaults.Children.Add(save);
+            var label = new TextBlock { Foreground = (Brush)FindResource("Muted"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+            defaults.Children.Add(label);
+            Action<TimeSpan> showDefault = delegate(TimeSpan value)
+            {
+                label.Text = value > TimeSpan.Zero ? "默认：" + PetWindow.FormatRemaining(value) : "默认：未设置";
+                clear.IsEnabled = value > TimeSpan.Zero;
+            };
+            Action<TimeSpan> persistDefault = delegate(TimeSpan value)
+            {
+                if (saveDefaultDuration(value)) { showDefault(value); error.Visibility = Visibility.Collapsed; }
+                else { error.Text = "默认时长未能保存，请检查本地配置目录权限。"; error.Visibility = Visibility.Visible; }
+            };
+            showDefault(defaultDuration ?? TimeSpan.Zero);
+            save.Click += delegate { TimeSpan value; if (TryReadDuration(out value)) persistDefault(value); };
+            clear.Click += delegate { persistDefault(TimeSpan.Zero); };
+            form.Children.Add(defaults);
+        }
 
         if (changeScale != null)
         {
@@ -199,7 +232,7 @@ internal sealed class TimerDialog : Window
         var column = new StackPanel { Margin = new Thickness(0, 0, unit == "秒" ? 0 : 8, 0) };
         var input = new TextBox
         {
-            Text = initial.ToString(),
+            Text = initial == 0 ? "" : initial.ToString(CultureInfo.InvariantCulture),
             Height = 56,
             MaxLength = 2,
             FontSize = 28,
@@ -213,16 +246,43 @@ internal sealed class TimerDialog : Window
         return input;
     }
 
+    private void OnDurationKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.None) return;
+        int index = Array.IndexOf(durationInputs, (TextBox)sender);
+        if (e.Key == Key.Left || e.Key == Key.Right)
+        {
+            int next = Math.Max(0, Math.Min(2, index + (e.Key == Key.Left ? -1 : 1)));
+            durationInputs[next].Focus();
+            durationInputs[next].SelectAll();
+        }
+        else if (e.Key == Key.Up || e.Key == Key.Down)
+        {
+            int value;
+            if (!int.TryParse(durationInputs[index].Text, out value)) value = 0;
+            int maximum = index == 0 ? 99 : 59;
+            value = Math.Max(0, Math.Min(maximum, value));
+            value = Math.Max(0, Math.Min(maximum, value + (e.Key == Key.Up ? 1 : -1)));
+            durationInputs[index].Text = value.ToString(CultureInfo.InvariantCulture);
+            durationInputs[index].SelectAll();
+            error.Visibility = Visibility.Collapsed;
+        }
+        else return;
+        e.Handled = true;
+    }
+
+    private bool TryReadDuration(out TimeSpan duration)
+    {
+        if (TryParseDuration(hours.Text, minutes.Text, seconds.Text, out duration)) return true;
+        error.Text = "总时长至少 1 秒。小时为 0–99，分钟和秒为 0–59。";
+        error.Visibility = Visibility.Visible;
+        return false;
+    }
+
     private void ReadDuration()
     {
         TimeSpan duration;
-        if (TryParseDuration(hours.Text, minutes.Text, seconds.Text, out duration))
-        {
-            Start(duration);
-            return;
-        }
-        error.Text = "总时长至少 1 秒。小时为 0–99，分钟和秒为 0–59。";
-        error.Visibility = Visibility.Visible;
+        if (TryReadDuration(out duration)) Start(duration);
     }
 
     internal static bool TryParseDuration(string hours, string minutes, string seconds, out TimeSpan duration)
