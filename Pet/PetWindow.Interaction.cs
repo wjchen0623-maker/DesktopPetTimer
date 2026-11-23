@@ -11,6 +11,7 @@ internal sealed partial class PetWindow
 {
     private void BeginPress(object sender, MouseButtonEventArgs e)
     {
+        CancelIdleAnimation();
         alertPress = alerting || previewing;
         if (alertPress) CancelClickGesture();
         chatPress = !alertPress && clickGesture.Begin(e.Timestamp, PointToScreen(e.GetPosition(this)));
@@ -75,6 +76,7 @@ internal sealed partial class PetWindow
 
     private void OpenSettings(bool fromClick)
     {
+        CancelIdleAnimation();
         singleClick.Stop();
         if (!fromClick) clickGesture.Cancel();
         StopAlert();
@@ -164,6 +166,7 @@ internal sealed partial class PetWindow
 
     private void OpenAppearance()
     {
+        CancelIdleAnimation();
         if (appearanceDialog != null)
         {
             appearanceDialog.Activate();
@@ -179,6 +182,7 @@ internal sealed partial class PetWindow
 
     private void OpenChat(bool configure)
     {
+        CancelIdleAnimation();
         CancelClickGesture();
         try
         {

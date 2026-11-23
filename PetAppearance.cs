@@ -21,6 +21,17 @@ internal sealed class PetAppearance
 
     internal readonly string Id, Style, Label, ResourceName;
     internal readonly Rect Screen;
+    private PetOutline cardOutline;
+    internal bool SupportsIdleAnimation { get { return Id == "portrait-original"; } }
+    internal PetOutline CardOutline
+    {
+        get
+        {
+            // Opt in one appearance while the new effect is being evaluated.
+            if (Id != "portrait-original") return null;
+            return cardOutline ?? (cardOutline = new PetOutline(Image));
+        }
+    }
     internal Point Head
     {
         get
@@ -52,20 +63,26 @@ internal sealed class PetAppearance
 
     internal void Arrange(Image sprite, Grid screen, TextBlock digits, double width, double height, double padding)
     {
-        double scale = Math.Min(width / Image.PixelWidth, height / Image.PixelHeight);
-        double artWidth = Image.PixelWidth * scale;
-        double artHeight = Image.PixelHeight * scale;
+        ArrangeImage(Image, Screen, sprite, screen, digits, width, height, padding);
+    }
+
+    internal static void ArrangeImage(BitmapSource image, Rect timerScreen, Image sprite, Grid screen,
+        TextBlock digits, double width, double height, double padding)
+    {
+        double scale = Math.Min(width / image.PixelWidth, height / image.PixelHeight);
+        double artWidth = image.PixelWidth * scale;
+        double artHeight = image.PixelHeight * scale;
         double left = padding + (width - artWidth) / 2;
         double top = padding + (height - artHeight) / 2;
-        sprite.Source = Image;
+        sprite.Source = image;
         sprite.Width = artWidth;
         sprite.Height = artHeight;
         Canvas.SetLeft(sprite, left);
         Canvas.SetTop(sprite, top);
-        screen.Width = Screen.Width * artWidth;
-        screen.Height = Screen.Height * artHeight;
-        Canvas.SetLeft(screen, left + Screen.X * artWidth);
-        Canvas.SetTop(screen, top + Screen.Y * artHeight);
+        screen.Width = timerScreen.Width * artWidth;
+        screen.Height = timerScreen.Height * artHeight;
+        Canvas.SetLeft(screen, left + timerScreen.X * artWidth);
+        Canvas.SetTop(screen, top + timerScreen.Y * artHeight);
         // Eight monospaced characters must fit inside every pose's timer.
         digits.FontSize = Math.Min(screen.Height * 0.78, screen.Width / 4.95);
     }

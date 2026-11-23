@@ -24,6 +24,7 @@ internal sealed class AlertEffectsWindow : Window
     private readonly Func<Rect> petBounds;
     private readonly Func<double> petScale;
     private readonly AlertEffect effect;
+    private readonly PetOutline outline;
     private readonly BitmapSource rabbit;
     private double nextEmission;
     private Rect anchor = Rect.Empty;
@@ -40,12 +41,13 @@ internal sealed class AlertEffectsWindow : Window
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr window, int index);
     [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr window, int index, int value);
 
-    internal AlertEffectsWindow(Window pet, Func<Rect> petBounds, AlertEffect effect, Func<double> petScale = null)
+    internal AlertEffectsWindow(Window pet, Func<Rect> petBounds, AlertEffect effect, Func<double> petScale = null, PetOutline outline = null)
     {
         this.pet = pet;
         this.petBounds = petBounds;
         this.petScale = petScale;
         this.effect = effect;
+        this.outline = outline;
         Owner = pet;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -151,15 +153,17 @@ internal sealed class AlertEffectsWindow : Window
                     x = p.X + p.Vx * landing;
                 }
             }
-            else if (effect == AlertEffect.Cards) y += 28 * age * age;
+            else if (effect == AlertEffect.Cards) { if (outline == null) y += 28 * age * age; }
             else
             {
                 x = anchor.X + anchor.Width / 2 + Math.Cos(p.X + age * 1.4) * (anchor.Width / 2 + 34);
                 y = anchor.Y + anchor.Height / 2 + Math.Sin(p.X + age * 1.4) * (anchor.Height / 2 + 24);
             }
             // Render transforms do not invalidate the canvas layout on every animation frame.
-            p.Translation.X = Math.Max(0, Math.Min(canvas.Width - p.Visual.Width, x));
-            p.Translation.Y = Math.Max(0, Math.Min(canvas.Height - p.Visual.Height, y));
+            bool outwardCards = effect == AlertEffect.Cards && outline != null;
+            // Outward cards leave the visible area naturally instead of piling up at its edges.
+            p.Translation.X = outwardCards ? x : Math.Max(0, Math.Min(canvas.Width - p.Visual.Width, x));
+            p.Translation.Y = outwardCards ? y : Math.Max(0, Math.Min(canvas.Height - p.Visual.Height, y));
             p.Rotation.Angle = p.Spin * age;
             p.Visual.Opacity = Math.Min(1, age * 7) * Math.Min(1, (p.Lifetime - age) * 2);
         }
@@ -167,7 +171,8 @@ internal sealed class AlertEffectsWindow : Window
 
     private void Emit(double now)
     {
-        int count = effect == AlertEffect.Cards ? 12 : 1;
+        int count = effect == AlertEffect.Cards ? (outline == null ? 12 : 18) : 1;
+        double offset = random.NextDouble();
         for (int index = 0; index < count && particles.Count < 40; index++)
         {
             FrameworkElement visual;
@@ -200,9 +205,22 @@ internal sealed class AlertEffectsWindow : Window
             };
             if (effect == AlertEffect.Cards)
             {
-                double angle = index * Math.PI * 2 / count;
-                particle.Vx = Math.Cos(angle) * 88;
-                particle.Vy = Math.Sin(angle) * 88 - 25;
+                if (outline != null)
+                {
+                    Vector outward;
+                    Point edge = outline.Sample((index + offset) / count, out outward);
+                    particle.X = anchor.X + edge.X * anchor.Width + outward.X * 18 - visual.Width / 2;
+                    particle.Y = anchor.Y + edge.Y * anchor.Height + outward.Y * 18 - visual.Height / 2;
+                    double speed = 45 + random.NextDouble() * 15;
+                    particle.Vx = outward.X * speed;
+                    particle.Vy = outward.Y * speed;
+                }
+                else
+                {
+                    double angle = index * Math.PI * 2 / count;
+                    particle.Vx = Math.Cos(angle) * 88;
+                    particle.Vy = Math.Sin(angle) * 88 - 25;
+                }
             }
             else if (effect == AlertEffect.Rabbits)
             {

@@ -52,6 +52,7 @@ internal sealed partial class PetWindow
 
     private void StartVisuals()
     {
+        CancelIdleAnimation();
         StopVisuals();
         var pulse = new DoubleAnimation(0.15, 0.95, TimeSpan.FromMilliseconds(800))
         {
@@ -64,7 +65,7 @@ internal sealed partial class PetWindow
         {
             effectsWindow = new AlertEffectsWindow(this,
                 delegate { return new Rect(Canvas.GetLeft(sprite), Canvas.GetTop(sprite), sprite.Width, sprite.Height); },
-                alertEffect, delegate { return ScaleFactor; });
+                alertEffect, delegate { return ScaleFactor; }, alertEffect == AlertEffect.Cards ? appearance.CardOutline : null);
             effectsWindow.Closed += delegate { effectsWindow = null; };
             effectsWindow.Show();
             // Showing an owned effect can also reorder its owner; keep the pair together.

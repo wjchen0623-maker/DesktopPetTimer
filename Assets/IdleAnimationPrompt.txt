@@ -1,0 +1,14 @@
+2026-11-23 微笑挥手试作
+
+工具：内置 imagegen，透明背景，参考现有 Assets/Pet.png。
+采用素材：Assets/PortraitWave.png，2172 × 724，三个等宽单元。
+渲染：按 PetIdleClip 中的裁切与计时器锚点播放；不覆盖原始站立图。
+同次会话的两张清理/重画候选未采用。仅所选素材纳入项目和运行程序。
+首版是 3 张姿态组成的 2.44 秒逐帧动作，并非骨骼动画。
+
+采用素材的原始生成提示词：
+Use case: identity-preserve.
+Asset type: transparent PNG sprite sheet for a WPF desktop pet, one continuous three-frame wave animation.
+Input image: existing Pet.png is the exact character and style reference and framing reference. Preserve the adult anime girl's silver pink long twin tails, red eyes, red sunglasses on her head, black off-shoulder sweater, red plaid skirt, asymmetric socks, chunky boots, red-and-black handheld timer. Preserve the detailed linework and shading.
+Primary request: create a sprite sheet with EXACTLY THREE equal-width cells in ONE horizontal row. Whole sheet 3072x1536; each cell 1024x1536, with the same framing and character scale as the reference. Transparent background throughout, no glow, no floor, no text, no borders or cell numbers. Full head and both boots must appear entirely in each cell. In ALL THREE cells, keep the head, torso, long hair, skirt, legs, feet and TIMER in the exact same coordinates as the reference inside that cell. In particular the timer's empty black rectangular display stays horizontal at normalized x=.3714 y=.2929 width=.2571 height=.0548. The hand on viewer RIGHT continues supporting the timer in all frames. No extra timer or extra arms.
+Only animate the viewer LEFT arm and the friendly facial expression: Cell 1 has a happy small smile and the left hand lifting away from the timer, palm open near shoulder level, elbow bent. Cell 2 has the same smiling face and left elbow lifted, hand up beside the head, fingers open, palm turned toward viewer with wrist tilted outward. Cell 3 is identical to Cell 2 except the raised wrist tilts inward to complete a gentle side-to-side friendly wave. The arm is anatomically connected to the shoulder and only one left hand is present in each cell. The character's expression is warmly smiling, not angry. Keep body stable and timer legible/blank for a software digital overlay. Keep all poses inside their cell. A true alpha background, no checkerboard drawn into pixels.

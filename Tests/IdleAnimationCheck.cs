@@ -1,0 +1,174 @@
+using System;
+using System.Collections;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+internal static class IdleAnimationCheck
+{
+    const BindingFlags Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+    static readonly string output = AppDomain.CurrentDomain.BaseDirectory;
+    [STAThread] static int Main()
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        try { Run(); app.Shutdown(); return 0; }
+        catch (Exception e) { Console.Error.WriteLine(e); app.Shutdown(); return 1; }
+    }
+
+    static void Run()
+    {
+        PetAppearance original = PetAppearance.All[0];
+        PetOutline outline = original.CardOutline;
+        Require(ReferenceEquals(outline, original.CardOutline), "Outline must be cached");
+        double minX = 1, maxX = 0, minY = 1, maxY = 0;
+        for (int i = 0; i < 128; i++)
+        {
+            Vector normal;
+            Point p = outline.Sample(i / 128.0, out normal);
+            minX = Math.Min(minX, p.X); maxX = Math.Max(maxX, p.X);
+            minY = Math.Min(minY, p.Y); maxY = Math.Max(maxY, p.Y);
+            Require(Math.Abs(normal.Length - 1) < 0.0001, "Unit outline normals");
+        }
+        Require(minX < .15 && maxX > .85 && minY < .03 && maxY > .97,
+            "Outline must cover both hair edges, head and feet");
+        for (int i = 1; i < PetAppearance.All.Length; i++)
+            Require(PetAppearance.All[i].CardOutline == null && !PetAppearance.All[i].SupportsIdleAnimation,
+                "Other appearances retain their existing behavior");
+
+        string prefs = Path.Combine(output, "idle-preferences.txt");
+        File.WriteAllLines(prefs, new[] { "False", "False", "portrait-original", "1", "100", "False", "0" });
+        var pet = new PetWindow(prefs); pet.Show(); Pump(40);
+        pet.Left = SystemParameters.WorkArea.Left + 350; pet.Top = SystemParameters.WorkArea.Top + 100;
+        var animator = (PetIdleAnimator)Get(pet, "idleAnimator");
+        var timer = (DispatcherTimer)Get(animator, "timer");
+        var sprite = (Image)Get(pet, "sprite");
+        var screen = (Grid)Get(pet, "screen");
+        Require(animator.Enabled && timer.IsEnabled && timer.Interval.TotalSeconds >= 60 && timer.Interval.TotalSeconds <= 150,
+            "Legacy prefs enable infrequent idle animation");
+        Call(pet, "StartCountdown", TimeSpan.FromHours(3));
+        object deadline = Get(pet, "deadline");
+        timer.Interval = TimeSpan.FromMilliseconds(25); Pump(75);
+        Require(animator.IsPlaying && !ReferenceEquals(sprite.Source, original.Image), "Automatic idle trigger plays clip");
+        BitmapSource first = (BitmapSource)sprite.Source;
+        Save(pet, null, "wave-lift.png");
+        Pump(280);
+        Require(animator.IsPlaying && !ReferenceEquals(first, sprite.Source), "Wave advances to raised hand");
+        Save(pet, null, "wave-out.png");
+        Pump(320); Save(pet, null, "wave-in.png");
+        foreach (int percent in new[] { 20, 70, 120 })
+        {
+            Call(pet, "SetScalePercent", percent); Pump(15);
+            Rect bounds = screen.TransformToAncestor(pet).TransformBounds(new Rect(0, 0, screen.ActualWidth, screen.ActualHeight));
+            Require(Math.Abs(bounds.Width - screen.Width * percent / 100.0) < 1, "Animated timer scales with artwork");
+            Require(deadline.Equals(Get(pet, "deadline")), "Animation and resize preserve countdown");
+        }
+        Pump(2000);
+        Require(!animator.IsPlaying && ReferenceEquals(sprite.Source, original.Image), "Wave returns to original portrait");
+        Call(pet, "SetScalePercent", 100);
+        foreach (PetAnimationFrame frame in PetIdleClip.Wave.Frames)
+        {
+            var bitmap = new FormatConvertedBitmap(frame.Image, PixelFormats.Bgra32, null, 0);
+            int stride = bitmap.PixelWidth * 4;
+            var pixels = new byte[stride * bitmap.PixelHeight]; bitmap.CopyPixels(pixels, stride, 0);
+            for (int y = 0; y < 3; y++) for (int x = 0; x < 5; x++)
+            {
+                int px = (int)((frame.Screen.X + frame.Screen.Width * (.12 + x * .19)) * bitmap.PixelWidth);
+                int py = (int)((frame.Screen.Y + frame.Screen.Height * (.2 + y * .3)) * bitmap.PixelHeight);
+                int n = py * stride + px * 4;
+                Require(pixels[n] < 50 && pixels[n + 1] < 50 && pixels[n + 2] < 50 && pixels[n + 3] > 220,
+                    "Every animation frame keeps digits inside the opaque black timer screen");
+            }
+        }
+        Console.WriteLine("PASS cached outline covers head/hair/feet; timed wave sequence, screen anchors, all sampled scales and countdown preservation");
+
+        Require(animator.PlayNow(), "Manual preview");
+        sprite.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+            { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
+        Require(!animator.IsPlaying && ReferenceEquals(sprite.Source, original.Image), "Mouse press interrupts wave before click/drag");
+        sprite.ReleaseMouseCapture();
+        sprite.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.LostMouseCaptureEvent });
+        Require(animator.PlayNow(), "Replay after interaction");
+        Call(pet, "SetAppearance", PetAppearance.All[4]);
+        Require(!animator.IsPlaying && ReferenceEquals(sprite.Source, PetAppearance.All[4].Image) && !animator.PlayNow(),
+            "Appearance switch cancels wave and unsupported pose cannot play");
+        Call(pet, "SetAppearance", original);
+        Call(pet, "OpenSettings", false);
+        Require(!animator.PlayNow(), "Settings prevent idle animation");
+        ((Window)Get(pet, "settingsDialog")).Close(); Pump(10);
+        Call(pet, "SetIdleAnimationEnabled", false);
+        Require(!timer.IsEnabled && animator.PlayNow(), "Manual preview still works with automatic animation disabled");
+        animator.Cancel();
+
+        Call(pet, "StartCountdown", TimeSpan.FromSeconds(1));
+        Require(animator.PlayNow(), "Wave during countdown");
+        Pump(1200);
+        Require((bool)Get(pet, "alerting") && pet.Topmost && !animator.IsPlaying && ReferenceEquals(sprite.Source, original.Image),
+            "Expiry interrupts wave and raises original portrait with effect");
+        var effects = (AlertEffectsWindow)Get(pet, "effectsWindow");
+        var particles = (IList)Get(effects, "particles");
+        Rect anchor = (Rect)Get(effects, "anchor");
+        Save(pet, effects, "outline-cards.png");
+        Require(particles.Count == 18, "Outline burst has 18 cards");
+        double top = double.MaxValue, bottom = double.MinValue, left = double.MaxValue, right = double.MinValue;
+        foreach (object particle in particles)
+        {
+            double x = (double)Get(particle, "X") + 15, y = (double)Get(particle, "Y") + 21.5;
+            top = Math.Min(top, y); bottom = Math.Max(bottom, y); left = Math.Min(left, x); right = Math.Max(right, x);
+            Require(Math.Abs(x - (anchor.X + anchor.Width / 2)) > anchor.Width * .10 ||
+                Math.Abs(y - (anchor.Y + anchor.Height * .40)) > anchor.Height * .12,
+                "Cards must not originate in the central torso: " + ((x - anchor.X) / anchor.Width) + ", " + ((y - anchor.Y) / anchor.Height));
+        }
+        Require(top < anchor.Top + 30 && bottom > anchor.Bottom - 30 &&
+            left < anchor.Left + 30 && right > anchor.Right - 30, "Actual card burst surrounds whole silhouette");
+        Call(pet, "StopAlert");
+        Require(!pet.Topmost && !timer.IsEnabled, "Acknowledgement restores bottom layer and disabled idle mode");
+        pet.Close();
+        Require(!timer.IsEnabled && !animator.PlayNow(), "Closed pet disposes pending animation");
+        var restored = new PetWindow(prefs);
+        Require(!(bool)Get(restored, "idleAnimationEnabled"), "Automatic animation switch persists");
+        restored.Close();
+        Console.WriteLine("PASS click/drag cancellation, appearance/settings guards, manual preview, expiry priority, full silhouette card burst, cleanup and persisted switch");
+    }
+
+    static object Get(object target, string name) { return target.GetType().GetField(name, Flags).GetValue(target); }
+    static void Call(object target, string name, params object[] args) { target.GetType().GetMethod(name, Flags, null, Array.ConvertAll(args, x => x.GetType()), null).Invoke(target, args); }
+    static void Require(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
+    static void Pump(int ms)
+    {
+        var clock = Stopwatch.StartNew();
+        do
+        {
+            var frame = new DispatcherFrame();
+            Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate { frame.Continue = false; }));
+            Dispatcher.PushFrame(frame); Thread.Sleep(5);
+        } while (clock.ElapsedMilliseconds < ms);
+    }
+    static RenderTargetBitmap Render(Window window)
+    {
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth * 2), (int)Math.Ceiling(window.ActualHeight * 2), 192, 192, PixelFormats.Pbgra32);
+        bitmap.Render(window); return bitmap;
+    }
+    static void Save(Window pet, Window effects, string name)
+    {
+        double width = effects == null ? pet.Width : effects.Width, height = effects == null ? pet.Height : effects.Height;
+        var visual = new DrawingVisual();
+        using (var drawing = visual.RenderOpen())
+        {
+            drawing.DrawRectangle(new SolidColorBrush(Color.FromRgb(28, 25, 35)), null, new Rect(0, 0, width, height));
+            drawing.DrawImage(Render(pet), new Rect(effects == null ? 0 : pet.Left - effects.Left,
+                effects == null ? 0 : pet.Top - effects.Top, pet.Width, pet.Height));
+            if (effects != null) drawing.DrawImage(Render(effects), new Rect(0, 0, width, height));
+        }
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(width * 2), (int)Math.Ceiling(height * 2), 192, 192, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using (var file = File.Create(Path.Combine(output, name))) encoder.Save(file);
+    }
+}

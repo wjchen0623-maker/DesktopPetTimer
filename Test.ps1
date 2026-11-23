@@ -1,6 +1,6 @@
 param(
-    [ValidateSet('ChatCheck','ChatTimeCheck','DialogCheck','TimerInputCheck','InteractionCheck','AlertCheck','ScalingCheck','WheelCheck','NumberLayoutCheck','ResourceCheck','RuntimeBench')]
-    [string[]]$Checks = @('ResourceCheck','DialogCheck','TimerInputCheck','InteractionCheck','AlertCheck','ScalingCheck','WheelCheck','NumberLayoutCheck','ChatTimeCheck','ChatCheck'),
+    [ValidateSet('ChatCheck','ChatTimeCheck','DialogCheck','TimerInputCheck','InteractionCheck','AlertCheck','ScalingCheck','WheelCheck','NumberLayoutCheck','ResourceCheck','IdleAnimationCheck','RuntimeBench')]
+    [string[]]$Checks = @('ResourceCheck','DialogCheck','TimerInputCheck','InteractionCheck','AlertCheck','ScalingCheck','WheelCheck','NumberLayoutCheck','IdleAnimationCheck','ChatTimeCheck','ChatCheck'),
     [switch]$KeepArtifacts,
     [ValidateScript({ $_ -eq 0 -or ($_ -ge 65 -and $_ -le 600) })]
     [int]$AlertWaitSeconds = 0

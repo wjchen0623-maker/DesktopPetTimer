@@ -26,6 +26,7 @@ internal sealed partial class PetWindow
             if (values.Length > 6 && int.TryParse(values[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out defaultSeconds) &&
                 defaultSeconds >= 0 && defaultSeconds <= 359999)
                 defaultDuration = TimeSpan.FromSeconds(defaultSeconds);
+            if (values.Length > 7 && bool.TryParse(values[7], out parsed)) idleAnimationEnabled = parsed;
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
@@ -47,7 +48,7 @@ internal sealed partial class PetWindow
             Directory.CreateDirectory(Path.GetDirectoryName(preferencesPath));
             File.WriteAllLines(preferencesPath, new[] { alwaysOnTop.ToString(), playSound.ToString(), appearance.Id,
                 ((int)alertEffect).ToString(), scalePercent.ToString(CultureInfo.InvariantCulture), wheelScalingEnabled.ToString(),
-                ((int)defaultDuration.TotalSeconds).ToString(CultureInfo.InvariantCulture) });
+                ((int)defaultDuration.TotalSeconds).ToString(CultureInfo.InvariantCulture), idleAnimationEnabled.ToString() });
             return true;
         }
         catch (IOException) { }

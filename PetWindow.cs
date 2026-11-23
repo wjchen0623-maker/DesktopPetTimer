@@ -167,7 +167,7 @@ internal sealed partial class PetWindow : Window
 
         var menu = new ContextMenu();
         PetMenuTheme.Apply(menu);
-        menu.Opened += delegate { CancelClickGesture(); };
+        menu.Opened += delegate { CancelClickGesture(); CancelIdleAnimation(); };
         var setup = new MenuItem { Header = "设置计时", InputGestureText = "单击" };
         setup.Click += delegate { OpenSettings(); };
         var talk = new MenuItem { Header = "对话…", InputGestureText = "双击" };
@@ -176,6 +176,10 @@ internal sealed partial class PetWindow : Window
         chatSetup.Click += delegate { OpenChat(true); };
         var gallery = new MenuItem { Header = "形象与表情…" };
         gallery.Click += delegate { OpenAppearance(); };
+        waveItem = new MenuItem { Header = "预览微笑挥手", ToolTip = "试作动作：适用于立绘 · 原始表情" };
+        waveItem.Click += delegate { PreviewWave(); };
+        idleItem = new MenuItem { Header = "空闲时偶尔挥手", IsCheckable = true, ToolTip = "原始立绘空闲时，每隔约 1–2.5 分钟挥手一次" };
+        idleItem.Click += delegate { SetIdleAnimationEnabled(idleItem.IsChecked); };
         topItem = new MenuItem { Header = "始终置顶", IsCheckable = true };
         bottomItem = new MenuItem { Header = "保持底层", IsCheckable = true };
         topItem.Click += delegate { SetLayer(true); };
@@ -189,6 +193,8 @@ internal sealed partial class PetWindow : Window
         menu.Items.Add(chatSetup);
         menu.Items.Add(new Separator { Style = (Style)menu.FindResource("PetMenuSeparator") });
         menu.Items.Add(gallery);
+        menu.Items.Add(waveItem);
+        menu.Items.Add(idleItem);
         menu.Items.Add(topItem);
         menu.Items.Add(bottomItem);
         menu.Items.Add(new Separator { Style = (Style)menu.FindResource("PetMenuSeparator") });
@@ -198,12 +204,16 @@ internal sealed partial class PetWindow : Window
 
         var trayMenu = new Forms.ContextMenuStrip();
         PetMenuTheme.Apply(trayMenu);
-        trayMenu.Opening += delegate { CancelClickGesture(); };
+        trayMenu.Opening += delegate { CancelClickGesture(); CancelIdleAnimation(); };
         trayMenu.Items.Add("设置计时", null, delegate { OpenSettings(); });
         trayMenu.Items.Add("对话…", null, delegate { OpenChat(false); });
         trayMenu.Items.Add("聊天设置…", null, delegate { OpenChat(true); });
         trayMenu.Items.Add(new Forms.ToolStripSeparator());
         trayMenu.Items.Add("形象与表情…", null, delegate { OpenAppearance(); });
+        trayWave = new Forms.ToolStripMenuItem("预览微笑挥手", null, delegate { PreviewWave(); });
+        trayIdle = new Forms.ToolStripMenuItem("空闲时偶尔挥手", null, delegate { SetIdleAnimationEnabled(!idleAnimationEnabled); });
+        trayMenu.Items.Add(trayWave);
+        trayMenu.Items.Add(trayIdle);
         trayTop = new Forms.ToolStripMenuItem("始终置顶", null, delegate { SetLayer(true); });
         trayBottom = new Forms.ToolStripMenuItem("保持底层", null, delegate { SetLayer(false); });
         trayMenu.Items.Add(trayTop);
@@ -221,6 +231,7 @@ internal sealed partial class PetWindow : Window
         tray.DoubleClick += delegate { OpenSettings(); };
         tray.BalloonTipClicked += delegate { OpenSettings(); };
         UpdateLayerChecks();
+        UpdateIdleChecks();
 
         SourceInitialized += delegate
         {
@@ -228,7 +239,7 @@ internal sealed partial class PetWindow : Window
             source.AddHook(EnforceLayer);
             source.AddHook(HandleWheelMessage);
         };
-        Loaded += delegate { ApplyLayer(); };
+        Loaded += delegate { ApplyLayer(); InitializeIdleAnimation(); };
         // Keep single-click settings responsive instead of waiting the full Windows double-click interval.
         singleClick.Interval = TimeSpan.FromMilliseconds(Math.Min(SingleClickDelayMilliseconds, Forms.SystemInformation.DoubleClickTime));
         singleClick.Tick += delegate { singleClick.Stop(); OpenSettings(true); };
@@ -241,6 +252,7 @@ internal sealed partial class PetWindow : Window
             CancelClickGesture();
             refresh.Stop();
             previewTimer.Stop();
+            if (idleAnimator != null) idleAnimator.Dispose();
             StopVisuals();
             if (chat != null) chat.Dispose();
             if (source != null)
@@ -256,8 +268,10 @@ internal sealed partial class PetWindow : Window
 
     private void SetAppearance(PetAppearance selected)
     {
+        CancelIdleAnimation();
         selected.Arrange(sprite, screen, digits, 280, 420, 10);
         appearance = selected;
+        UpdateIdleChecks();
         ApplyMotion();
         if (alerting || previewing) StartVisuals();
         SavePreferences();
