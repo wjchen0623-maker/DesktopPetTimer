@@ -43,6 +43,7 @@ internal sealed partial class PetWindow
                 SetWindowPos(new WindowInteropHelper(effectsWindow).Handle, new IntPtr(-1), 0, 0, 0, 0, 0x213);
         }
         if (chat != null) chat.RefreshPlacement();
+        if (actionCue != null) actionCue.SyncLayer();
     }
 
     private void RestoreForAlert()

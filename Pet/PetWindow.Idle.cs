@@ -13,16 +13,47 @@ internal sealed partial class PetWindow
     private readonly Random idleRandom = new Random();
     private PetIdleAction lastIdleAction;
     private PetAppearance idleMenuAppearance;
+    private PetAnimationFrame idleFrame;
+    private PetActionCueWindow actionCue;
 
     private void InitializeIdleAnimation()
     {
         if (idleAnimator != null) return;
-        idleAnimator = new PetIdleAnimator(CanPlayIdleAnimation, SelectIdleClip,
-            delegate(PetAnimationFrame frame)
-            {
-                PetAppearance.ArrangeImage(frame.Image, frame.Screen, sprite, screen, digits, 280, 420, 10);
-            }, delegate { appearance.Arrange(sprite, screen, digits, 280, 420, 10); });
+        idleAnimator = new PetIdleAnimator(CanPlayIdleAnimation, SelectIdleClip, ShowIdleFrame, RestoreIdlePose);
         idleAnimator.Enabled = idleAnimationEnabled;
+    }
+
+    private void ShowIdleFrame(PetAnimationFrame frame)
+    {
+        idleFrame = frame;
+        PetAppearance.ArrangeImage(frame.Image, frame.Screen, sprite, screen, digits, 280, 420, 10);
+        UpdateLayout();
+        if (string.IsNullOrEmpty(frame.Caption) && !frame.Anger) { CloseActionCue(); return; }
+        if (actionCue == null)
+        {
+            var cue = new PetActionCueWindow(this, ChatAnchor, delegate { return ScaleFactor; });
+            actionCue = cue;
+            cue.Closed += delegate { if (actionCue == cue) actionCue = null; };
+            cue.SetCue(frame.Caption, frame.Anger);
+            cue.Show();
+            ApplyLayer();
+        }
+        else actionCue.SetCue(frame.Caption, frame.Anger);
+    }
+
+    private void RestoreIdlePose()
+    {
+        CloseActionCue();
+        idleFrame = null;
+        appearance.Arrange(sprite, screen, digits, 280, 420, 10);
+    }
+
+    private void CloseActionCue()
+    {
+        if (actionCue == null) return;
+        PetActionCueWindow previous = actionCue;
+        actionCue = null;
+        previous.Close();
     }
 
     private PetIdleClip SelectIdleClip()
@@ -39,7 +70,7 @@ internal sealed partial class PetWindow
             alerting || previewing || pressPoint.HasValue || singleClick.IsEnabled ||
             sprite.ContextMenu.IsOpen || tray.ContextMenuStrip.Visible) return false;
         // Includes timer settings, character gallery and chat/settings windows.
-        foreach (Window window in OwnedWindows) if (window.IsVisible) return false;
+        foreach (Window window in OwnedWindows) if (window != actionCue && window.IsVisible) return false;
         return true;
     }
 

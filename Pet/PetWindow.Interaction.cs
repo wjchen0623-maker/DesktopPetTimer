@@ -208,7 +208,8 @@ internal sealed partial class PetWindow
         var display = Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).WorkingArea;
         Point bodyTop = fromDevice.Transform(sprite.PointToScreen(new Point(0, 0)));
         Point bodyBottom = fromDevice.Transform(sprite.PointToScreen(new Point(sprite.ActualWidth, sprite.ActualHeight)));
-        Point head = fromDevice.Transform(sprite.PointToScreen(new Point(sprite.ActualWidth * appearance.Head.X, sprite.ActualHeight * appearance.Head.Y)));
+        Point headAnchor = idleFrame != null && idleFrame.Head.HasValue ? idleFrame.Head.Value : appearance.Head;
+        Point head = fromDevice.Transform(sprite.PointToScreen(new Point(sprite.ActualWidth * headAnchor.X, sprite.ActualHeight * headAnchor.Y)));
         return new PetChatAnchor
         {
             Body = new Rect(bodyTop, bodyBottom), Head = head, Topmost = Topmost,

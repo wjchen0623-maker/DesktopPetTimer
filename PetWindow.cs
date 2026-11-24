@@ -242,6 +242,7 @@ internal sealed partial class PetWindow : Window
             source.AddHook(HandleWheelMessage);
         };
         Loaded += delegate { ApplyLayer(); InitializeIdleAnimation(); };
+        StateChanged += delegate { if (WindowState != WindowState.Normal) CancelIdleAnimation(); };
         // Keep single-click settings responsive instead of waiting the full Windows double-click interval.
         singleClick.Interval = TimeSpan.FromMilliseconds(Math.Min(SingleClickDelayMilliseconds, Forms.SystemInformation.DoubleClickTime));
         singleClick.Tick += delegate { singleClick.Stop(); OpenSettings(true); };

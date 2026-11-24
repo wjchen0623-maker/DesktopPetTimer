@@ -1,5 +1,20 @@
 [
   {
+    "File": "AngryEncourage.png",
+    "Bytes": 2192521,
+    "SHA256": "130c3832f8f64b44a7863fb336dd4673262b61f8759c95143bb4c401fea49d3a"
+  },
+  {
+    "File": "AngryPoint.png",
+    "Bytes": 2679648,
+    "SHA256": "a6b4d7e7b51b91df44a154ddd94f1bceb4f79abe4a6666252df3515afd6765b3"
+  },
+  {
+    "File": "AngryStomp.png",
+    "Bytes": 2159043,
+    "SHA256": "4370c1d3ddba1ea2fb3d316890accac24b3641e5112c513919af468ce91bb360"
+  },
+  {
     "File": "AppIcon.png",
     "Bytes": 2395248,
     "SHA256": "a51456ad7b90cba278e05d4e0d355a3389ab13d305137f01d7c2de9097219cc2"

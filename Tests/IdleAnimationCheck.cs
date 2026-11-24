@@ -42,8 +42,9 @@ internal static class IdleAnimationCheck
         Require(minX < .15 && maxX > .85 && minY < .03 && maxY > .97,
             "Outline must cover both hair edges, head and feet");
         for (int i = 1; i < PetAppearance.All.Length; i++)
-            Require(PetAppearance.All[i].CardOutline == null && !PetAppearance.All[i].SupportsIdleAnimation,
-                "Other appearances retain their existing behavior");
+            Require(PetAppearance.All[i].CardOutline == null &&
+                (PetAppearance.All[i].Id == "portrait-angry" || !PetAppearance.All[i].SupportsIdleAnimation),
+                "Outline remains limited to the original portrait; other action groups stay isolated");
 
         string prefs = Path.Combine(output, "idle-preferences.txt");
         File.WriteAllLines(prefs, new[] { "False", "False", "portrait-original", "1", "100", "False", "0" });
@@ -162,8 +163,8 @@ internal static class IdleAnimationCheck
         Require(seen.Count == 3 && loads == 0, "All registered actions are reachable without eagerly decoding assets");
         Require(PetIdleAction.Pick(new PetIdleAction[0], random, previous) == null, "Empty group has no cross-pose fallback");
         Require(PetIdleAction.Pick(new[] { actions[0] }, random, actions[0]) == actions[0], "Single-action group can repeat");
-        Require(PetAppearance.Find("portrait-angry").IdleActions.Count == 0 &&
-            PetAppearance.Find("chibi-original").IdleActions.Count == 0, "Angry and chibi poses do not inherit standing portrait's wave");
+        Require(PetAppearance.Find("portrait-angry").IdleActions.Count == 3 &&
+            PetAppearance.Find("chibi-original").IdleActions.Count == 0, "Angry has its own three actions; chibi does not inherit the standing wave");
     }
 
     static void CheckActionMenus(PetWindow pet, PetIdleAnimator animator, Image sprite, PetAppearance original)
@@ -185,9 +186,9 @@ internal static class IdleAnimationCheck
         wave.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Call(pet, "SetAppearance", PetAppearance.Find("portrait-angry"));
         Pump(40);
-        Require(!animator.IsPlaying && !actions.IsEnabled && actions.Items.Count == 0 &&
-            !trayActions.Enabled && trayActions.DropDownItems.Count == 0,
-            "Switching pose clears previews and rejects queued commands from the previous pose");
+        Require(!animator.IsPlaying && actions.IsEnabled && actions.Items.Count == 3 &&
+            trayActions.Enabled && trayActions.DropDownItems.Count == 3,
+            "Switching pose replaces previews and rejects queued commands from the previous pose");
         wave.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
         Require(!animator.IsPlaying, "Stale action item cannot inject a wave into an angry pose");
         Call(pet, "SetAppearance", original);

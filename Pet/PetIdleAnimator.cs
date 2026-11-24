@@ -1,50 +1,6 @@
 using System;
 using System.Diagnostics;
-using System.Windows;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
-
-internal sealed class PetAnimationFrame
-{
-    internal BitmapSource Image;
-    internal Rect Screen;
-    internal int UntilMilliseconds;
-}
-
-internal sealed class PetIdleClip
-{
-    internal readonly PetAnimationFrame[] Frames;
-    internal int Duration { get { return Frames[Frames.Length - 1].UntilMilliseconds; } }
-    private PetIdleClip(PetAnimationFrame[] frames) { Frames = frames; }
-    private static readonly Lazy<PetIdleClip> wave = new Lazy<PetIdleClip>(CreateWave);
-    internal static PetIdleClip Wave { get { return wave.Value; } }
-
-    private static PetIdleClip CreateWave()
-    {
-        BitmapSource sheet = AppResources.Image("PortraitWave.png");
-        var images = new BitmapSource[3];
-        // The generated sheet has three square cells; trim their unused side padding.
-        for (int i = 0; i < images.Length; i++)
-        {
-            images[i] = new CroppedBitmap(sheet, new Int32Rect(130 + i * 724, 0, 482, 724));
-            images[i].Freeze();
-        }
-        int[] sequence = { 0, 1, 2, 1, 2, 1, 2, 0 };
-        var frames = new PetAnimationFrame[sequence.Length];
-        int elapsed = 0;
-        for (int i = 0; i < frames.Length; i++)
-        {
-            elapsed += i == 0 || i == frames.Length - 1 ? 260 : 320;
-            frames[i] = new PetAnimationFrame
-            {
-                Image = images[sequence[i]],
-                Screen = new Rect(180.0 / 482, 225.0 / 724, 125.0 / 482, 37.0 / 724),
-                UntilMilliseconds = elapsed
-            };
-        }
-        return new PetIdleClip(frames);
-    }
-}
 
 // One timer sleeps between actions and wakes only at frame boundaries while playing.
 // Elapsed time prevents a suspended computer from replaying stale queued frames.

@@ -1,0 +1,32 @@
+2026-11-24 生气动作组素材
+
+生成方式：内置 imagegen；透明 PNG；参考 Assets/PortraitAngry.png。
+所选图集（项目内保存并嵌入运行程序）：
+- Assets/AngryStomp.png：1774 × 887，三帧；生气跺脚。
+- Assets/AngryPoint.png：1536 × 1024，三帧；指人质问。
+- Assets/AngryEncourage.png：1774 × 887，三帧；俯身鼓劲。
+
+各图集独立分三列。Pet/PetIdleClip.cs 保存逐帧计时器黑屏坐标和头部锚点，起止使用原始生气立绘。
+台词与怒气符号由 WPF 在指定帧显示，没有写进素材，不调用模型、不写入聊天记录。
+逐帧试作时长：跺脚约 2.6 秒，质问约 3.8 秒，鼓劲约 3.9 秒。
+
+[AngryStomp.png]
+Use case: identity-preserve. Asset: three-frame transparent animation sprite sheet for the provided adult anime desktop pet.
+Reference image is the exact "angry hands on hips, timer hanging from neck" standing illustration. Keep her silver-pink twin tails, red eyes, red sunglasses, black off-shoulder knit sweater, red plaid skirt, black belts and asymmetric boots identical. Preserve the detailed anime rendering and adult body proportions.
+Create exactly THREE full-body frames in one horizontal row, equal portrait cells, same character scale and foot baseline in all cells. Whole canvas landscape 2:1, each cell width:height 2:3. All hair, head, hands and boots completely inside each cell with small margins. True alpha background, no floor, no glow, no text, no speech bubbles, no comic effects, no cell labels.
+Action: a cute annoyed foot stomp with both hands ALWAYS on hips. Frame 1: anticipation, lift her right knee (the bare leg on viewer LEFT) so that boot is clearly raised off the floor, support weight on the other leg; angry pout. Frame 2: stomp that boot back onto the floor, both feet planted, body dips slightly and hair bounces, eyebrows knitted. Frame 3: rebound to almost the reference hands-on-hips standing posture, cheeks puffed, slight head tilt; both boots grounded.
+In every frame keep the SAME red rectangular timer hanging from the SAME two red neck straps in front of the abdomen. It stays front-facing and horizontal with a broad empty BLACK rectangular screen, not tilted or obscured; software will overlay digits. Keep the face and torso centered within each cell. Only 2 arms, 2 hands and 2 legs. Frame-to-frame differences should come from the stomp, not outfit or identity changes. Clean antialiased transparent edges.
+
+[AngryPoint.png]
+Use case: identity-preserve. Asset: three-frame transparent animation sprite sheet for the provided adult anime desktop pet.
+Use the attached angry hands-on-hips standing character as the exact identity, clothing, proportions and visual style reference. Silver-pink twin tails, red sunglasses, red eyes, black sweater, red plaid skirt, asymmetric socks and boots, red timer suspended from two red neck straps.
+Exactly THREE full-body frames left to right in one horizontal row, equal portrait cells with 2:3 width:height (whole sheet about 2:1). Same character scale, head placement and foot baseline; all hair/head/boots/hands fully contained in each cell. True alpha background, no floor, no glow, no words, no speech bubbles, no effects, no cell numbers.
+Action: she scolds the viewer by lifting HER RIGHT hand (viewer LEFT side) from her hip to POINT directly toward the viewer. Frame 1: right forearm rising from her hip, elbow bent, index finger just beginning to extend; left hand stays on hip. Frame 2: right arm points forward at camera with clear index finger and foreshortening, mildly annoyed stern face, mouth slightly open as if saying 'Why are you still slacking off?'; left hand still on hip. Frame 3: same pointing pose with slight wrist emphasis and head tilt, serious but playful expression, not smiling or waving. NOT a wave; hand has ONE extended index finger and other fingers curled. Keep torso and feet almost stationary between frames. Only two hands/arms.
+Keep the SAME red rectangular timer hanging in front of her abdomen in all cells. It stays front-facing, level and unobstructed, with a large entirely blank BLACK rectangular screen to receive live software digits. Preserve outfit details and artwork identity between all frames. Clean cutout edges, no backdrop.
+
+[AngryEncourage.png]
+Use case: identity-preserve. Asset: three-frame transparent animation sprite sheet for the attached adult anime desktop-pet character.
+Keep the reference's exact identity and detailed anime rendering: silver pink long twin tails, red eyes and sunglasses, black off-shoulder sweater, red plaid skirt, two red neck straps supporting a red rectangular timer, asymmetric black boots and stockings.
+Exactly THREE full-body poses in one horizontal row in equal cells, each cell 2:3 width:height, whole canvas about 2:1. Each cell uses the SAME body scale and baseline. Entire hair, head, hands and feet inside every cell. True transparent alpha background, no glow or floor, no text, no speech bubbles or effects.
+Action: spirited, mildly angry encouragement toward viewer, from her hands-on-hips stance. Frame 1: slight knee bend, take BOTH hands off hips and bend both elbows tightly at waist, small fists move up beside the lower chest, preparing to lean forward. Frame 2: deeper knee bend and torso leans forward toward viewer, elbows tucked close to the waist, BOTH bent forearms and small closed fists held beside chest, determined eyebrows, mouth open as if saying 'Come on, perk up!'. Frame 3: rises slightly from the forward lean, keeps BOTH elbows tucked and fists beside chest, gives a small determined emphatic pump, still earnest/mildly annoyed, no waving and no pointing. Friendly energetic body language, not fighting.
+In ALL cells the timer remains suspended in front of the abdomen with TWO red neck straps. Its red rectangle must face the viewer level and straight with a broad completely blank BLACK screen unobstructed by hands, even while she leans forward. Keep all clothing details, body proportions and character features consistent. Only two hands and two legs. Keep toes grounded at same baseline.
