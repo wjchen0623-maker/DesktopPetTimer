@@ -74,10 +74,10 @@ internal sealed class PetIdleAnimator : IDisposable
         timer.Tick += Tick;
     }
 
-    internal bool PlayNow()
+    internal bool PlayNow(PetIdleClip requestedClip = null)
     {
         if (disposed || IsPlaying || !canPlay()) return false;
-        clip = selectClip();
+        clip = requestedClip ?? selectClip();
         if (clip == null) return false;
         timer.Stop();
         IsPlaying = true;

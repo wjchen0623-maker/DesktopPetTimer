@@ -152,8 +152,19 @@
               <Grid.ColumnDefinitions><ColumnDefinition Width="23"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <TextBlock x:Name="Check" Text="✓" Foreground="{StaticResource Accent}" Visibility="Collapsed" VerticalAlignment="Center"/>
               <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"/>
-              <TextBlock Grid.Column="2" Text="{TemplateBinding InputGestureText}" Foreground="{StaticResource Muted}" FontSize="11"
+              <TextBlock x:Name="Gesture" Grid.Column="2" Text="{TemplateBinding InputGestureText}" Foreground="{StaticResource Muted}" FontSize="11"
                          Margin="20,0,0,0" VerticalAlignment="Center"/>
+              <TextBlock x:Name="Arrow" Grid.Column="2" Text="›" Foreground="{StaticResource Accent}" FontSize="18"
+                         Margin="20,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+              <Popup x:Name="PART_Popup" Grid.ColumnSpan="3" Placement="Right" PlacementTarget="{Binding ElementName=Row}"
+                     IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
+                     AllowsTransparency="True" Focusable="False">
+                <Border Background="#1C141E" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="8" Padding="6" MinWidth="170">
+                  <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="True">
+                    <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                  </ScrollViewer>
+                </Border>
+              </Popup>
             </Grid>
           </Border>
           <ControlTemplate.Triggers>
@@ -162,6 +173,10 @@
               <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Accent}"/>
             </Trigger>
             <Trigger Property="IsChecked" Value="True"><Setter TargetName="Check" Property="Visibility" Value="Visible"/></Trigger>
+            <Trigger Property="HasItems" Value="True">
+              <Setter TargetName="Arrow" Property="Visibility" Value="Visible"/>
+              <Setter TargetName="Gesture" Property="Visibility" Value="Collapsed"/>
+            </Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Row" Property="Opacity" Value="0.4"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

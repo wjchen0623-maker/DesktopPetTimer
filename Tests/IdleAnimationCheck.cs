@@ -1,11 +1,13 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -24,6 +26,7 @@ internal static class IdleAnimationCheck
 
     static void Run()
     {
+        CheckActionSelection();
         PetAppearance original = PetAppearance.All[0];
         PetOutline outline = original.CardOutline;
         Require(ReferenceEquals(outline, original.CardOutline), "Outline must be cached");
@@ -52,6 +55,7 @@ internal static class IdleAnimationCheck
         var screen = (Grid)Get(pet, "screen");
         Require(animator.Enabled && timer.IsEnabled && timer.Interval.TotalSeconds >= 60 && timer.Interval.TotalSeconds <= 150,
             "Legacy prefs enable infrequent idle animation");
+        CheckActionMenus(pet, animator, sprite, original);
         Call(pet, "StartCountdown", TimeSpan.FromHours(3));
         object deadline = Get(pet, "deadline");
         timer.Interval = TimeSpan.FromMilliseconds(25); Pump(75);
@@ -137,6 +141,63 @@ internal static class IdleAnimationCheck
         Console.WriteLine("PASS click/drag cancellation, appearance/settings guards, manual preview, expiry priority, full silhouette card burst, cleanup and persisted switch");
     }
 
+    static void CheckActionSelection()
+    {
+        int loads = 0;
+        var actions = new[]
+        {
+            new PetIdleAction("a", "A", delegate { loads++; return PetIdleClip.Wave; }),
+            new PetIdleAction("b", "B", delegate { loads++; return PetIdleClip.Wave; }),
+            new PetIdleAction("c", "C", delegate { loads++; return PetIdleClip.Wave; })
+        };
+        var random = new Random(17);
+        PetIdleAction previous = null;
+        var seen = new HashSet<string>();
+        for (int i = 0; i < 120; i++)
+        {
+            PetIdleAction next = PetIdleAction.Pick(actions, random, previous);
+            Require(Array.IndexOf(actions, next) >= 0 && next != previous, "Selection stays in pose and avoids immediate repeats");
+            seen.Add(next.Id); previous = next;
+        }
+        Require(seen.Count == 3 && loads == 0, "All registered actions are reachable without eagerly decoding assets");
+        Require(PetIdleAction.Pick(new PetIdleAction[0], random, previous) == null, "Empty group has no cross-pose fallback");
+        Require(PetIdleAction.Pick(new[] { actions[0] }, random, actions[0]) == actions[0], "Single-action group can repeat");
+        Require(PetAppearance.Find("portrait-angry").IdleActions.Count == 0 &&
+            PetAppearance.Find("chibi-original").IdleActions.Count == 0, "Angry and chibi poses do not inherit standing portrait's wave");
+    }
+
+    static void CheckActionMenus(PetWindow pet, PetIdleAnimator animator, Image sprite, PetAppearance original)
+    {
+        var actions = (MenuItem)Get(pet, "actionsItem");
+        var trayActions = (System.Windows.Forms.ToolStripMenuItem)Get(pet, "trayActions");
+        Require(actions.IsEnabled && actions.Items.Count == 1 && trayActions.DropDownItems.Count == 1,
+            "Both preview menus reflect the current pose's registered actions");
+        var wave = (MenuItem)actions.Items[0];
+        var menu = sprite.ContextMenu;
+        menu.PlacementTarget = sprite; menu.IsOpen = true; Pump(50);
+        actions.IsSubmenuOpen = true; Pump(50);
+        var popup = (Popup)actions.Template.FindName("PART_Popup", actions);
+        Require(popup != null && popup.IsOpen && wave.IsVisible && wave.ActualWidth > 50,
+            "Themed action submenu actually opens and lays out its entries");
+        var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(Render((FrameworkElement)popup.Child)));
+        using (var file = File.Create(Path.Combine(output, "idle-action-menu.png"))) encoder.Save(file);
+        menu.IsOpen = false;
+        wave.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Call(pet, "SetAppearance", PetAppearance.Find("portrait-angry"));
+        Pump(40);
+        Require(!animator.IsPlaying && !actions.IsEnabled && actions.Items.Count == 0 &&
+            !trayActions.Enabled && trayActions.DropDownItems.Count == 0,
+            "Switching pose clears previews and rejects queued commands from the previous pose");
+        wave.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
+        Require(!animator.IsPlaying, "Stale action item cannot inject a wave into an angry pose");
+        Call(pet, "SetAppearance", original);
+        ((MenuItem)actions.Items[0]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(25);
+        Require(animator.IsPlaying, "WPF menu previews selected matching action"); animator.Cancel();
+        trayActions.DropDownItems[0].PerformClick(); Pump(25);
+        Require(animator.IsPlaying, "Tray menu previews selected matching action"); animator.Cancel();
+        Console.WriteLine("PASS multi-action selection, pose isolation, lazy loading, themed submenus and stale preview rejection");
+    }
+
     static object Get(object target, string name) { return target.GetType().GetField(name, Flags).GetValue(target); }
     static void Call(object target, string name, params object[] args) { target.GetType().GetMethod(name, Flags, null, Array.ConvertAll(args, x => x.GetType()), null).Invoke(target, args); }
     static void Require(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
@@ -150,7 +211,7 @@ internal static class IdleAnimationCheck
             Dispatcher.PushFrame(frame); Thread.Sleep(5);
         } while (clock.ElapsedMilliseconds < ms);
     }
-    static RenderTargetBitmap Render(Window window)
+    static RenderTargetBitmap Render(FrameworkElement window)
     {
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth * 2), (int)Math.Ceiling(window.ActualHeight * 2), 192, 192, PixelFormats.Pbgra32);
         bitmap.Render(window); return bitmap;

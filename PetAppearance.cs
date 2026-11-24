@@ -1,4 +1,5 @@
 using System;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -9,7 +10,8 @@ internal sealed class PetAppearance
 {
     internal static readonly PetAppearance[] All =
     {
-        new PetAppearance("portrait-original", "立绘", "原始表情 · 双手捧着", "Pet.png", new Rect(0.3714, 0.2929, 0.2571, 0.0548)),
+        new PetAppearance("portrait-original", "立绘", "原始表情 · 双手捧着", "Pet.png", new Rect(0.3714, 0.2929, 0.2571, 0.0548),
+            new PetIdleAction("portrait-original-wave", "微笑挥手", delegate { return PetIdleClip.Wave; })),
         new PetAppearance("portrait-happy", "立绘", "开心 · 举过头顶", "PortraitHappy.png", new Rect(0.3564, 0.0293, 0.2852, 0.0586)),
         new PetAppearance("portrait-angry", "立绘", "生气 · 叉腰悬挂", "PortraitAngry.png", new Rect(0.3789, 0.3034, 0.2422, 0.0508)),
         new PetAppearance("portrait-uneasy", "立绘", "不安 · 抱臂斜挎", "PortraitUneasy.png", new Rect(0.3730, 0.4160, 0.2412, 0.0508)),
@@ -21,8 +23,9 @@ internal sealed class PetAppearance
 
     internal readonly string Id, Style, Label, ResourceName;
     internal readonly Rect Screen;
+    internal readonly ReadOnlyCollection<PetIdleAction> IdleActions;
     private PetOutline cardOutline;
-    internal bool SupportsIdleAnimation { get { return Id == "portrait-original"; } }
+    internal bool SupportsIdleAnimation { get { return IdleActions.Count > 0; } }
     internal PetOutline CardOutline
     {
         get
@@ -42,13 +45,14 @@ internal sealed class PetAppearance
     }
     public string DisplayLabel { get { return Label; } }
 
-    private PetAppearance(string id, string style, string label, string resourceName, Rect screen)
+    private PetAppearance(string id, string style, string label, string resourceName, Rect screen, params PetIdleAction[] idleActions)
     {
         Id = id;
         Style = style;
         Label = label;
         ResourceName = resourceName;
         Screen = screen;
+        IdleActions = Array.AsReadOnly(idleActions);
     }
 
     internal static PetAppearance Find(string id)

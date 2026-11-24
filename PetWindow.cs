@@ -176,9 +176,8 @@ internal sealed partial class PetWindow : Window
         chatSetup.Click += delegate { OpenChat(true); };
         var gallery = new MenuItem { Header = "形象与表情…" };
         gallery.Click += delegate { OpenAppearance(); };
-        waveItem = new MenuItem { Header = "预览微笑挥手", ToolTip = "试作动作：适用于立绘 · 原始表情" };
-        waveItem.Click += delegate { PreviewWave(); };
-        idleItem = new MenuItem { Header = "空闲时偶尔挥手", IsCheckable = true, ToolTip = "原始立绘空闲时，每隔约 1–2.5 分钟挥手一次" };
+        actionsItem = new MenuItem { Header = "动作预览", ToolTip = "只显示适配当前立绘的动作" };
+        idleItem = new MenuItem { Header = "空闲时随机动作", IsCheckable = true, ToolTip = "每隔约 1–2.5 分钟从当前立绘的动作中选择；暂无适配动作时保持静止" };
         idleItem.Click += delegate { SetIdleAnimationEnabled(idleItem.IsChecked); };
         topItem = new MenuItem { Header = "始终置顶", IsCheckable = true };
         bottomItem = new MenuItem { Header = "保持底层", IsCheckable = true };
@@ -193,7 +192,7 @@ internal sealed partial class PetWindow : Window
         menu.Items.Add(chatSetup);
         menu.Items.Add(new Separator { Style = (Style)menu.FindResource("PetMenuSeparator") });
         menu.Items.Add(gallery);
-        menu.Items.Add(waveItem);
+        menu.Items.Add(actionsItem);
         menu.Items.Add(idleItem);
         menu.Items.Add(topItem);
         menu.Items.Add(bottomItem);
@@ -210,9 +209,12 @@ internal sealed partial class PetWindow : Window
         trayMenu.Items.Add("聊天设置…", null, delegate { OpenChat(true); });
         trayMenu.Items.Add(new Forms.ToolStripSeparator());
         trayMenu.Items.Add("形象与表情…", null, delegate { OpenAppearance(); });
-        trayWave = new Forms.ToolStripMenuItem("预览微笑挥手", null, delegate { PreviewWave(); });
-        trayIdle = new Forms.ToolStripMenuItem("空闲时偶尔挥手", null, delegate { SetIdleAnimationEnabled(!idleAnimationEnabled); });
-        trayMenu.Items.Add(trayWave);
+        trayActions = new Forms.ToolStripMenuItem("动作预览");
+        trayActions.DropDown.Renderer = trayMenu.Renderer;
+        trayActions.DropDown.BackColor = trayMenu.BackColor;
+        trayActions.DropDown.Font = trayMenu.Font;
+        trayIdle = new Forms.ToolStripMenuItem("空闲时随机动作", null, delegate { SetIdleAnimationEnabled(!idleAnimationEnabled); });
+        trayMenu.Items.Add(trayActions);
         trayMenu.Items.Add(trayIdle);
         trayTop = new Forms.ToolStripMenuItem("始终置顶", null, delegate { SetLayer(true); });
         trayBottom = new Forms.ToolStripMenuItem("保持底层", null, delegate { SetLayer(false); });
