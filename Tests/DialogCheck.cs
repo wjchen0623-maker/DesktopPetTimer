@@ -52,6 +52,12 @@ internal static class DialogCheck
         Check(zero.Visibility == Visibility.Visible, "empty input displays zero watermark");
         Check(dialog.ActualHeight < SystemParameters.WorkArea.Height, "dialog fits work area");
         Render(dialog, "themed-settings.png");
+        var advanced = (Expander)typeof(TimerDialog).GetField("advanced", Private).GetValue(dialog);
+        Check(!advanced.IsExpanded && dialog.ActualWidth <= 360 && dialog.ActualHeight <= 320, "compact timer opens within 360 x 320 with secondary settings collapsed");
+        Console.WriteLine("Compact dialog: {0} x {1} DIPs", dialog.ActualWidth, dialog.ActualHeight);
+        double compactHeight = dialog.ActualHeight;
+        advanced.IsExpanded = true; Pump(100);
+        Check(dialog.ActualHeight > compactHeight && Input(dialog, "hours").Text == "3", "expanding settings preserves entered duration");
         var effects = Descendants(dialog).OfType<ComboBox>().Last();
         effects.IsDropDownOpen = true;
         Pump(100);

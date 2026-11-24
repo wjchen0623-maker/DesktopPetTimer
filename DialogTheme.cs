@@ -6,7 +6,7 @@ using System.Windows.Media.Effects;
 
 internal static class DialogTheme
 {
-    internal static void Apply(Window window, UIElement body)
+    internal static void Apply(Window window, UIElement body, bool compact = false)
     {
         window.Resources.MergedDictionaries.Add(AppResources.Theme("DialogTheme.xaml"));
         window.WindowStyle = WindowStyle.None;
@@ -24,7 +24,7 @@ internal static class DialogTheme
         {
             Background = (Brush)window.FindResource("Plaid"),
             CornerRadius = new CornerRadius(12, 12, 0, 0),
-            Padding = new Thickness(20, 15, 16, 15),
+            Padding = compact ? new Thickness(14, 8, 10, 8) : new Thickness(20, 15, 16, 15),
             BorderBrush = (Brush)window.FindResource("Outline"),
             BorderThickness = new Thickness(0, 0, 0, 1)
         };
@@ -34,10 +34,10 @@ internal static class DialogTheme
         close.Click += delegate { window.Close(); };
         DockPanel.SetDock(close, Dock.Right);
         heading.Children.Add(close);
-        var icon = new Image { Source = AppResources.Image("AppIcon.ico"), Width = 34, Height = 34, Margin = new Thickness(0, 0, 10, 0) };
+        var icon = new Image { Source = AppResources.Image("AppIcon.ico"), Width = compact ? 28 : 34, Height = compact ? 28 : 34, Margin = new Thickness(0, 0, 10, 0) };
         DockPanel.SetDock(icon, Dock.Left);
         heading.Children.Add(icon);
-        heading.Children.Add(new TextBlock { Text = window.Title, FontSize = 18, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        heading.Children.Add(new TextBlock { Text = window.Title, FontSize = compact ? 16 : 18, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         header.Child = heading;
         header.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
         {

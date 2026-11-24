@@ -66,6 +66,7 @@ internal static class ScalingCheck
                 delegate { }, delegate { }, delegate { }, AlertEffect.Cards, delegate { }, delegate { },
                 100, delegate(int size) { Call(pet, "SetScalePercent", size); });
             dialog.Show();
+            ((Expander)Get(dialog, "advanced")).IsExpanded = true;
             Pump(30);
             Slider slider = Find<Slider>(dialog);
             Require(slider != null && slider.IsSnapToTickEnabled && slider.TickFrequency == 10, "Snapping slider");

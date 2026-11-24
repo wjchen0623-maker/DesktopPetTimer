@@ -129,6 +129,7 @@ internal static class AngryAnimationCheck
         {
             Require(frame.UntilMilliseconds > until, "Monotonic action timeline"); until = frame.UntilMilliseconds;
             images.Add(frame.Image);
+            Require(frame.Image.PixelHeight >= 1536 && frame.Image.PixelWidth >= 1024, "Motion retains static portrait resolution");
             var bitmap = new FormatConvertedBitmap(frame.Image, PixelFormats.Bgra32, null, 0);
             int stride = bitmap.PixelWidth * 4; var bytes = new byte[stride * bitmap.PixelHeight]; bitmap.CopyPixels(bytes, stride, 0);
             for (int y = 0; y < 3; y++) for (int x = 0; x < 7; x++)
@@ -140,7 +141,7 @@ internal static class AngryAnimationCheck
                     "Timer anchor remains inside opaque black screen: " + action.Id);
             }
         }
-        Require(images.Count == 4, "Three distinct motion poses plus original standing frame");
+        Require(images.Count <= 2 && clip.Frames.Length >= 9, "Continuous motion uses cached HD textures and authored targets");
     }
 
     static bool IsAbove(Window higher, Window lower)

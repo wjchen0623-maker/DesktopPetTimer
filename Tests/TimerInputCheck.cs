@@ -101,7 +101,8 @@ internal static class TimerInputCheck
     static TimerDialog Open(PetWindow pet)
     {
         typeof(PetWindow).GetMethod("OpenSettings", Flags, null, Type.EmptyTypes, null).Invoke(pet, null);
-        Pump(); return (TimerDialog)Get(pet, "settingsDialog");
+        Pump(); var dialog = (TimerDialog)Get(pet, "settingsDialog");
+        ((Expander)Get(dialog, "advanced")).IsExpanded = true; Pump(); return dialog;
     }
     static void KeyPress(TextBox field, Key key)
     {

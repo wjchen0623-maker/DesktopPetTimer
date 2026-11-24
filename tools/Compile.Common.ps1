@@ -12,9 +12,10 @@ function Get-PetCompileInputs {
             $sources += Get-ChildItem -LiteralPath $directory -Filter *.cs -File -Recurse | ForEach-Object FullName
         }
     }
-    # AppIcon.png is the editable master; the multi-resolution ICO already contains the runtime icon.
+    # Preserve the source sheets in Git, but only ship the current HD animation textures.
+    $sourceOnlyImages = @('AppIcon.png', 'PortraitWave.png', 'AngryStomp.png', 'AngryPoint.png', 'AngryEncourage.png')
     $resources = @(Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'Assets') -Filter *.png -File |
-        Where-Object Name -ne 'AppIcon.png' | ForEach-Object { "/resource:$($_.FullName),$($_.Name)" })
+        Where-Object { $_.Name -notin $sourceOnlyImages } | ForEach-Object { "/resource:$($_.FullName),$($_.Name)" })
     foreach ($resource in @('Assets\AppIcon.ico', 'DialogTheme.xaml', 'Chat\ChatTheme.xaml')) {
         $resources += '/resource:' + (Join-Path $ProjectRoot $resource) + ',' + [IO.Path]::GetFileName($resource)
     }

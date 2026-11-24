@@ -1,0 +1,22 @@
+高清动作素材更新 · 2026-11-24
+生成方式：内置 image_gen，透明背景。三个新文件均为 1024×1536 单张立绘，未放大旧图集。
+原有图集保留在 Assets 和 Git，但不再嵌入运行程序。生气跺脚直接使用 PortraitAngry.png 原图进行连续形变。
+这是高清关键姿势 + 程序化二维网格动作，不是逐帧手绘或完整骨骼动画。起止以 120 ms 短过渡连接静态立绘，动作内部连续插值。
+
+AngryPointHD.png
+参考：PortraitAngry.png
+生成原件：exec-fe1d7925-2a8a-44e3-ad50-de0b0c45f606.png
+Prompt:
+Edit the provided full-body anime character into ONE high-resolution animation key pose. Reference is the exact character design and quality, preserve face identity, hair detail, sunglasses, black sweater, red plaid skirt, asymmetrical stockings, boots, all clothing accessories, and body proportions. Transparent background. Portrait 1024x1536 or higher, single full-body figure, same head position and foot baseline, no crop, no sheet. Pose: annoyed but cute, left hand remains on her hip (viewer right), her right arm (viewer left) raised with elbow bent outward at about shoulder height, index finger pointing toward the viewer in a playful admonishing gesture, anatomically correct fingers. Keep torso front-facing and nearly unchanged. Both boots stay planted in exactly the same standing positions as reference. The RED rectangular timer continues to hang from TWO red neck straps across the abdomen, with a flat horizontal EMPTY black display, no digits or text. Timer location and size as close as possible to reference. Preserve original crisp linework and fully rendered fine shading, not simplified/chibi. This is a matching pose for interpolation with the reference, so keep fixed head, torso, hair silhouette and legs. No captions, no new props, no halos, no background, no drop shadow.
+
+AngryEncourageHD.png
+参考：PortraitAngry.png
+生成原件：exec-b9f72b87-0e8a-4721-8d3f-bd7bbf399e62.png
+Prompt:
+Edit this exact full-body anime character into ONE matching high-resolution key pose on genuine transparent background. Portrait 1024x1536 or higher. Preserve same face identity, detailed hair, costume, accessories, proportions, sharp linework and shading. No cropped feet or hair. Animated pose: playful stern encouragement, BOTH elbows bent tightly next to her waist, BOTH hands small clenched fists raised beside the chest, leaning her upper torso forward a little and bending both knees a little, looking directly at viewer with determined but cute mildly angry expression. No changes in character design. Keep head roughly near its original location, feet on exact same baseline and same x positions. Black off-shoulder sweater, red tartan skirt, silver hair with pink ends, red sunglasses, asymmetric stockings and boots unchanged. Timer hangs on TWO red neck straps on abdomen, horizontal RED rectangle with EMPTY black display, no text. Screen stays approximately same size/location, no tilt or perspective distortion. Single figure, full body only, no sheet, no captions, no speech bubbles, no symbols, no background, no shadow or halo. Source image is reference and edit target; retain untouched details wherever pose doesn't need change.
+
+PortraitWaveHD.png
+参考：Pet.png
+生成原件：exec-0a37c05a-48e8-4870-815f-4a485bbb05ac.png
+Prompt:
+Edit this exact full-body anime character to a matching single animation key pose. Keep full-body portrait framing 1024x1536 or higher, transparent background, same head position and feet baseline. Preserve exact identity and highly detailed shading/linework of hair and outfit, same body proportions, no redesign or simplification. Pose: warm happy closed-mouth smile, her right hand (on VIEWER LEFT) raised next to her head with open palm facing viewer, waving. Bend her right elbow so elbow sits at shoulder height, forearm almost vertical, palm by temple. Her left hand (on VIEWER RIGHT) continues supporting the original red rectangular timer at the abdomen; timer stays same size and location, horizontal empty black display, no digits. No neck straps on this character. Feet stay planted exactly as source, legs and skirt unchanged, most hair unchanged. Black off-shoulder sweater, red plaid skirt, silver white twin tails with pale pink ends, red sunglasses, bows, asymmetric boots/stockings unchanged. One figure only, no sheet. No text or speech bubble, no background, no halo or floor shadow. Original image is edit target; only change the waving arm, supporting hand as needed, and the smile.

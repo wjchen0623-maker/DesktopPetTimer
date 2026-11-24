@@ -124,6 +124,7 @@ internal static class WheelCheck
                 110, delegate(int value) { Call(pet, "SetScalePercent", value); }, true,
                 delegate(bool value) { Call(pet, "SetWheelScalingEnabled", value); });
             dialog.Show();
+            ((Expander)Get(dialog, "advanced")).IsExpanded = true;
             Pump(30);
             ToggleButton toggle = FindToggle(dialog);
             Require(toggle != null && toggle.IsChecked == true, "Toggle restores preference");

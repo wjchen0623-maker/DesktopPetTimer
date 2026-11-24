@@ -18,7 +18,7 @@ internal sealed class IdleAnimationSettingsPanel : StackPanel
         Func<bool, bool> changeEnabled, Func<int, int, bool> saveInterval)
     {
         this.changeEnabled = changeEnabled; this.saveInterval = saveInterval;
-        Margin = new Thickness(0, 16, 0, 0);
+        Margin = new Thickness(0, 12, 0, 0);
         var heading = new DockPanel();
         enabledToggle = new ToggleButton { ToolTip = "控制空闲动作自动播放；关闭后仍可右键手动预览" };
         enabledToggle.SetResourceReference(StyleProperty, "WheelScaleToggle");
@@ -33,7 +33,7 @@ internal sealed class IdleAnimationSettingsPanel : StackPanel
             if (this.changeEnabled(requested)) { SetEnabledState(requested); status.Visibility = Visibility.Collapsed; }
             else { SetEnabledState(previous); ShowStatus("动画开关未能保存，请检查本地配置目录权限。", true); }
         };
-        var label = new TextBlock { Text = "随机间隔（1–1440 分钟）", FontSize = 12, Margin = new Thickness(0, 8, 0, 5) };
+        var label = new TextBlock { Text = "随机间隔", ToolTip = "1–1440 分钟；每次在范围内随机等待，再播放一个适配动作。", FontSize = 12, Margin = new Thickness(0, 6, 0, 5) };
         label.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); Children.Add(label);
         var row = new DockPanel();
         var save = new Button { Content = "保存间隔", FontSize = 12, Padding = new Thickness(9, 5, 9, 5), Margin = new Thickness(8, 0, 0, 0) };
@@ -48,9 +48,6 @@ internal sealed class IdleAnimationSettingsPanel : StackPanel
         row.Children.Add(inputs); Children.Add(row);
         minimum.PreviewKeyDown += OnInputKeyDown; maximum.PreviewKeyDown += OnInputKeyDown;
         save.Click += delegate { SaveInterval(); };
-        var hint = new TextBlock { Text = "每次在范围内随机等待，再随机播放当前立绘的动作。\n保存新间隔后重新等待；关闭后仍可手动预览。",
-            FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 7, 0, 0) };
-        hint.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); Children.Add(hint);
         status = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0) };
         Children.Add(status);
     }
@@ -64,7 +61,7 @@ internal sealed class IdleAnimationSettingsPanel : StackPanel
 
     private static TextBox MakeInput(int value, string name)
     {
-        var input = new TextBox { Text = value.ToString(CultureInfo.InvariantCulture), Width = 64, Height = 34,
+        var input = new TextBox { Text = value.ToString(CultureInfo.InvariantCulture), Width = 54, Height = 32,
             Padding = new Thickness(5, 3, 5, 3), MaxLength = 4, TextAlignment = TextAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
         System.Windows.Automation.AutomationProperties.SetName(input, name);
         return input;

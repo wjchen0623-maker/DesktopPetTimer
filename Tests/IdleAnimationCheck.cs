@@ -60,11 +60,10 @@ internal static class IdleAnimationCheck
         Call(pet, "StartCountdown", TimeSpan.FromHours(3));
         object deadline = Get(pet, "deadline");
         timer.Interval = TimeSpan.FromMilliseconds(25); Pump(75);
-        Require(animator.IsPlaying && !ReferenceEquals(sprite.Source, original.Image), "Automatic idle trigger plays clip");
-        BitmapSource first = (BitmapSource)sprite.Source;
+        Require(animator.IsPlaying && ((PetPoseRenderer)Get(pet, "poseRenderer")).IsVisible, "Automatic idle trigger plays continuous clip");
         Save(pet, null, "wave-lift.png");
         Pump(280);
-        Require(animator.IsPlaying && !ReferenceEquals(first, sprite.Source), "Wave advances to raised hand");
+        Require(animator.IsPlaying && Math.Abs(((PetAnimationFrame)Get(pet, "idleFrame")).Motion.Wave) > 0, "Wave advances continuously into raised-hand motion");
         Save(pet, null, "wave-out.png");
         Pump(320); Save(pet, null, "wave-in.png");
         foreach (int percent in new[] { 20, 70, 120 })

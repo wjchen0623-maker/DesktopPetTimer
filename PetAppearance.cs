@@ -74,14 +74,14 @@ internal sealed class PetAppearance
     }
 
     internal static void ArrangeImage(BitmapSource image, Rect timerScreen, Image sprite, Grid screen,
-        TextBlock digits, double width, double height, double padding)
+        TextBlock digits, double width, double height, double padding, bool setSource = true)
     {
         double scale = Math.Min(width / image.PixelWidth, height / image.PixelHeight);
         double artWidth = image.PixelWidth * scale;
         double artHeight = image.PixelHeight * scale;
         double left = padding + (width - artWidth) / 2;
         double top = padding + (height - artHeight) / 2;
-        sprite.Source = image;
+        if (setSource) sprite.Source = image;
         sprite.Width = artWidth;
         sprite.Height = artHeight;
         Canvas.SetLeft(sprite, left);

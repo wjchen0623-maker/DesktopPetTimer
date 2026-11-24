@@ -37,6 +37,7 @@ internal static class AnimationScheduleCheck
         Call(pet, "StartCountdown", TimeSpan.FromHours(3)); object deadline = Get(pet, "deadline");
         Call(pet, "OpenSettings"); Pump(35);
         var dialog = (TimerDialog)Get(pet, "settingsDialog");
+        ((Expander)Get(dialog, "advanced")).IsExpanded = true; Pump(30);
         var panel = (IdleAnimationSettingsPanel)Get(pet, "animationSettingsPanel");
         var toggle = (ToggleButton)Get(panel, "enabledToggle");
         var minimum = (TextBox)Get(panel, "minimum"); var maximum = (TextBox)Get(panel, "maximum");

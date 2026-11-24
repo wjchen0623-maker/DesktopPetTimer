@@ -1,9 +1,10 @@
 using System;
 using System.Diagnostics;
+using System.Windows.Media;
 using System.Windows.Threading;
 
-// One timer sleeps between actions and wakes only at frame boundaries while playing.
-// Elapsed time prevents a suspended computer from replaying stale queued frames.
+// The timer only sleeps between actions. Rendering is subscribed while playing;
+// absolute elapsed time skips missed frames instead of building a stale queue.
 internal sealed class PetIdleAnimator : IDisposable
 {
     internal const int DefaultMinimumMinutes = 10, DefaultMaximumMinutes = 60, MaximumMinutes = 1440;
@@ -15,7 +16,7 @@ internal sealed class PetIdleAnimator : IDisposable
     private readonly Action<PetAnimationFrame> show;
     private readonly Action restore;
     private PetIdleClip clip;
-    private int frameIndex;
+    private long lastPresentationFrame;
     private bool enabled, disposed;
     private int minimumMinutes = DefaultMinimumMinutes, maximumMinutes = DefaultMaximumMinutes;
     internal bool IsPlaying { get; private set; }
@@ -54,11 +55,10 @@ internal sealed class PetIdleAnimator : IDisposable
         if (clip == null) return false;
         timer.Stop();
         IsPlaying = true;
-        frameIndex = 0;
         clock.Restart();
-        show(clip.Frames[0]);
-        timer.Interval = TimeSpan.FromMilliseconds(clip.Frames[0].UntilMilliseconds);
-        timer.Start();
+        lastPresentationFrame = -1;
+        show(clip.Sample(0));
+        CompositionTarget.Rendering += Render;
         return true;
     }
 
@@ -73,6 +73,7 @@ internal sealed class PetIdleAnimator : IDisposable
     private void StopPlayback()
     {
         timer.Stop();
+        CompositionTarget.Rendering -= Render;
         clock.Reset();
         if (IsPlaying) { IsPlaying = false; restore(); }
         clip = null;
@@ -94,12 +95,20 @@ internal sealed class PetIdleAnimator : IDisposable
             if (!PlayNow()) Schedule();
             return;
         }
+    }
+
+    private void Render(object sender, EventArgs args)
+    {
+        if (!IsPlaying || disposed) return;
         long elapsed = clock.ElapsedMilliseconds;
         if (!canPlay() || elapsed >= clip.Duration) { Cancel(); return; }
-        int next = 0;
-        while (elapsed >= clip.Frames[next].UntilMilliseconds) next++;
-        if (next != frameIndex) { frameIndex = next; show(clip.Frames[next]); }
-        timer.Interval = TimeSpan.FromMilliseconds(Math.Max(1, clip.Frames[next].UntilMilliseconds - elapsed));
+        // Sample at most 60 times per second on the presentation timeline;
+        // callback jitter does not accumulate and missed frames are never queued.
+        TimeSpan presentation = ((RenderingEventArgs)args).RenderingTime;
+        long presentationFrame = presentation.Ticks * 60 / TimeSpan.TicksPerSecond;
+        if (presentationFrame == lastPresentationFrame) return;
+        lastPresentationFrame = presentationFrame;
+        show(clip.Sample(elapsed));
     }
 
     public void Dispose()

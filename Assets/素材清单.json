@@ -5,9 +5,19 @@
     "SHA256": "130c3832f8f64b44a7863fb336dd4673262b61f8759c95143bb4c401fea49d3a"
   },
   {
+    "File": "AngryEncourageHD.png",
+    "Bytes": 2272371,
+    "SHA256": "e98a90c0c3d6a5bfa66bfa275fadacf2a351d5774c6e87c48aa71d1322d275d5"
+  },
+  {
     "File": "AngryPoint.png",
     "Bytes": 2679648,
     "SHA256": "a6b4d7e7b51b91df44a154ddd94f1bceb4f79abe4a6666252df3515afd6765b3"
+  },
+  {
+    "File": "AngryPointHD.png",
+    "Bytes": 2121309,
+    "SHA256": "577766ca1a456f997437cdeb2ea8a1d38ed3f13b3314065a23577441573fb252"
   },
   {
     "File": "AngryStomp.png",
@@ -63,6 +73,11 @@
     "File": "PortraitWave.png",
     "Bytes": 1194550,
     "SHA256": "242e0d2ffbebd846dfb3ac7fb921ef24498d2242b7a9c5f2751dba88bd596b89"
+  },
+  {
+    "File": "PortraitWaveHD.png",
+    "Bytes": 2018316,
+    "SHA256": "74353052db1e393ef1e0bd666e840ff908c0cd2bd0142232f1eb9a81476352ba"
   },
   {
     "File": "Rabbit.png",
