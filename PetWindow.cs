@@ -177,7 +177,7 @@ internal sealed partial class PetWindow : Window
         var gallery = new MenuItem { Header = "形象与表情…" };
         gallery.Click += delegate { OpenAppearance(); };
         actionsItem = new MenuItem { Header = "动作预览", ToolTip = "只显示适配当前立绘的动作" };
-        idleItem = new MenuItem { Header = "空闲时随机动作", IsCheckable = true, ToolTip = "每隔约 1–2.5 分钟从当前立绘的动作中选择；暂无适配动作时保持静止" };
+        idleItem = new MenuItem { Header = "空闲时随机动作", IsCheckable = true };
         idleItem.Click += delegate { SetIdleAnimationEnabled(idleItem.IsChecked); };
         topItem = new MenuItem { Header = "始终置顶", IsCheckable = true };
         bottomItem = new MenuItem { Header = "保持底层", IsCheckable = true };

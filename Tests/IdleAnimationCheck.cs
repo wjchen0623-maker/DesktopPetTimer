@@ -54,8 +54,8 @@ internal static class IdleAnimationCheck
         var timer = (DispatcherTimer)Get(animator, "timer");
         var sprite = (Image)Get(pet, "sprite");
         var screen = (Grid)Get(pet, "screen");
-        Require(animator.Enabled && timer.IsEnabled && timer.Interval.TotalSeconds >= 60 && timer.Interval.TotalSeconds <= 150,
-            "Legacy prefs enable infrequent idle animation");
+        Require(animator.Enabled && timer.IsEnabled && timer.Interval.TotalMinutes >= 10 && timer.Interval.TotalMinutes <= 60,
+            "Legacy prefs use the new 10-60 minute idle interval");
         CheckActionMenus(pet, animator, sprite, original);
         Call(pet, "StartCountdown", TimeSpan.FromHours(3));
         object deadline = Get(pet, "deadline");

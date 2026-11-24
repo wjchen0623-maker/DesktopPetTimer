@@ -8,6 +8,9 @@ internal sealed partial class PetWindow
 {
     private PetIdleAnimator idleAnimator;
     private bool idleAnimationEnabled = true;
+    private int idleMinimumMinutes = PetIdleAnimator.DefaultMinimumMinutes;
+    private int idleMaximumMinutes = PetIdleAnimator.DefaultMaximumMinutes;
+    private IdleAnimationSettingsPanel animationSettingsPanel;
     private MenuItem idleItem, actionsItem;
     private Forms.ToolStripMenuItem trayIdle, trayActions;
     private readonly Random idleRandom = new Random();
@@ -20,7 +23,7 @@ internal sealed partial class PetWindow
     {
         if (idleAnimator != null) return;
         idleAnimator = new PetIdleAnimator(CanPlayIdleAnimation, SelectIdleClip, ShowIdleFrame, RestoreIdlePose);
-        idleAnimator.Enabled = idleAnimationEnabled;
+        idleAnimator.Configure(idleAnimationEnabled, idleMinimumMinutes, idleMaximumMinutes);
     }
 
     private void ShowIdleFrame(PetAnimationFrame frame)
@@ -92,17 +95,35 @@ internal sealed partial class PetWindow
         }));
     }
 
-    private void SetIdleAnimationEnabled(bool enabled)
+    private bool SetIdleAnimationEnabled(bool enabled)
     {
+        bool previous = idleAnimationEnabled;
         idleAnimationEnabled = enabled;
-        if (idleAnimator != null) idleAnimator.Enabled = enabled;
+        bool saved = SavePreferences();
+        if (!saved) idleAnimationEnabled = previous;
+        if (saved && idleAnimator != null) idleAnimator.Configure(idleAnimationEnabled, idleMinimumMinutes, idleMaximumMinutes);
         UpdateIdleChecks();
-        SavePreferences();
+        return saved;
+    }
+
+    private bool SetIdleAnimationInterval(int minimum, int maximum)
+    {
+        if (!PetIdleAnimator.IsValidInterval(minimum, maximum)) return false;
+        int previousMin = idleMinimumMinutes, previousMax = idleMaximumMinutes;
+        idleMinimumMinutes = minimum; idleMaximumMinutes = maximum;
+        if (!SavePreferences()) { idleMinimumMinutes = previousMin; idleMaximumMinutes = previousMax; return false; }
+        if (idleAnimator != null) idleAnimator.Configure(idleAnimationEnabled, minimum, maximum);
+        UpdateIdleChecks();
+        return true;
     }
 
     private void UpdateIdleChecks()
     {
         idleItem.IsChecked = trayIdle.Checked = idleAnimationEnabled;
+        string range = idleMinimumMinutes == idleMaximumMinutes ? idleMinimumMinutes + " 分钟" : idleMinimumMinutes + "–" + idleMaximumMinutes + " 分钟";
+        idleItem.ToolTip = "随机等待 " + range + "，再随机播放当前立绘的动作；在设置面板中可修改间隔。";
+        trayIdle.ToolTipText = (string)idleItem.ToolTip;
+        if (animationSettingsPanel != null) animationSettingsPanel.SetEnabledState(idleAnimationEnabled);
         if (idleMenuAppearance == appearance) return;
         idleMenuAppearance = appearance;
         actionsItem.Items.Clear();

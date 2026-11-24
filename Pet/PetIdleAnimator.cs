@@ -6,6 +6,7 @@ using System.Windows.Threading;
 // Elapsed time prevents a suspended computer from replaying stale queued frames.
 internal sealed class PetIdleAnimator : IDisposable
 {
+    internal const int DefaultMinimumMinutes = 10, DefaultMaximumMinutes = 60, MaximumMinutes = 1440;
     private readonly DispatcherTimer timer = new DispatcherTimer(DispatcherPriority.Background);
     private readonly Stopwatch clock = new Stopwatch();
     private readonly Random random = new Random();
@@ -16,11 +17,27 @@ internal sealed class PetIdleAnimator : IDisposable
     private PetIdleClip clip;
     private int frameIndex;
     private bool enabled, disposed;
+    private int minimumMinutes = DefaultMinimumMinutes, maximumMinutes = DefaultMaximumMinutes;
     internal bool IsPlaying { get; private set; }
     internal bool Enabled
     {
         get { return enabled; }
-        set { enabled = value; Cancel(); }
+        set { Configure(value, minimumMinutes, maximumMinutes); }
+    }
+
+    internal static bool IsValidInterval(int minimum, int maximum)
+    {
+        return minimum >= 1 && minimum <= maximum && maximum <= MaximumMinutes;
+    }
+
+    internal void Configure(bool enabled, int minimum, int maximum)
+    {
+        if (!IsValidInterval(minimum, maximum)) throw new ArgumentOutOfRangeException("minimum");
+        if (disposed || (this.enabled == enabled && minimumMinutes == minimum && maximumMinutes == maximum)) return;
+        this.enabled = enabled;
+        minimumMinutes = minimum; maximumMinutes = maximum;
+        StopPlayback();
+        Schedule();
     }
 
     internal PetIdleAnimator(Func<bool> canPlay, Func<PetIdleClip> selectClip, Action<PetAnimationFrame> show, Action restore)
@@ -47,17 +64,24 @@ internal sealed class PetIdleAnimator : IDisposable
 
     internal void Cancel()
     {
+        // Routine interaction must not repeatedly redraw an already pending idle delay.
+        if (!IsPlaying) return;
+        StopPlayback();
+        Schedule();
+    }
+
+    private void StopPlayback()
+    {
         timer.Stop();
         clock.Reset();
         if (IsPlaying) { IsPlaying = false; restore(); }
         clip = null;
-        Schedule();
     }
 
     private void Schedule()
     {
         if (disposed || !enabled) return;
-        timer.Interval = TimeSpan.FromSeconds(random.Next(60, 151));
+        timer.Interval = TimeSpan.FromSeconds(random.Next(minimumMinutes * 60, maximumMinutes * 60 + 1));
         timer.Start();
     }
 
@@ -66,6 +90,7 @@ internal sealed class PetIdleAnimator : IDisposable
         if (!IsPlaying)
         {
             timer.Stop();
+            if (disposed || !enabled) return;
             if (!PlayNow()) Schedule();
             return;
         }
@@ -81,7 +106,7 @@ internal sealed class PetIdleAnimator : IDisposable
     {
         if (disposed) return;
         disposed = true;
-        Cancel();
+        StopPlayback();
         timer.Tick -= Tick;
     }
 }

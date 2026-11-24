@@ -85,18 +85,21 @@ internal sealed partial class PetWindow
             settingsDialog.Activate();
             return;
         }
+        animationSettingsPanel = new IdleAnimationSettingsPanel(idleAnimationEnabled, idleMinimumMinutes, idleMaximumMinutes,
+            SetIdleAnimationEnabled, SetIdleAnimationInterval);
         var dialog = new TimerDialog(deadline.HasValue ? lastDuration : defaultDuration, deadline.HasValue, alwaysOnTop, playSound,
             SetLayer, delegate(bool value) { playSound = value; SavePreferences(); }, OpenAppearance,
             alertEffect, SetEffect, PreviewEffect, scalePercent, SetScalePercent,
-            wheelScalingEnabled, SetWheelScalingEnabled, defaultDuration, SetDefaultDuration) { Owner = this };
+            wheelScalingEnabled, SetWheelScalingEnabled, defaultDuration, SetDefaultDuration, animationSettingsPanel) { Owner = this };
         settingsDialog = dialog;
         dialog.WindowStartupLocation = WindowStartupLocation.Manual;
         PositionSettings(dialog);
         dialog.Loaded += delegate { PositionSettings(dialog); };
+        dialog.SizeChanged += delegate { PositionSettings(dialog); };
         AttachSettingsClickBridge(dialog);
         dialog.Closed += delegate
         {
-            if (settingsDialog == dialog) settingsDialog = null;
+            if (settingsDialog == dialog) { settingsDialog = null; animationSettingsPanel = null; }
             CancelClickGesture();
             if (dialog.Accepted)
             {
@@ -112,7 +115,7 @@ internal sealed partial class PetWindow
             ApplyLayer();
         };
         try { dialog.ShowModeless(); }
-        catch { settingsDialog = null; CancelClickGesture(); throw; }
+        catch { settingsDialog = null; animationSettingsPanel = null; CancelClickGesture(); throw; }
     }
 
     private void PositionSettings(TimerDialog dialog)

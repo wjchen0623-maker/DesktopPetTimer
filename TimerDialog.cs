@@ -25,7 +25,7 @@ internal sealed class TimerDialog : Window
         AlertEffect effect = AlertEffect.Glow, Action<AlertEffect> changeEffect = null, Action previewEffect = null,
         int scalePercent = 100, Action<int> changeScale = null,
         bool wheelScalingEnabled = false, Action<bool> changeWheelScaling = null,
-        TimeSpan? defaultDuration = null, Func<TimeSpan, bool> saveDefaultDuration = null)
+        TimeSpan? defaultDuration = null, Func<TimeSpan, bool> saveDefaultDuration = null, FrameworkElement animationSettings = null)
     {
         Title = "设置倒计时";
         Width = 420;
@@ -200,6 +200,7 @@ internal sealed class TimerDialog : Window
             form.Children.Add(appearanceButton);
         }
 
+        if (animationSettings != null) form.Children.Add(animationSettings);
         var actions = new DockPanel { Margin = new Thickness(0, 20, 0, 0) };
         if (running)
         {
