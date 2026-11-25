@@ -4,6 +4,7 @@ using System.Globalization;
 
 internal sealed partial class PetWindow
 {
+    private bool settingsExpandedByDefault;
     private void LoadPreferences()
     {
         try
@@ -32,6 +33,7 @@ internal sealed partial class PetWindow
                 int.TryParse(values[9], NumberStyles.Integer, CultureInfo.InvariantCulture, out maximum) &&
                 PetIdleAnimator.IsValidInterval(minimum, maximum))
             { idleMinimumMinutes = minimum; idleMaximumMinutes = maximum; }
+            if (values.Length > 10 && bool.TryParse(values[10], out parsed)) settingsExpandedByDefault = parsed;
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
@@ -54,11 +56,21 @@ internal sealed partial class PetWindow
             File.WriteAllLines(preferencesPath, new[] { alwaysOnTop.ToString(), playSound.ToString(), appearance.Id,
                 ((int)alertEffect).ToString(), scalePercent.ToString(CultureInfo.InvariantCulture), wheelScalingEnabled.ToString(),
                 ((int)defaultDuration.TotalSeconds).ToString(CultureInfo.InvariantCulture), idleAnimationEnabled.ToString(),
-                idleMinimumMinutes.ToString(CultureInfo.InvariantCulture), idleMaximumMinutes.ToString(CultureInfo.InvariantCulture) });
+                idleMinimumMinutes.ToString(CultureInfo.InvariantCulture), idleMaximumMinutes.ToString(CultureInfo.InvariantCulture),
+                settingsExpandedByDefault.ToString() });
             return true;
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+        return false;
+    }
+
+    private bool SetSettingsExpandedDefault(bool expanded)
+    {
+        bool previous = settingsExpandedByDefault;
+        settingsExpandedByDefault = expanded;
+        if (SavePreferences()) return true;
+        settingsExpandedByDefault = previous;
         return false;
     }
 }

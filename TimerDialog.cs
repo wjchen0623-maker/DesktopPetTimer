@@ -26,7 +26,8 @@ internal sealed class TimerDialog : Window
         AlertEffect effect = AlertEffect.Glow, Action<AlertEffect> changeEffect = null, Action previewEffect = null,
         int scalePercent = 100, Action<int> changeScale = null,
         bool wheelScalingEnabled = false, Action<bool> changeWheelScaling = null,
-        TimeSpan? defaultDuration = null, Func<TimeSpan, bool> saveDefaultDuration = null, FrameworkElement animationSettings = null)
+        TimeSpan? defaultDuration = null, Func<TimeSpan, bool> saveDefaultDuration = null, FrameworkElement animationSettings = null,
+        bool expandedByDefault = false, Func<bool, bool> saveExpandedDefault = null)
     {
         Title = "设置倒计时";
         Width = 360;
@@ -51,7 +52,16 @@ internal sealed class TimerDialog : Window
         form.Children.Add(presets);
 #endif
 
-        form.Children.Add(new TextBlock { Text = "自定义时长", FontWeight = FontWeights.SemiBold });
+        var durationHeading = new StackPanel { Orientation = Orientation.Horizontal };
+        durationHeading.Children.Add(new TextBlock { Text = "自定义时长", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        durationHeading.Children.Add(new TextBlock
+        {
+            Text = "留空为 0 · 方向键可调整",
+            ToolTip = "← → 切换格子，↑ ↓ 加减 1；小时 0–99，分钟和秒 0–59。",
+            FontSize = 11, Foreground = (Brush)FindResource("Muted"),
+            Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center
+        });
+        form.Children.Add(durationHeading);
         var inputs = new UniformGrid { Columns = 3, Margin = new Thickness(0, 8, 0, 0) };
         hours = AddInput(inputs, (int)previous.TotalHours, "小时");
         minutes = AddInput(inputs, previous.Minutes, "分钟");
@@ -59,14 +69,6 @@ internal sealed class TimerDialog : Window
         durationInputs = new[] { hours, minutes, seconds };
         foreach (TextBox input in durationInputs) input.PreviewKeyDown += OnDurationKeyDown;
         form.Children.Add(inputs);
-        form.Children.Add(new TextBlock
-        {
-            Text = "留空为 0 · 方向键可调整",
-            ToolTip = "← → 切换格子，↑ ↓ 加减 1；小时 0–99，分钟和秒 0–59。",
-            FontSize = 12,
-            Foreground = (Brush)FindResource("Muted"),
-            Margin = new Thickness(0, 8, 0, 0)
-        });
 
         error = new TextBlock
         {
@@ -152,14 +154,17 @@ internal sealed class TimerDialog : Window
             settings.Children.Add(sizeSlider);
         }
 
-        settings.Children.Add(new TextBlock { Text = "显示位置", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 5) });
+        var layerRow = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
+        layerRow.Children.Add(new TextBlock { Text = "显示位置", FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
         var layer = new ComboBox { SelectedIndex = alwaysOnTop ? 0 : 1 };
         layer.Items.Add("始终置顶");
         layer.Items.Add("保持底层");
         layer.ToolTip = "置顶时显示在其他应用上方；底层时允许其他应用遮挡。";
+        System.Windows.Automation.AutomationProperties.SetName(layer, "桌宠显示位置");
         layer.SelectedIndex = alwaysOnTop ? 0 : 1;
         layer.SelectionChanged += delegate { changeLayer(layer.SelectedIndex == 0); };
-        settings.Children.Add(layer);
+        layerRow.Children.Add(layer);
         var sound = new CheckBox { Content = "到时播放提示音", IsChecked = playSound, Margin = new Thickness(0, 12, 0, 0) };
         sound.Click += delegate { changeSound(sound.IsChecked == true); };
         settings.Children.Add(sound);
@@ -206,9 +211,42 @@ internal sealed class TimerDialog : Window
         start.Margin = new Thickness(0);
         start.SetResourceReference(StyleProperty, "PrimaryButton");
         form.Children.Add(actions);
-        advanced = new Expander { Header = "更多设置 · 人物 / 提醒 / 动画", Content = settings,
-            Margin = new Thickness(0, 10, 0, 0), IsExpanded = false };
+        form.Children.Add(layerRow);
+        advanced = new Expander { Content = settings, Margin = new Thickness(0, 10, 0, 0), IsExpanded = expandedByDefault };
         advanced.SetResourceReference(StyleProperty, "PetSettingsExpander");
+        var advancedHeading = new DockPanel();
+        if (saveExpandedDefault != null)
+        {
+            var defaultToggle = new ToggleButton { IsChecked = expandedByDefault, Margin = new Thickness(8, 0, 0, 0),
+                ToolTip = "切换下次打开时的默认状态；当前面板仍由左侧按钮展开或收起。" };
+            defaultToggle.SetResourceReference(StyleProperty, "SettingsDefaultToggle");
+            System.Windows.Automation.AutomationProperties.SetName(defaultToggle, "默认展开更多设置");
+            Action updateDefaultLabel = delegate { defaultToggle.Content = expandedByDefault ? "默认展开" : "默认收起"; };
+            updateDefaultLabel();
+            defaultToggle.Click += delegate
+            {
+                bool requested = defaultToggle.IsChecked == true;
+                if (saveExpandedDefault(requested)) { expandedByDefault = requested; error.Visibility = Visibility.Collapsed; }
+                else
+                {
+                    defaultToggle.IsChecked = expandedByDefault;
+                    error.Text = "默认展开状态未能保存，请检查本地配置目录权限。";
+                    error.Visibility = Visibility.Visible;
+                }
+                updateDefaultLabel();
+            };
+            DockPanel.SetDock(defaultToggle, Dock.Right); advancedHeading.Children.Add(defaultToggle);
+        }
+        var expandButton = new Button { ToolTip = "人物大小、形象、提示音、特效和动画设置" };
+        expandButton.SetResourceReference(StyleProperty, "SettingsExpandButton");
+        System.Windows.Automation.AutomationProperties.SetName(expandButton, "展开或收起更多设置");
+        Action updateExpandedLabel = delegate { expandButton.Content = advanced.IsExpanded ? "收起更多设置  ▴" : "展开更多设置  ▾"; };
+        updateExpandedLabel();
+        expandButton.Click += delegate { advanced.IsExpanded = !advanced.IsExpanded; };
+        advanced.Expanded += delegate { updateExpandedLabel(); };
+        advanced.Collapsed += delegate { updateExpandedLabel(); };
+        advancedHeading.Children.Add(expandButton);
+        advanced.Header = advancedHeading;
         form.Children.Add(advanced);
         Loaded += delegate { hours.Focus(); hours.SelectAll(); };
     }

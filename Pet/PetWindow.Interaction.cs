@@ -90,7 +90,8 @@ internal sealed partial class PetWindow
         var dialog = new TimerDialog(deadline.HasValue ? lastDuration : defaultDuration, deadline.HasValue, alwaysOnTop, playSound,
             SetLayer, delegate(bool value) { playSound = value; SavePreferences(); }, OpenAppearance,
             alertEffect, SetEffect, PreviewEffect, scalePercent, SetScalePercent,
-            wheelScalingEnabled, SetWheelScalingEnabled, defaultDuration, SetDefaultDuration, animationSettingsPanel) { Owner = this };
+            wheelScalingEnabled, SetWheelScalingEnabled, defaultDuration, SetDefaultDuration, animationSettingsPanel,
+            settingsExpandedByDefault, SetSettingsExpandedDefault) { Owner = this };
         settingsDialog = dialog;
         dialog.WindowStartupLocation = WindowStartupLocation.Manual;
         PositionSettings(dialog);

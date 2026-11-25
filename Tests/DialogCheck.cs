@@ -53,7 +53,7 @@ internal static class DialogCheck
         Check(dialog.ActualHeight < SystemParameters.WorkArea.Height, "dialog fits work area");
         Render(dialog, "themed-settings.png");
         var advanced = (Expander)typeof(TimerDialog).GetField("advanced", Private).GetValue(dialog);
-        Check(!advanced.IsExpanded && dialog.ActualWidth <= 360 && dialog.ActualHeight <= 320, "compact timer opens within 360 x 320 with secondary settings collapsed");
+        Check(!advanced.IsExpanded && dialog.ActualWidth <= 360 && dialog.ActualHeight <= 360, "compact timer with always-visible layer selector fits 360 x 360");
         Console.WriteLine("Compact dialog: {0} x {1} DIPs", dialog.ActualWidth, dialog.ActualHeight);
         double compactHeight = dialog.ActualHeight;
         advanced.IsExpanded = true; Pump(100);
