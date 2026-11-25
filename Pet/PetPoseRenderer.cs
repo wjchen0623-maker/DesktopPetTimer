@@ -10,6 +10,7 @@ internal sealed class PetPoseRenderer
     private readonly DrawingGroup back = new DrawingGroup(), front = new DrawingGroup();
     private readonly ImageDrawing backImage = new ImageDrawing(), frontImage = new ImageDrawing();
     private readonly DrawingImage drawing;
+    private readonly ImageBrush previousBrush;
     private readonly Point[] points;
     private readonly Point[] moved, previous;
     private readonly int[] indices;
@@ -46,10 +47,15 @@ internal sealed class PetPoseRenderer
             backTransforms[i] = AddTriangle(back, backImage, geometry);
             frontTransforms[i] = AddTriangle(front, frontImage, geometry);
         }
+        drawing = new DrawingImage(Bounded(front, bounds));
+        previousBrush = new ImageBrush(new DrawingImage(Bounded(back, bounds))) { Stretch = Stretch.Fill };
+    }
+
+    private static DrawingGroup Bounded(DrawingGroup content, Rect bounds)
+    {
         var root = new DrawingGroup { ClipGeometry = new RectangleGeometry(bounds) };
         root.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(bounds)));
-        root.Children.Add(back); root.Children.Add(front);
-        drawing = new DrawingImage(root);
+        root.Children.Add(content); return root;
     }
 
     private static MatrixTransform AddTriangle(DrawingGroup parent, ImageDrawing image, Geometry clip)
@@ -62,12 +68,12 @@ internal sealed class PetPoseRenderer
     private static Matrix Basis(Point a, Point b, Point c)
     { return new Matrix(b.X - a.X, b.Y - a.Y, c.X - a.X, c.Y - a.Y, a.X, a.Y); }
 
-    internal void Show(PetAnimationFrame frame, Image sprite)
+    internal void Show(PetAnimationFrame frame, Image sprite, PetCrossFadeEffect transition)
     {
         backImage.ImageSource = frame.PreviousImage ?? frame.Image; frontImage.ImageSource = frame.Image;
         bool blending = frame.PreviousImage != null && frame.PreviousImage != frame.Image;
-        back.Opacity = blending ? 1 - frame.Blend : 0;
-        front.Opacity = blending ? frame.Blend : 1;
+        if (blending) { transition.Previous = previousBrush; transition.Amount = frame.Blend; }
+        else transition.Reset();
         MapPoints(frame, frame.ImageScreen, blending, moved);
         if (blending) MapPoints(frame, frame.PreviousScreen, true, previous);
         for (int i = 0; i < inverses.Length; i++)

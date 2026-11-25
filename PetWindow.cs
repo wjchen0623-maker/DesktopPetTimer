@@ -24,6 +24,8 @@ internal sealed partial class PetWindow : Window
     private readonly Border flash;
     private readonly DropShadowEffect glow;
     private readonly Image sprite;
+    private readonly Image glowSprite;
+    private readonly PetCrossFadeEffect transition = new PetCrossFadeEffect();
     private readonly Grid screen;
     private readonly TranslateTransform motion = new TranslateTransform();
     private readonly Forms.NotifyIcon tray;
@@ -129,7 +131,10 @@ internal sealed partial class PetWindow : Window
         var art = new Canvas { Width = PetScale.BaseWidth, Height = PetScale.BaseHeight, RenderTransform = motion };
         sprite = new Image { Stretch = Stretch.Fill };
         glow = new DropShadowEffect { Color = Colors.HotPink, ShadowDepth = 0, BlurRadius = 18, Opacity = 0 };
-        sprite.Effect = glow;
+        glowSprite = new Image { Stretch = Stretch.Fill, Effect = glow, IsHitTestVisible = false, Visibility = Visibility.Hidden };
+        RenderOptions.SetBitmapScalingMode(glowSprite, BitmapScalingMode.HighQuality);
+        art.Children.Add(glowSprite);
+        sprite.Effect = transition;
         RenderOptions.SetBitmapScalingMode(sprite, BitmapScalingMode.HighQuality);
         art.Children.Add(sprite);
 
@@ -241,7 +246,7 @@ internal sealed partial class PetWindow : Window
             source.AddHook(EnforceLayer);
             source.AddHook(HandleWheelMessage);
         };
-        Loaded += delegate { ApplyLayer(); InitializeIdleAnimation(); };
+        Loaded += delegate { ApplyLayer(true); InitializeIdleAnimation(); };
         StateChanged += delegate { if (WindowState != WindowState.Normal) CancelIdleAnimation(); };
         // Keep single-click settings responsive instead of waiting the full Windows double-click interval.
         singleClick.Interval = TimeSpan.FromMilliseconds(Math.Min(SingleClickDelayMilliseconds, Forms.SystemInformation.DoubleClickTime));

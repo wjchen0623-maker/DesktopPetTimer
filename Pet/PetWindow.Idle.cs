@@ -30,10 +30,9 @@ internal sealed partial class PetWindow
     private void ShowIdleFrame(PetAnimationFrame frame)
     {
         idleFrame = frame;
-        sprite.Effect = null;
         PetAppearance.ArrangeImage(frame.Image, frame.Screen, sprite, screen, digits, 280, 420, 10, false);
         if (poseRenderer == null) poseRenderer = new PetPoseRenderer();
-        poseRenderer.Show(frame, sprite);
+        poseRenderer.Show(frame, sprite, transition);
         if (string.IsNullOrEmpty(frame.Caption) && !frame.Anger) { CloseActionCue(); return; }
         if (actionCue == null)
         {
@@ -50,10 +49,10 @@ internal sealed partial class PetWindow
     private void RestoreIdlePose()
     {
         CloseActionCue();
-        if (poseRenderer != null) poseRenderer.Hide(sprite);
-        sprite.Effect = glow;
         idleFrame = null;
+        transition.Reset();
         appearance.Arrange(sprite, screen, digits, 280, 420, 10);
+        if (poseRenderer != null) poseRenderer.Hide(sprite);
     }
 
     private void CloseActionCue()

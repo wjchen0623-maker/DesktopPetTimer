@@ -20,7 +20,7 @@ internal sealed partial class PetWindow
     private void SetLayer(bool onTop)
     {
         alwaysOnTop = onTop;
-        ApplyLayer();
+        ApplyLayer(true);
         UpdateLayerChecks();
         SavePreferences();
     }
@@ -31,15 +31,18 @@ internal sealed partial class PetWindow
         bottomItem.IsChecked = trayBottom.Checked = !alwaysOnTop;
     }
 
-    private void ApplyLayer()
+    private void ApplyLayer(bool force = false)
     {
         bool raised = alwaysOnTop || alerting || previewing;
-        Topmost = raised;
+        if (Topmost != raised) Topmost = raised;
         if (source != null)
         {
             // Keep geometry/focus and avoid reordering WPF's hidden taskbar owner.
-            SetWindowPos(source.Handle, new IntPtr(raised ? -1 : 1), 0, 0, 0, 0, 0x213);
-            if (raised && effectsWindow != null && effectsWindow.IsVisible)
+            // Closing ordinary settings must not reorder an unchanged layered window.
+            bool nativeTopmost = (GetWindowLong(source.Handle, -20) & 8) != 0;
+            if (force || nativeTopmost != raised)
+                SetWindowPos(source.Handle, new IntPtr(raised ? -1 : 1), 0, 0, 0, 0, 0x213);
+            if (force && raised && effectsWindow != null && effectsWindow.IsVisible)
                 SetWindowPos(new WindowInteropHelper(effectsWindow).Handle, new IntPtr(-1), 0, 0, 0, 0, 0x213);
         }
         if (chat != null) chat.RefreshPlacement();
@@ -57,7 +60,7 @@ internal sealed partial class PetWindow
         Rect work = ChatAnchor().WorkArea;
         Left = Math.Max(work.Left, Math.Min(Left, work.Right - Width));
         Top = Math.Max(work.Top, Math.Min(Top, work.Bottom - Height));
-        ApplyLayer();
+        ApplyLayer(true);
         InvalidateVisual();
     }
 
@@ -66,12 +69,19 @@ internal sealed partial class PetWindow
         const int WindowPosChanging = 0x0046;
         const int WindowPosChanged = 0x0047;
         const uint NoZOrder = 0x0004;
-        if (message == WindowPosChanging && !alwaysOnTop && !alerting && !previewing)
+        if (message == WindowPosChanging && !alerting && !previewing)
         {
             var position = (WindowPosition)Marshal.PtrToStructure(lParam, typeof(WindowPosition));
             if ((position.Flags & NoZOrder) == 0)
             {
-                position.InsertAfter = new IntPtr(1); // HWND_BOTTOM
+                // Showing an owned popup can move its already correctly placed
+                // owner behind that popup. Keep the character's HWND stationary.
+                bool ownedPopup = false;
+                foreach (Window owned in OwnedWindows)
+                    if (new WindowInteropHelper(owned).Handle == position.InsertAfter) { ownedPopup = true; break; }
+                if (ownedPopup && ((GetWindowLong(window, -20) & 8) != 0) == alwaysOnTop)
+                    position.Flags |= NoZOrder;
+                else if (!alwaysOnTop) position.InsertAfter = new IntPtr(1); // HWND_BOTTOM
                 Marshal.StructureToPtr(position, lParam, false);
             }
         }

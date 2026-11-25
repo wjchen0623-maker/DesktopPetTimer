@@ -1,6 +1,6 @@
 param(
-    [ValidateSet('ChatCheck','ChatTimeCheck','DialogCheck','SettingsLayoutCheck','TimerInputCheck','InteractionCheck','AlertCheck','ScalingCheck','WheelCheck','NumberLayoutCheck','ResourceCheck','IdleAnimationCheck','AngryAnimationCheck','AnimationScheduleCheck','SmoothAnimationCheck','RuntimeBench')]
-    [string[]]$Checks = @('ResourceCheck','DialogCheck','SettingsLayoutCheck','TimerInputCheck','InteractionCheck','AlertCheck','ScalingCheck','WheelCheck','NumberLayoutCheck','IdleAnimationCheck','AngryAnimationCheck','AnimationScheduleCheck','SmoothAnimationCheck','ChatTimeCheck','ChatCheck'),
+    [ValidateSet('ChatCheck','ChatTimeCheck','DialogCheck','SettingsLayoutCheck','TimerInputCheck','InteractionCheck','AlertCheck','ScalingCheck','WheelCheck','NumberLayoutCheck','ResourceCheck','IdleAnimationCheck','AngryAnimationCheck','AnimationScheduleCheck','SmoothAnimationCheck','PetDisplayCheck','RuntimeBench')]
+    [string[]]$Checks = @('ResourceCheck','DialogCheck','SettingsLayoutCheck','TimerInputCheck','InteractionCheck','AlertCheck','ScalingCheck','WheelCheck','NumberLayoutCheck','IdleAnimationCheck','AngryAnimationCheck','AnimationScheduleCheck','SmoothAnimationCheck','PetDisplayCheck','ChatTimeCheck','ChatCheck'),
     [switch]$KeepArtifacts,
     [ValidateScript({ $_ -eq 0 -or ($_ -ge 65 -and $_ -le 600) })]
     [int]$AlertWaitSeconds = 0

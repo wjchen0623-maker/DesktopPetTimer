@@ -54,6 +54,10 @@ internal sealed partial class PetWindow
     {
         CancelIdleAnimation();
         StopVisuals();
+        glowSprite.Source = appearance.Image;
+        glowSprite.Width = sprite.Width; glowSprite.Height = sprite.Height;
+        Canvas.SetLeft(glowSprite, Canvas.GetLeft(sprite)); Canvas.SetTop(glowSprite, Canvas.GetTop(sprite));
+        glowSprite.Visibility = Visibility.Visible;
         var pulse = new DoubleAnimation(0.15, 0.95, TimeSpan.FromMilliseconds(800))
         {
             AutoReverse = true,
@@ -69,7 +73,7 @@ internal sealed partial class PetWindow
             effectsWindow.Closed += delegate { effectsWindow = null; };
             effectsWindow.Show();
             // Showing an owned effect can also reorder its owner; keep the pair together.
-            ApplyLayer();
+            ApplyLayer(true);
         }
     }
 
@@ -77,6 +81,8 @@ internal sealed partial class PetWindow
     {
         flash.BeginAnimation(OpacityProperty, null);
         glow.BeginAnimation(DropShadowEffect.OpacityProperty, null);
+        glowSprite.Visibility = Visibility.Hidden;
+        glowSprite.Source = null;
         if (effectsWindow == null) return;
         effectsWindow.Close();
         effectsWindow = null;

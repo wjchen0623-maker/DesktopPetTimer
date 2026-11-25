@@ -1,5 +1,6 @@
 function Get-PetCompileInputs {
     param([string]$ProjectRoot)
+    $shader = & (Join-Path $ProjectRoot 'tools\Compile.Shader.ps1') -ProjectRoot $ProjectRoot
     $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
     $assemblies = @('WPF\WindowsBase.dll', 'WPF\PresentationCore.dll', 'WPF\PresentationFramework.dll',
         'System.Xaml.dll', 'System.Windows.Forms.dll', 'System.Drawing.dll', 'System.Net.Http.dll',
@@ -19,6 +20,7 @@ function Get-PetCompileInputs {
     foreach ($resource in @('Assets\AppIcon.ico', 'DialogTheme.xaml', 'Chat\ChatTheme.xaml')) {
         $resources += '/resource:' + (Join-Path $ProjectRoot $resource) + ',' + [IO.Path]::GetFileName($resource)
     }
+    $resources += '/resource:' + $shader + ',PetCrossFade.ps'
     [pscustomobject]@{ Compiler = (Join-Path $framework 'csc.exe'); References = $references; Sources = $sources; Resources = $resources }
 }
 
