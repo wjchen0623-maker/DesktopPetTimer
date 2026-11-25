@@ -10,6 +10,7 @@ using System.Windows.Shapes;
 internal sealed class ThoughtBubbleView : Viewbox
 {
     internal const double NaturalWidth = 216;
+    internal const double NaturalHeight = 160;
     private static readonly Random random = new Random();
     private static readonly string[] captions = { "思考ing", "头脑风暴", "灵感加载中", "让我想想…", "小脑袋转转", "`(*>﹏<*)′" };
     private static readonly Geometry[] clouds = {
@@ -29,10 +30,21 @@ internal sealed class ThoughtBubbleView : Viewbox
     internal ThoughtBubbleView(Action retryRequest, Action dismiss)
     {
         Stretch = Stretch.Uniform; StretchDirection = StretchDirection.DownOnly;
+        var ornament = new Canvas { Width = NaturalWidth, Height = NaturalHeight };
         var canvas = new Canvas { Width = NaturalWidth, Height = 144 };
-        Child = canvas;
+        Child = ornament;
         Brush edge = new SolidColorBrush(Color.FromRgb(215, 111, 147));
         Brush fill = new LinearGradientBrush(Color.FromRgb(54, 33, 48), Color.FromRgb(29, 21, 31), 90);
+        // Ears sit behind the cloud; the extra top inset keeps all three cloud
+        // variants, their decoration and the close target inside the window.
+        AddEar(ornament, "M51,44 Q47,28 47,7 Q47,4 50,5 Q69,12 78,36 Z",
+            "M52,12 Q63,17 70,31 L54,34 Z", fill, edge);
+        AddEar(ornament, "M165,44 Q169,28 169,7 Q169,4 166,5 Q147,12 138,36 Z",
+            "M164,12 Q153,17 146,31 L162,34 Z", fill, edge);
+        var star = new Path { Data = Shape("M58,16 L59.8,19.4 L63.5,20 L60.8,22.6 L61.4,26.3 L58,24.5 L54.6,26.3 L55.2,22.6 L52.5,20 L56.2,19.4 Z"),
+            Fill = new SolidColorBrush(Color.FromRgb(230, 153, 179)), IsHitTestVisible = false };
+        ornament.Children.Add(star);
+        ornament.Children.Add(canvas); Canvas.SetTop(canvas, 16);
         cloud = new Path { Data = clouds[0], Fill = fill, Stroke = edge, StrokeThickness = 1.4,
             Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 7, ShadowDepth = 1, Opacity = .28 } };
         canvas.Children.Add(cloud);
@@ -51,8 +63,8 @@ internal sealed class ThoughtBubbleView : Viewbox
         Canvas.SetLeft(hint, 32); Canvas.SetTop(hint, 80); canvas.Children.Add(hint);
         retry = AddButton(canvas, "重试", "重新发送这条消息", 145, 43, 77, retryRequest);
         retry.Visibility = Visibility.Collapsed;
-        var close = AddButton(canvas, "×", "收起气泡", 180, 22, 50, dismiss);
-        close.Background = Brushes.Transparent; close.BorderThickness = new Thickness(0); close.FontSize = 14;
+        var close = AddButton(ornament, "×", "收起气泡", 146, 24, 9, dismiss);
+        close.SetResourceReference(FrameworkElement.StyleProperty, "ThoughtEarClose");
         PointTail(NaturalWidth / 2);
     }
 
@@ -102,11 +114,17 @@ internal sealed class ThoughtBubbleView : Viewbox
         return previous >= 0 && next >= previous ? next + 1 : next;
     }
     private static Geometry Shape(string data) { Geometry value = Geometry.Parse(data); value.Freeze(); return value; }
+    private static void AddEar(Canvas canvas, string outline, string inner, Brush fill, Brush edge)
+    {
+        canvas.Children.Add(new Path { Data = Shape(outline), Fill = fill, Stroke = edge, StrokeThickness = 1.4, IsHitTestVisible = false });
+        canvas.Children.Add(new Path { Data = Shape(inner), Fill = edge, Opacity = .25, IsHitTestVisible = false });
+    }
     private static Button AddButton(Canvas canvas, string text, string hint, double left, double width, double top, Action action)
     {
         var button = ChatUi.Button(text, action);
         button.Width = width; button.Height = 24; button.Padding = new Thickness(0); button.Margin = new Thickness(0);
         button.FontSize = 11; button.ToolTip = hint;
+        button.SetResourceReference(FrameworkElement.StyleProperty, "ThoughtButton");
         System.Windows.Automation.AutomationProperties.SetName(button, hint);
         Canvas.SetLeft(button, left); Canvas.SetTop(button, top); canvas.Children.Add(button);
         return button;

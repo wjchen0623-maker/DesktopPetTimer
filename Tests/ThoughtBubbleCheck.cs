@@ -34,7 +34,7 @@ internal static class ThoughtBubbleCheck
                 work.Top + y * (work.Height - 420 * scale / 100.0), 280 * scale / 100.0, 420 * scale / 100.0);
             var anchor = new PetChatAnchor { Body = body, WorkArea = work,
                 Head = new Point(body.Left + body.Width * art.Head.X, body.Top + body.Height * art.Head.Y) };
-            var size = new Size(216, 144);
+            var size = new Size(ThoughtBubbleView.NaturalWidth, ThoughtBubbleView.NaturalHeight);
             CheckBounds(new Rect(ChatPlacement.Position(anchor, size, ChatBubbleKind.Thinking), size), anchor);
         }
         Console.WriteLine("PASS thinking placement: 8 poses, 11 scales, 9 positions, four work areas including narrow/negative-coordinate monitors");
@@ -60,7 +60,7 @@ internal static class ThoughtBubbleCheck
             Find(thought).OfType<Button>().Count(b => b.IsVisible) == 1, "Thinking cloud contains only the close control");
         string caption = thought.Caption; int shape = thought.ShapeIndex;
         Pump(800);
-        Require(thought.Caption == caption && thought.ShapeIndex == shape && bubble.ActualWidth <= 217 && bubble.ActualHeight <= 145,
+        Require(thought.Caption == caption && thought.ShapeIndex == shape && bubble.ActualWidth <= ThoughtBubbleView.NaturalWidth + 1 && bubble.ActualHeight <= ThoughtBubbleView.NaturalHeight + 1,
             "Thought caption/outline stay stable across ticks in a compact cloud");
         foreach (PetAppearance art in PetAppearance.All)
         {
