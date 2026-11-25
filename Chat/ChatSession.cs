@@ -26,6 +26,7 @@ internal sealed class ChatSession : IDisposable
     internal string Notice { get; private set; }
     internal IList<ChatTurn> History { get { return historyView; } }
     internal bool Busy { get { return State == ChatState.Waiting; } }
+    internal int RequestVersion { get { return generation; } }
 
     internal ChatSession(ChatStorage storage, IChatModelClient model, Func<DateTimeOffset> utcNow = null)
     {

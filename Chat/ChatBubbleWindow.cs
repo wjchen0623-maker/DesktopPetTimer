@@ -14,13 +14,14 @@ internal sealed class ChatBubbleWindow : Window
     private readonly Action dismiss, settings, expand;
     private readonly StackPanel content;
     private readonly TextBlock title;
+    private readonly Border normalSurface;
+    private readonly ThoughtBubbleView thought;
     private readonly DispatcherTimer animation = new DispatcherTimer();
     private readonly DispatcherTimer draftSave = new DispatcherTimer();
     private readonly Stopwatch clock = new Stopwatch();
     private TextBox input, reply;
-    private TextBlock dots;
     private double remaining, previousTick;
-    private int dotCount;
+    private int thoughtRequest = -1;
     private bool pinned;
     private bool positioning, closed;
     private DispatcherOperation placement;
@@ -57,13 +58,16 @@ internal sealed class ChatBubbleWindow : Window
         layout.Children.Add(header);
         content = new StackPanel();
         layout.Children.Add(content);
-        Content = new Border
+        normalSurface = new Border
         {
             Child = layout, Background = new SolidColorBrush(Color.FromRgb(28, 20, 30)),
             BorderBrush = (Brush)FindResource("Accent"), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(20, 20, 20, 5), Padding = new Thickness(16, 12, 16, 14), Margin = new Thickness(8),
             Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 14, ShadowDepth = 2, Opacity = 0.4 }
         };
+        thought = new ThoughtBubbleView(session.Stop, settings, dismiss) { Visibility = Visibility.Collapsed };
+        var surfaces = new Grid();
+        surfaces.Children.Add(normalSurface); surfaces.Children.Add(thought); Content = surfaces;
         animation.Interval = TimeSpan.FromMilliseconds(250);
         animation.Tick += OnTick;
         draftSave.Interval = TimeSpan.FromMilliseconds(600);
@@ -88,12 +92,18 @@ internal sealed class ChatBubbleWindow : Window
     internal void Display(ChatBubbleKind kind, bool focus)
     {
         Kind = kind;
+        normalSurface.Visibility = kind == ChatBubbleKind.Thinking ? Visibility.Collapsed : Visibility.Visible;
+        thought.Visibility = kind == ChatBubbleKind.Thinking ? Visibility.Visible : Visibility.Collapsed;
+        if (kind == ChatBubbleKind.Thinking && thoughtRequest != session.RequestVersion)
+        {
+            thought.BeginThought();
+            thoughtRequest = session.RequestVersion;
+        }
         content.Children.Clear();
         input = reply = null;
-        dots = null;
         remaining = session.Settings.AutoHideSeconds;
         pinned = false;
-        title.Text = kind == ChatBubbleKind.Input ? "和" + ChatSettings.CharacterName + "说句话" : kind == ChatBubbleKind.Thinking ? ChatSettings.CharacterName + "正在想…" : kind == ChatBubbleKind.Error ? "这次没能回复" : ChatSettings.CharacterName + "说";
+        title.Text = kind == ChatBubbleKind.Input ? "和" + ChatSettings.CharacterName + "说句话" : kind == ChatBubbleKind.Error ? "这次没能回复" : ChatSettings.CharacterName + "说";
         if (kind == ChatBubbleKind.Input)
         {
             input = ChatUi.Input(session.Draft, true, 82);
@@ -114,9 +124,7 @@ internal sealed class ChatBubbleWindow : Window
         }
         else if (kind == ChatBubbleKind.Thinking)
         {
-            dots = new TextBlock { Text = "· · ·", FontSize = 30, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 8) };
-            content.Children.Add(dots);
-            content.Children.Add(ChatUi.Button("停止生成", session.Stop));
+            // The cloud has its own compact controls and thought caption.
         }
         else if (kind == ChatBubbleKind.Error)
         {
@@ -169,7 +177,7 @@ internal sealed class ChatBubbleWindow : Window
         double now = clock.Elapsed.TotalSeconds;
         double elapsed = now - previousTick;
         previousTick = now;
-        if (Kind == ChatBubbleKind.Thinking && dots != null) dots.Text = new string('·', 1 + dotCount++ % 3);
+        if (Kind == ChatBubbleKind.Thinking) thought.Tick();
         if (Kind != ChatBubbleKind.Reply || session.Settings.AutoHideSeconds == 0 || pinned || IsMouseOver ||
             (reply != null && reply.SelectionLength > 0)) return;
         remaining -= elapsed;
@@ -191,15 +199,20 @@ internal sealed class ChatBubbleWindow : Window
         try
         {
         PetChatAnchor place = anchor();
-        double width = Math.Min(Kind == ChatBubbleKind.Thinking ? 245 : 350, Math.Max(150, place.WorkArea.Width - 16));
+        double width = Math.Min(Kind == ChatBubbleKind.Thinking ? ThoughtBubbleView.NaturalWidth : 350, Math.Max(150, place.WorkArea.Width - 16));
         // WPF can round native window dimensions by a fraction of a DIP. Do not feed that rounding back into layout.
         if (double.IsNaN(Width) || Math.Abs(Width - width) > 1) Width = width;
         MaxHeight = Math.Max(100, place.WorkArea.Height - 16);
         if (Topmost != place.Topmost) Topmost = place.Topmost;
-        double height = ActualHeight > 0 ? ActualHeight : 200;
+        // Measure the NEW content, not the previous input/reply window's height.
+        // This prevents a first-frame jump or overlap when switching to thinking.
+        var surface = (FrameworkElement)Content;
+        surface.Measure(new Size(Width, double.PositiveInfinity));
+        double height = Math.Min(MaxHeight, surface.DesiredSize.Height);
         Point position = ChatPlacement.Position(place, new Size(Width, height), Kind);
         if (double.IsNaN(Left) || Math.Abs(Left - position.X) > 1) Left = position.X;
         if (double.IsNaN(Top) || Math.Abs(Top - position.Y) > 1) Top = position.Y;
+        if (Kind == ChatBubbleKind.Thinking) thought.PointTail((place.Head.X - position.X) * ThoughtBubbleView.NaturalWidth / Width);
         }
         finally { positioning = false; }
     }
