@@ -46,6 +46,7 @@ internal sealed partial class PetWindow
         }
         if (chat != null) chat.RefreshPlacement();
         if (actionCue != null) actionCue.SyncLayer();
+        if (thoughtPreview != null) thoughtPreview.RefreshPlacement();
         // Include timer/appearance dialogs and nested chat settings. Only actual
         // layer transitions force a group reorder; ordinary timer starts do not.
         if (force || changed) OwnedWindowLayers.SyncChildren(this, raised);

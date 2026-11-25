@@ -52,6 +52,7 @@ internal sealed partial class PetWindow
 
     private void StartVisuals()
     {
+        CloseThoughtPreview();
         CancelIdleAnimation();
         StopVisuals();
         glowSprite.Source = appearance.Image;

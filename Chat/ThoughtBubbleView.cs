@@ -27,7 +27,7 @@ internal sealed class ThoughtBubbleView : Viewbox
     internal string Caption { get { return caption.Text; } }
     internal int ShapeIndex { get { return lastShape; } }
 
-    internal ThoughtBubbleView(Action retryRequest, Action dismiss)
+    internal ThoughtBubbleView(Action retryRequest, Action dismiss, string retryHint = "重新发送这条消息")
     {
         Stretch = Stretch.Uniform; StretchDirection = StretchDirection.DownOnly;
         var ornament = new Canvas { Width = NaturalWidth, Height = NaturalHeight };
@@ -61,7 +61,7 @@ internal sealed class ThoughtBubbleView : Viewbox
         hint = new TextBlock { Width = 152, Height = 20, FontSize = 10.5, TextAlignment = TextAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis, Foreground = new SolidColorBrush(Color.FromRgb(230, 184, 204)) };
         Canvas.SetLeft(hint, 32); Canvas.SetTop(hint, 80); canvas.Children.Add(hint);
-        retry = AddButton(canvas, "重试", "重新发送这条消息", 145, 43, 77, retryRequest);
+        retry = AddButton(canvas, "重试", retryHint, 145, 43, 77, retryRequest);
         retry.Visibility = Visibility.Collapsed;
         var close = AddButton(ornament, "×", "收起气泡", 146, 24, 9, dismiss);
         close.SetResourceReference(FrameworkElement.StyleProperty, "ThoughtEarClose");

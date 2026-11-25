@@ -1,0 +1,134 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Forms = System.Windows.Forms;
+
+internal static class ThoughtPreviewCheck
+{
+    const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint command);
+    [STAThread] static int Main()
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        try { Run(); app.Shutdown(); return 0; }
+        catch (Exception e) { Console.Error.WriteLine(e); app.Shutdown(); return 1; }
+    }
+    static void Run()
+    {
+        string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "preview-check-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder); string prefs = Path.Combine(folder, "prefs.txt");
+        File.WriteAllLines(prefs, new[] { "True", "False", "portrait-original", "0", "100", "False", "0", "False" });
+        string originalPreferences = File.ReadAllText(prefs);
+        var pet = new PetWindow(prefs); pet.Show(); Pump(50);
+        var menu = ((Image)Get(pet, "sprite")).ContextMenu;
+        var entry = menu.Items.OfType<MenuItem>().Single(m => (string)m.Header == "开发预览（临时）");
+        var tray = ((Forms.NotifyIcon)Get(pet, "tray")).ContextMenuStrip.Items.OfType<Forms.ToolStripMenuItem>()
+            .Single(m => m.Text == "开发预览（临时）");
+        Call(pet, "StartCountdown", TimeSpan.FromHours(4)); object deadline = Get(pet, "deadline");
+        ThoughtPreviewWindow preview = null;
+        var items = entry.Items.OfType<MenuItem>().ToArray();
+        for (int i = 0; i < 4; i++)
+        {
+            items[i].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(40);
+            var current = (ThoughtPreviewWindow)Get(pet, "thoughtPreview");
+            Require(current.IsVisible && current.State == (ThoughtPreviewState)i && !current.ShowInTaskbar, "Menu opens requested preview state");
+            Require(preview == null || ReferenceEquals(preview, current), "Switching states reuses one preview window"); preview = current;
+            Require(ReferenceEquals(Get(pet, "chat"), null) && !Directory.Exists(Path.Combine(folder, "Chat")), "Preview never constructs a chat session or storage");
+            Require(deadline.Equals(Get(pet, "deadline")) && File.ReadAllText(prefs) == originalPreferences, "Preview does not alter timer or saved preferences");
+            CheckPosition(pet, preview);
+            if (i == 3) Save(preview);
+        }
+        var thought = (ThoughtBubbleView)Get(preview, "thought");
+        Click(thought, "重试"); Pump(20);
+        Require(preview.State == ThoughtPreviewState.Thinking && Get(pet, "chat") == null, "Preview retry only switches appearance");
+        string caption = thought.Caption;
+        items[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
+        Require(thought.Caption != caption, "Repeated normal preview changes the random style/text");
+        var old = preview; Click(thought, "×"); Pump(30);
+        Require(Get(pet, "thoughtPreview") == null && !((DispatcherTimer)Get(old, "animation")).IsEnabled, "Ear close clears preview and its timer");
+        ((Forms.ToolStripMenuItem)tray.DropDownItems[1]).PerformClick(); Pump(30);
+        preview = (ThoughtPreviewWindow)Get(pet, "thoughtPreview");
+        Require(preview.State == ThoughtPreviewState.Slow && !((DispatcherTimer)Get(preview, "animation")).IsEnabled, "Tray can open static slow preview immediately");
+
+        var cover = new Window { Title = "Preview layer cover", Width = 350, Height = 300, ShowInTaskbar = false, Background = Brushes.SlateGray };
+        cover.Show(); cover.Activate(); Pump(20);
+        foreach (bool raised in new[] { false, true })
+        {
+            Call(pet, "SetLayer", raised); Pump(30);
+            Require(preview.Topmost == raised && ((GetWindowLong(Handle(preview), -20) & 8) != 0) == raised && Above(preview, cover) == raised,
+                "Preview follows actual native layer relative to another application");
+        }
+        foreach (int scale in new[] { 20, 100, 120 })
+        {
+            Call(pet, "SetScalePercent", scale); Pump(30); CheckPosition(pet, preview);
+        }
+        Call(pet, "SetAppearance", PetAppearance.All[5]); Pump(40); CheckPosition(pet, preview);
+        Rect work = ((PetChatAnchor)Call(pet, "ChatAnchor")).WorkArea;
+        pet.Left = work.Left; pet.Top = work.Top; Pump(40); CheckPosition(pet, preview);
+        items[4].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
+        Require(Get(pet, "thoughtPreview") == null, "Close preview menu works");
+        items[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
+        old = (ThoughtPreviewWindow)Get(pet, "thoughtPreview");
+        typeof(PetWindow).GetField("deadline", Flags).SetValue(pet, DateTimeOffset.UtcNow.AddSeconds(-1));
+        Call(pet, "UpdateCountdown"); Pump(50);
+        Require((bool)Get(pet, "alerting") && Get(pet, "thoughtPreview") == null && !((DispatcherTimer)Get(old, "animation")).IsEnabled,
+            "Real expiry closes development preview and takes priority");
+        items[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
+        Require(Get(pet, "thoughtPreview") == null && (bool)Get(pet, "alerting"), "Preview cannot dismiss a live alert");
+        Call(pet, "StopAlert");
+
+        Call(pet, "OpenChat", false); Pump(30);
+        var controller = Get(pet, "chat"); var session = (ChatSession)Get(controller, "session");
+        session.Draft = "开发预览不能改动这段草稿。";
+        items[2].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(30);
+        Require(ReferenceEquals(Get(pet, "chat"), controller) && session.Draft.Contains("不能改动") && session.State == ChatState.Ready && session.History.Count == 0,
+            "Preview leaves an existing conversation and draft untouched");
+        Call(pet, "OpenChat", false); Pump(30); Require(Get(pet, "thoughtPreview") == null, "Explicit real chat closes preview");
+        items[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
+        old = (ThoughtPreviewWindow)Get(pet, "thoughtPreview");
+        pet.Close(); cover.Close(); Pump(30);
+        Require(!((DispatcherTimer)Get(old, "animation")).IsEnabled && Application.Current.Windows.Count == 0, "Owner exit cleans preview windows and timers");
+        Console.WriteLine("PASS right-click/tray previews, all states, random refresh, local retry, close, no chat/storage/timer side effects, placement/layers and alert/exit cleanup");
+    }
+    static void CheckPosition(PetWindow pet, Window preview)
+    {
+        var anchor = (PetChatAnchor)Call(pet, "ChatAnchor");
+        var bounds = new Rect(preview.Left, preview.Top, preview.ActualWidth, preview.ActualHeight);
+        var head = new Rect(anchor.Body.Left, anchor.Body.Top, anchor.Body.Width, anchor.Head.Y - anchor.Body.Top + anchor.Body.Height * .18);
+        Require(!bounds.IntersectsWith(head) && anchor.WorkArea.Contains(bounds), "Preview follows pet without covering the head or leaving the screen");
+    }
+    static void Save(Window window)
+    {
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth * 2), (int)Math.Ceiling(window.ActualHeight * 2), 192, 192, PixelFormats.Pbgra32); bitmap.Render(window);
+        var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using (var file = File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "developer-thought-preview.png"))) encoder.Save(file);
+    }
+    static void Click(DependencyObject root, string text) { Find(root).OfType<Button>().Single(b => (string)b.Content == text).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
+    static IEnumerable<DependencyObject> Find(DependencyObject root)
+    { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++) { var child = VisualTreeHelper.GetChild(root, i); yield return child; foreach (var next in Find(child)) yield return next; } }
+    static IntPtr Handle(Window window) { return new WindowInteropHelper(window).Handle; }
+    static bool Above(Window candidate, Window reference)
+    { for (IntPtr cursor = GetWindow(Handle(reference), 3); cursor != IntPtr.Zero; cursor = GetWindow(cursor, 3)) if (cursor == Handle(candidate)) return true; return false; }
+    static object Get(object target, string name) { return target.GetType().GetField(name, Flags).GetValue(target); }
+    static object Call(object target, string name, params object[] args)
+    { return target.GetType().GetMethod(name, Flags, null, Array.ConvertAll(args, x => x.GetType()), null).Invoke(target, args); }
+    static void Require(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
+    static void Pump(int milliseconds)
+    {
+        var watch = Stopwatch.StartNew();
+        do { var frame = new DispatcherFrame(); Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate { frame.Continue = false; }));
+            Dispatcher.PushFrame(frame); Thread.Sleep(2); } while (watch.ElapsedMilliseconds < milliseconds);
+    }
+}

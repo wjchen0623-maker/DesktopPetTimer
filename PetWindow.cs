@@ -228,6 +228,7 @@ internal sealed partial class PetWindow : Window
         trayMenu.Items.Add(new Forms.ToolStripSeparator());
         trayMenu.Items.Add("确认到时提醒", null, delegate { StopAlert(); });
         trayMenu.Items.Add("退出", null, delegate { Close(); });
+        AddDevelopmentPreviewMenus(menu, trayMenu);
         tray = new Forms.NotifyIcon
         {
             Icon = appIcon,
@@ -261,6 +262,7 @@ internal sealed partial class PetWindow : Window
             refresh.Stop();
             previewTimer.Stop();
             if (idleAnimator != null) idleAnimator.Dispose();
+            CloseThoughtPreview();
             StopVisuals();
             if (chat != null) chat.Dispose();
             if (source != null)
@@ -283,7 +285,12 @@ internal sealed partial class PetWindow : Window
         ApplyMotion();
         if (alerting || previewing) StartVisuals();
         SavePreferences();
-        if (chat != null) { UpdateLayout(); chat.RefreshPlacement(); }
+        if (chat != null || thoughtPreview != null)
+        {
+            UpdateLayout();
+            if (chat != null) chat.RefreshPlacement();
+            if (thoughtPreview != null) thoughtPreview.RefreshPlacement();
+        }
     }
 
     private void ApplyMotion()

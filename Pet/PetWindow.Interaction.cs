@@ -186,6 +186,7 @@ internal sealed partial class PetWindow
 
     private void OpenChat(bool configure)
     {
+        CloseThoughtPreview();
         CancelIdleAnimation();
         CancelClickGesture();
         try
