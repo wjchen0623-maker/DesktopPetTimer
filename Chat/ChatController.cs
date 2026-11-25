@@ -36,7 +36,11 @@ internal sealed class ChatController : IDisposable
 
     internal void OpenSettings()
     {
-        if (settings != null) { settings.Activate(); return; }
+        if (settings != null)
+        {
+            if (!settings.IsVisible) settings.Show();
+            settings.Activate(); return;
+        }
         settings = new ChatSettingsWindow(session.Settings, client, delegate(ChatSettings value)
         {
             session.SaveSettings(value);
@@ -92,7 +96,17 @@ internal sealed class ChatController : IDisposable
     {
         visible = false;
         if (bubble != null) bubble.Conceal();
+        if (full != null && full.IsVisible) full.Hide();
         session.SaveDraft();
+    }
+
+    internal void Conceal()
+    {
+        if (disposed) return;
+        Dismiss();
+        // A deliberate switch to timer settings also tucks away model settings;
+        // keep the instance so unsubmitted edits survive reopening that page.
+        if (settings != null && settings.IsVisible) settings.Hide();
     }
 
     internal void SetAlertActive(bool active)

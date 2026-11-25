@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 internal sealed partial class PetWindow
@@ -66,9 +67,6 @@ internal sealed partial class PetWindow
 
     private void OpenChatFromClick()
     {
-        CancelClickGesture();
-        // Closing an unsubmitted settings window must not start or stop a countdown.
-        if (settingsDialog != null) settingsDialog.Close();
         OpenChat(false);
     }
 
@@ -79,6 +77,10 @@ internal sealed partial class PetWindow
         CancelIdleAnimation();
         singleClick.Stop();
         if (!fromClick) clickGesture.Cancel();
+        // Hide the conversation before restoring any alert-suspended windows.
+        // Its session stays alive, but later replies must not reopen it here.
+        if (chat != null) chat.Conceal();
+        CloseThoughtPreview();
         StopAlert();
         if (settingsDialog != null)
         {
@@ -95,8 +97,7 @@ internal sealed partial class PetWindow
         settingsDialog = dialog;
         dialog.WindowStartupLocation = WindowStartupLocation.Manual;
         PositionSettings(dialog);
-        dialog.Loaded += delegate { PositionSettings(dialog); };
-        dialog.SizeChanged += delegate { PositionSettings(dialog); };
+        AttachSettingsPlacement(dialog);
         AttachSettingsClickBridge(dialog);
         dialog.Closed += delegate
         {
@@ -123,13 +124,51 @@ internal sealed partial class PetWindow
     {
         PetChatAnchor anchor = ChatAnchor();
         Rect work = anchor.WorkArea;
+        dialog.MaxHeight = Math.Max(100, work.Height - 24);
         double width = dialog.Width;
         double height = dialog.ActualHeight > 0 ? dialog.ActualHeight : Math.Min(670, dialog.MaxHeight);
         double right = anchor.Body.Right + 12;
         double left = anchor.Body.Left - width - 12;
         double x = right + width <= work.Right - 8 ? right : left;
-        dialog.Left = Math.Max(work.Left + 8, Math.Min(x, work.Right - width - 8));
-        dialog.Top = Math.Max(work.Top + 8, Math.Min(anchor.Head.Y - 40, work.Bottom - height - 8));
+        x = Math.Max(work.Left + 8, Math.Min(x, work.Right - width - 8));
+        double y = Math.Max(work.Top + 8, Math.Min(anchor.Head.Y - 40, work.Bottom - height - 8));
+        if (double.IsNaN(dialog.Left) || Math.Abs(dialog.Left - x) > .5) dialog.Left = x;
+        if (double.IsNaN(dialog.Top) || Math.Abs(dialog.Top - y) > .5) dialog.Top = y;
+    }
+
+    private void AttachSettingsPlacement(TimerDialog dialog)
+    {
+        // Coalesce drag/resize notifications after layout; do not poll or rebuild
+        // the dialog, so entered duration, expansion and keyboard focus survive.
+        DispatcherOperation pending = null;
+        bool closed = false;
+        Action queue = delegate
+        {
+            if (closed || (pending != null && pending.Status == DispatcherOperationStatus.Pending)) return;
+            pending = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate
+            {
+                pending = null;
+                if (!closed && dialog.IsVisible) PositionSettings(dialog);
+            }));
+        };
+        EventHandler moved = delegate { queue(); };
+        SizeChangedEventHandler sized = delegate { queue(); };
+        RoutedEventHandler loaded = delegate { queue(); };
+        LocationChanged += moved;
+        SizeChanged += sized;
+        sprite.SizeChanged += sized;
+        dialog.SizeChanged += sized;
+        dialog.Loaded += loaded;
+        dialog.Closed += delegate
+        {
+            closed = true;
+            LocationChanged -= moved;
+            SizeChanged -= sized;
+            sprite.SizeChanged -= sized;
+            dialog.SizeChanged -= sized;
+            dialog.Loaded -= loaded;
+            if (pending != null) pending.Abort();
+        };
     }
 
     private void AttachSettingsClickBridge(TimerDialog dialog)
@@ -189,6 +228,9 @@ internal sealed partial class PetWindow
         CloseThoughtPreview();
         CancelIdleAnimation();
         CancelClickGesture();
+        // All chat entry points replace timer settings, including tray/right-click.
+        // Closing an unsubmitted dialog must not start or stop a countdown.
+        if (settingsDialog != null) settingsDialog.Close();
         try
         {
             if (chat == null)

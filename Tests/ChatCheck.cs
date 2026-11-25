@@ -267,8 +267,13 @@ internal static class ChatCheck
         Require(session.Settings.Persona.StartsWith("自定义人设"), "Settings UI saves persona: " + ((TextBlock)Get(settings, "status")).Text);
         controller.Open(); Pump(20);
         request = session.SendAsync("关闭后不要重新弹出来"); Pump(20);
-        Call(controller, "Dismiss"); fake.Calls[1].SetResult("后台已收到，但不重新弹出。"); Await(request); Pump(30);
-        Require(!bubble.IsVisible && session.History.Count == 2, "Dismissed bubble stays hidden on late successful reply");
+        Call(pet, "OpenSettings"); Pump(30);
+        var timerSettings = (TimerDialog)Get(pet, "settingsDialog");
+        Require(timerSettings.IsVisible && !bubble.IsVisible && session.Busy, "Switching to timer conceals thinking without cancelling its request");
+        fake.Calls[1].SetResult("后台已收到，但不重新弹出。"); Await(request); Pump(30);
+        Require(!bubble.IsVisible && timerSettings.IsVisible && session.History.Count == 2, "Late successful reply stays hidden while timer settings are open");
+        Call(pet, "OpenChat", false); Pump(20);
+        Require(Get(pet, "settingsDialog") == null && bubble.IsVisible, "Reopening chat closes settings after a background reply");
         controller.Open(); Pump(20); bubble.Close(); Pump(20);
         controller.Open(); Pump(20);
         Require(((ChatBubbleWindow)Get(controller, "bubble")).IsVisible, "Native bubble close can be reopened");
@@ -315,7 +320,8 @@ internal static class ChatCheck
         }
     }
     static object Get(object target, string name) { return target.GetType().GetField(name, Flags).GetValue(target); }
-    static object CallResult(object target, string name, params object[] args) { return target.GetType().GetMethod(name, Flags).Invoke(target, args); }
+    static object CallResult(object target, string name, params object[] args)
+    { return target.GetType().GetMethod(name, Flags, null, Array.ConvertAll(args, x => x.GetType()), null).Invoke(target, args); }
     static void Call(object target, string name, params object[] args) { CallResult(target, name, args); }
     static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
     static void Await(Task task)

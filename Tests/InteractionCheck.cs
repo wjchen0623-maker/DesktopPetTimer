@@ -128,6 +128,8 @@ internal static class InteractionCheck
         Require(stopDialog.Accepted && Get(pet, "deadline") == null && Get(pet, "settingsDialog") == null, "Modeless Stop stops countdown and closes settings");
         Console.WriteLine("PASS modeless Start/Stop and unchanged countdown while converting a second click to chat");
 
+        CheckWindowSwitching(pet, sprite, controller, wait);
+
         var menu = sprite.ContextMenu;
         Click(sprite, 1); menu.PlacementTarget = sprite; menu.IsOpen = true; Pump(50);
         Require(!((DispatcherTimer)Get(pet, "singleClick")).IsEnabled, "Right menu cancels a pending single click");
@@ -147,6 +149,73 @@ internal static class InteractionCheck
         pet.Close(); Pump(30);
         Require(app.Windows.Count == 0, "Cleanup");
     }
+
+    static void CheckWindowSwitching(PetWindow pet, Image sprite, ChatController controller, int wait)
+    {
+        var session = (ChatSession)Get(controller, "session");
+        controller.Open(); Pump(30);
+        var bubble = (ChatBubbleWindow)Get(controller, "bubble");
+        ((TextBox)Get(bubble, "input")).Text = "切换计时框后仍保留的草稿";
+        Click(sprite, 1); Pump(wait + 70);
+        var dialog = (TimerDialog)Get(pet, "settingsDialog");
+        Require(dialog != null && dialog.IsVisible && !bubble.IsVisible, "Single click replaces a visible chat bubble with timer settings");
+        Require(session.Draft.Contains("仍保留") && session.History.Count == 0, "Switching preserves draft and conversation");
+        ((TextBox)Get(dialog, "hours")).Text = "4";
+
+        var anchor = (PetChatAnchor)CallResult(pet, "ChatAnchor");
+        pet.Left = anchor.WorkArea.Left + 20; pet.Top = anchor.WorkArea.Top + 40; Pump(50);
+        Point before = new Point(dialog.Left, dialog.Top);
+        pet.Left += 35; pet.Top += 35; Pump(50);
+        Require(Math.Abs(dialog.Left - before.X - 35) < 2 && Math.Abs(dialog.Top - before.Y - 35) < 2,
+            "Timer settings follow a drag in both directions");
+        foreach (int scale in new[] { 20, 120, 100 })
+        {
+            CallResult(pet, "SetScalePercent", scale); Pump(50);
+            var work = ((PetChatAnchor)CallResult(pet, "ChatAnchor")).WorkArea;
+            foreach (Point edge in new[] { work.TopLeft, new Point(work.Right - pet.Width, work.Bottom - pet.Height) })
+            {
+                pet.Left = edge.X; pet.Top = edge.Y; Pump(50);
+                Require(work.Contains(new Rect(dialog.Left, dialog.Top, dialog.ActualWidth, dialog.ActualHeight)),
+                    "Following settings remain inside the monitor at screen edges and all tested scales");
+            }
+        }
+        ((Expander)Get(dialog, "advanced")).IsExpanded = true; Pump(60);
+        Require(((PetChatAnchor)CallResult(pet, "ChatAnchor")).WorkArea.Contains(new Rect(dialog.Left, dialog.Top, dialog.ActualWidth, dialog.ActualHeight)),
+            "Expanded settings stay within the screen");
+        Require(ReferenceEquals(dialog, Get(pet, "settingsDialog")) && ((TextBox)Get(dialog, "hours")).Text == "4" && Get(pet, "deadline") == null,
+            "Following reuses the dialog without submitting or clearing entered time");
+
+        Call(pet, "CancelClickGesture"); Click(sprite, 1); Pump(wait + 50); Click(sprite, 1); Pump(40);
+        Require(Get(pet, "settingsDialog") == null && bubble.IsVisible && !dialog.Accepted && session.Draft.Contains("仍保留"),
+            "Normal double click closes existing timer settings and restores the chat draft");
+        for (int i = 0; i < 3; i++)
+        {
+            Call(pet, "OpenSettings"); Pump(20);
+            var previous = (TimerDialog)Get(pet, "settingsDialog");
+            pet.Left += 1; // Leave a placement callback queued while closing the window.
+            CallResult(pet, "OpenChat", false); Pump(30);
+            Require(!previous.IsVisible && bubble.IsVisible && Get(pet, "settingsDialog") == null && Get(pet, "deadline") == null,
+                "Every chat entry replaces settings and cancels pending follow callbacks");
+        }
+
+        session.Settings.FullWindow = true; controller.Open(); Pump(30);
+        var full = (ChatWindow)Get(controller, "full");
+        ((TextBox)Get(full, "input")).Text = "完整窗口也保留草稿";
+        controller.OpenSettings(); Pump(30);
+        var modelSettings = (ChatSettingsWindow)Get(controller, "settings");
+        ((TextBox)Get(modelSettings, "persona")).Text = "尚未保存的人设编辑";
+        Click(sprite, 1); Pump(wait + 70);
+        Require(!full.IsVisible && !modelSettings.IsVisible && ((TimerDialog)Get(pet, "settingsDialog")).IsVisible,
+            "Single click also conceals full chat and its model settings");
+        CallResult(pet, "OpenChat", true); Pump(30);
+        Require(modelSettings.IsVisible && ((TextBox)Get(modelSettings, "persona")).Text == "尚未保存的人设编辑" && Get(pet, "settingsDialog") == null,
+            "Model settings can reopen with unsubmitted edits intact");
+        modelSettings.Close();
+        CallResult(pet, "OpenChat", false); Pump(30);
+        Require(full.IsVisible && ((TextBox)Get(full, "input")).Text == "完整窗口也保留草稿", "Full chat reopens with its draft intact");
+        session.Settings.FullWindow = false; controller.Open(); Pump(20); Call(controller, "Dismiss");
+        Console.WriteLine("PASS exclusive bubble/full/settings switching, preserved drafts, model settings edits, follow while moving/scaling/expanding and queued callback cleanup");
+    }
     static MouseButtonEventArgs Args(int count, RoutedEvent routed)
     {
         var e = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = routed };
@@ -159,6 +228,8 @@ internal static class InteractionCheck
     static void Click(Image sprite, int count) { Press(sprite, count); Release(sprite); }
     static object Get(object target, string name) { return target.GetType().GetField(name, Flags).GetValue(target); }
     static void Call(object target, string name) { target.GetType().GetMethod(name, Flags, null, Type.EmptyTypes, null).Invoke(target, null); }
+    static object CallResult(object target, string name, params object[] args)
+    { return target.GetType().GetMethod(name, Flags, null, Array.ConvertAll(args, x => x.GetType()), null).Invoke(target, args); }
     static void Require(bool yes, string message) { if (!yes) throw new InvalidOperationException(message); }
     static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {
