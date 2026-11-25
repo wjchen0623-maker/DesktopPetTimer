@@ -42,11 +42,11 @@ internal sealed class ThoughtPreviewWindow : Window
         };
     }
 
-    internal void Display(ThoughtPreviewState state)
+    internal void Display(ThoughtPreviewState state, int shapeIndex = -1, int captionIndex = -1)
     {
         if (closed) return;
-        State = state; animation.Stop(); thought.BeginThought();
-        string hint = "开发预览：不调用模型、不记录聊天。右键菜单可切换状态或再次选择以换样式。";
+        State = state; animation.Stop(); thought.BeginThought(shapeIndex, captionIndex);
+        string hint = "开发预览：不调用模型、不记录聊天。右键的随机样式子菜单可选择具体轮廓和文案。";
         if (state == ThoughtPreviewState.Thinking) { thought.Tick(0); animation.Start(); }
         else if (state == ThoughtPreviewState.Slow) thought.Tick(21);
         else thought.ShowFailure(state == ThoughtPreviewState.Timeout ? "等待回复超时" : "连接不上模型",

@@ -39,9 +39,10 @@ internal static class ThoughtPreviewCheck
         Call(pet, "StartCountdown", TimeSpan.FromHours(4)); object deadline = Get(pet, "deadline");
         ThoughtPreviewWindow preview = null;
         var items = entry.Items.OfType<MenuItem>().ToArray();
+        var randomChoice = (MenuItem)items[0].Items[0];
         for (int i = 0; i < 4; i++)
         {
-            items[i].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(40);
+            (i == 0 ? randomChoice : items[i]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(40);
             var current = (ThoughtPreviewWindow)Get(pet, "thoughtPreview");
             Require(current.IsVisible && current.State == (ThoughtPreviewState)i && !current.ShowInTaskbar, "Menu opens requested preview state");
             Require(preview == null || ReferenceEquals(preview, current), "Switching states reuses one preview window"); preview = current;
@@ -54,8 +55,29 @@ internal static class ThoughtPreviewCheck
         Click(thought, "重试"); Pump(20);
         Require(preview.State == ThoughtPreviewState.Thinking && Get(pet, "chat") == null, "Preview retry only switches appearance");
         string caption = thought.Caption;
-        items[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
+        randomChoice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
         Require(thought.Caption != caption, "Repeated normal preview changes the random style/text");
+        var trayStyles = (Forms.ToolStripMenuItem)tray.DropDownItems[0];
+        for (int shape = 0; shape < ThoughtBubbleView.ShapeCount; shape++)
+        {
+            var group = (MenuItem)items[0].Items[shape + 2];
+            var trayGroup = (Forms.ToolStripMenuItem)trayStyles.DropDownItems[shape + 2];
+            Require(group.Items.Count == ThoughtBubbleView.Captions.Count && trayGroup.DropDownItems.Count == group.Items.Count,
+                "Both menus expose every caption for each outline");
+            for (int text = 0; text < ThoughtBubbleView.Captions.Count; text++)
+            {
+                ((MenuItem)group.Items[text]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
+                Require(ReferenceEquals(preview, Get(pet, "thoughtPreview")) && thought.ShapeIndex == shape && thought.Caption == ThoughtBubbleView.Captions[text],
+                    "Right-click submenu selects exact outline and caption without parent rerandomization");
+                ((Forms.ToolStripMenuItem)trayGroup.DropDownItems[text]).PerformClick(); Pump(20);
+                Require(thought.ShapeIndex == shape && thought.Caption == ThoughtBubbleView.Captions[text], "Tray repeats the exact chosen appearance");
+            }
+        }
+        ((MenuItem)((MenuItem)items[0].Items[2]).Items[3]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(350);
+        Require(thought.ShapeIndex == 0 && thought.Caption == "让我想想…", "Chosen style stays fixed across animation ticks");
+        Save(preview, "developer-thought-centered.png");
+        Require(Get(pet, "chat") == null && !Directory.Exists(Path.Combine(folder, "Chat")) && deadline.Equals(Get(pet, "deadline")) && File.ReadAllText(prefs) == originalPreferences,
+            "Specific style selection remains independent of chat, timer and saved preferences");
         var old = preview; Click(thought, "×"); Pump(30);
         Require(Get(pet, "thoughtPreview") == null && !((DispatcherTimer)Get(old, "animation")).IsEnabled, "Ear close clears preview and its timer");
         ((Forms.ToolStripMenuItem)tray.DropDownItems[1]).PerformClick(); Pump(30);
@@ -79,13 +101,13 @@ internal static class ThoughtPreviewCheck
         pet.Left = work.Left; pet.Top = work.Top; Pump(40); CheckPosition(pet, preview);
         items[4].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
         Require(Get(pet, "thoughtPreview") == null, "Close preview menu works");
-        items[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
+        randomChoice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
         old = (ThoughtPreviewWindow)Get(pet, "thoughtPreview");
         typeof(PetWindow).GetField("deadline", Flags).SetValue(pet, DateTimeOffset.UtcNow.AddSeconds(-1));
         Call(pet, "UpdateCountdown"); Pump(50);
         Require((bool)Get(pet, "alerting") && Get(pet, "thoughtPreview") == null && !((DispatcherTimer)Get(old, "animation")).IsEnabled,
             "Real expiry closes development preview and takes priority");
-        items[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
+        randomChoice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
         Require(Get(pet, "thoughtPreview") == null && (bool)Get(pet, "alerting"), "Preview cannot dismiss a live alert");
         Call(pet, "StopAlert");
 
@@ -96,11 +118,11 @@ internal static class ThoughtPreviewCheck
         Require(ReferenceEquals(Get(pet, "chat"), controller) && session.Draft.Contains("不能改动") && session.State == ChatState.Ready && session.History.Count == 0,
             "Preview leaves an existing conversation and draft untouched");
         Call(pet, "OpenChat", false); Pump(30); Require(Get(pet, "thoughtPreview") == null, "Explicit real chat closes preview");
-        items[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
+        randomChoice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
         old = (ThoughtPreviewWindow)Get(pet, "thoughtPreview");
         pet.Close(); cover.Close(); Pump(30);
         Require(!((DispatcherTimer)Get(old, "animation")).IsEnabled && Application.Current.Windows.Count == 0, "Owner exit cleans preview windows and timers");
-        Console.WriteLine("PASS right-click/tray previews, all states, random refresh, local retry, close, no chat/storage/timer side effects, placement/layers and alert/exit cleanup");
+        Console.WriteLine("PASS right-click/tray previews, all states, all exact outline/caption choices, random refresh, local retry, close, no chat/storage/timer side effects, placement/layers and alert/exit cleanup");
     }
     static void CheckPosition(PetWindow pet, Window preview)
     {
@@ -109,11 +131,11 @@ internal static class ThoughtPreviewCheck
         var head = new Rect(anchor.Body.Left, anchor.Body.Top, anchor.Body.Width, anchor.Head.Y - anchor.Body.Top + anchor.Body.Height * .18);
         Require(!bounds.IntersectsWith(head) && anchor.WorkArea.Contains(bounds), "Preview follows pet without covering the head or leaving the screen");
     }
-    static void Save(Window window)
+    static void Save(Window window, string filename = "developer-thought-preview.png")
     {
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth * 2), (int)Math.Ceiling(window.ActualHeight * 2), 192, 192, PixelFormats.Pbgra32); bitmap.Render(window);
         var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        using (var file = File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "developer-thought-preview.png"))) encoder.Save(file);
+        using (var file = File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, filename))) encoder.Save(file);
     }
     static void Click(DependencyObject root, string text) { Find(root).OfType<Button>().Single(b => (string)b.Content == text).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
     static IEnumerable<DependencyObject> Find(DependencyObject root)
