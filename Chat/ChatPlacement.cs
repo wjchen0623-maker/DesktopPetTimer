@@ -16,7 +16,7 @@ internal static class ChatPlacement
     {
         Rect work = anchor.WorkArea;
         double x, y;
-        if (kind == ChatBubbleKind.Thinking)
+        if (kind == ChatBubbleKind.Thinking || kind == ChatBubbleKind.Error)
         {
             return ThinkingPosition(anchor, size);
         }

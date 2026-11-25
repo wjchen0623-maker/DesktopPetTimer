@@ -78,7 +78,8 @@ internal sealed class ChatMessage
 
 internal sealed class ChatException : Exception
 {
-    internal ChatException(string message) : base(message) { }
+    internal readonly string Summary;
+    internal ChatException(string message, string summary = "暂时无法回复") : base(message) { Summary = summary; }
 }
 
 internal sealed class ChatStorage

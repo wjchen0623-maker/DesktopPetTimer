@@ -56,6 +56,8 @@ internal static class ThoughtBubbleCheck
         var thought = (ThoughtBubbleView)Get(bubble, "thought");
         Task request = session.SendAsync("这轮先等一下。"); Pump(40);
         Require(bubble.Kind == ChatBubbleKind.Thinking && thought.IsVisible && !((Border)Get(bubble, "normalSurface")).IsVisible, "Cloud replaces rectangular surface");
+        Require(!Find(thought).OfType<Button>().Any(b => (string)b.Content == "停止" || (string)b.Content == "设置") &&
+            Find(thought).OfType<Button>().Count(b => b.IsVisible) == 1, "Thinking cloud contains only the close control");
         string caption = thought.Caption; int shape = thought.ShapeIndex;
         Pump(800);
         Require(thought.Caption == caption && thought.ShapeIndex == shape && bubble.ActualWidth <= 217 && bubble.ActualHeight <= 145,
@@ -83,7 +85,7 @@ internal static class ThoughtBubbleCheck
         pet.UpdateLayout(); controller.RefreshPlacement(); Pump(40); SavePair(pet, bubble, "thought-above.png");
         pet.Top = area.Top; pet.UpdateLayout(); controller.RefreshPlacement(); Pump(40); SavePair(pet, bubble, "thought-side.png");
         Require(bubble.Left >= anchor().Body.Right || bubble.Left + bubble.ActualWidth <= anchor().Body.Left, "Top-edge cloud moves to the side, not onto the head");
-        Click(thought, "设置"); Pump(40);
+        controller.OpenSettings(); Pump(40);
         ((Window)Get(controller, "settings")).Close(); Pump(30);
         Require(thought.Caption == caption && thought.ShapeIndex == shape, "Settings refresh keeps this request's thought");
         Call(pet, "StartCountdown", TimeSpan.FromHours(4));
@@ -110,15 +112,15 @@ internal static class ThoughtBubbleCheck
         request = session.SendAsync("在完整界面开始新一轮，再切回气泡。"); Pump(20);
         Call(controller, "SwitchToBubble"); Pump(20);
         Require(thought.Caption != caption && thought.ShapeIndex != shape, "A new request while the cloud is hidden still gets a new thought when restored");
-        Click(thought, "停止"); Await(request); Pump(20);
-        controller.Open(); request = session.SendAsync("停止后保留我的输入。"); Pump(20); Click(thought, "停止"); Await(request); Pump(20);
-        Require(bubble.Kind == ChatBubbleKind.Input && session.State == ChatState.Cancelled && session.Draft.Contains("保留"), "Cloud stop button cancels and restores input");
+        session.Stop(); Await(request); Pump(20);
+        controller.Open(); request = session.SendAsync("停止后保留我的输入。"); Pump(20); session.Stop(); Await(request); Pump(20);
+        Require(bubble.Kind == ChatBubbleKind.Input && session.State == ChatState.Cancelled && session.Draft.Contains("保留"), "Explicit cancellation elsewhere restores input without a failure cloud");
         request = session.SendAsync("关闭后不要弹回来。"); Pump(20); Click(thought, "×");
         model.Pending.SetResult("已完成。"); Await(request); Pump(30);
         Require(!bubble.IsVisible, "Cloud close stays closed on late reply");
         pet.Close(); Pump(30);
         Require(!((DispatcherTimer)Get(bubble, "animation")).IsEnabled, "Closed cloud leaves no animation timer");
-        Console.WriteLine("PASS rendered cloud/side placement, per-request variants, stable waiting, stop/settings/close, reply restoration, timer priority and cleanup");
+        Console.WriteLine("PASS rendered cloud/side placement, per-request variants, stable waiting, close-only controls, reply restoration, timer priority and cleanup");
     }
     static void CheckBounds(Rect bubble, PetChatAnchor anchor)
     {

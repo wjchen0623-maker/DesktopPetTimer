@@ -32,11 +32,11 @@ internal sealed class ChatModelClient : IChatModelClient
             var data = await SendAsync(request, cancellation).ConfigureAwait(false);
             object choices;
             if (!data.TryGetValue("choices", out choices) || !(choices is object[]) || ((object[])choices).Length == 0)
-                throw new ChatException("接口没有返回对话内容，请检查是否为 Chat Completions 兼容接口。");
+                throw new ChatException("接口没有返回对话内容，请检查是否为 Chat Completions 兼容接口。", "接口不兼容");
             var choice = ((object[])choices)[0] as Dictionary<string, object>;
             object message;
             if (choice == null || !choice.TryGetValue("message", out message) || !(message is Dictionary<string, object>))
-                throw new ChatException("接口返回的消息格式无法识别。");
+                throw new ChatException("接口返回的消息格式无法识别。", "回复格式有误");
             object content;
             var messageObject = (Dictionary<string, object>)message;
             messageObject.TryGetValue("content", out content);
@@ -44,8 +44,8 @@ internal sealed class ChatModelClient : IChatModelClient
             if (content is object[])
                 text = string.Concat(((object[])content).OfType<Dictionary<string, object>>()
                     .Where(part => part.ContainsKey("text") && part["text"] is string).Select(part => (string)part["text"]));
-            if (string.IsNullOrWhiteSpace(text)) throw new ChatException("模型没有返回可显示的正文，请重试或更换模型。");
-            if (text.Length > 64000) throw new ChatException("这次回复过长，请缩小问题范围后重试。");
+            if (string.IsNullOrWhiteSpace(text)) throw new ChatException("模型没有返回可显示的正文，请重试或更换模型。", "未收到有效回复");
+            if (text.Length > 64000) throw new ChatException("这次回复过长，请缩小问题范围后重试。", "回复内容过长");
             return text.Trim();
         }
     }
@@ -84,18 +84,21 @@ internal sealed class ChatModelClient : IChatModelClient
                         status == 429 ? "请求太频繁或额度不足，请稍后重试并检查服务商账户。" :
                         status >= 500 ? "模型服务暂时不可用，请稍后重试。" :
                         status >= 300 && status < 400 ? "接口返回了跳转，请填写最终的 API 地址。" : "请求未被接口接受，请检查模型和配置。";
-                    throw new ChatException(reason + "（HTTP " + status + "）");
+                    string summary = status == 401 || status == 403 ? "密钥或权限有误" :
+                        status == 404 ? "地址或模型有误" : status == 429 ? "请求受限或额度不足" :
+                        status >= 500 ? "模型服务暂不可用" : status >= 300 && status < 400 ? "接口地址需要更新" : "请求未被接受";
+                    throw new ChatException(reason + "（HTTP " + status + "）", summary);
                 }
                 string json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                 cancellation.ThrowIfCancellationRequested();
                 var parsed = ChatStorage.Json().DeserializeObject(json) as Dictionary<string, object>;
-                if (parsed == null) throw new ChatException("接口返回了无法识别的数据。");
+                if (parsed == null) throw new ChatException("接口返回了无法识别的数据。", "回复格式有误");
                 return parsed;
             }
         }
-        catch (HttpRequestException) { throw new ChatException("连接模型服务失败，请检查接口地址、网络或代理设置。"); }
-        catch (ArgumentException) { throw new ChatException("接口返回了无法识别的数据，请确认地址指向对话 API。"); }
-        catch (InvalidOperationException) { throw new ChatException("接口配置或返回格式有误，请检查后重试。"); }
+        catch (HttpRequestException) { throw new ChatException("连接模型服务失败，请检查接口地址、网络或代理设置。", "连接不上模型"); }
+        catch (ArgumentException) { throw new ChatException("接口返回了无法识别的数据，请确认地址指向对话 API。", "回复格式有误"); }
+        catch (InvalidOperationException) { throw new ChatException("接口配置或返回格式有误，请检查后重试。", "回复格式有误"); }
     }
 
     public void Dispose() { client.Dispose(); }

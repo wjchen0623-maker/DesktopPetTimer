@@ -18,13 +18,15 @@ internal sealed class ThoughtBubbleView : Viewbox
         Shape("M39,102 C18,104 8,91 15,77 C2,63 11,45 29,43 C24,25 45,13 61,24 C70,6 92,5 108,18 C126,4 149,12 155,26 C177,16 197,29 193,48 C212,50 217,74 201,84 C202,104 182,112 166,102 C151,117 130,111 119,105 C101,117 80,113 70,104 C56,115 43,111 39,102 Z")
     };
     private readonly Path cloud;
-    private readonly TextBlock caption, dots;
+    private readonly TextBlock caption, dots, hint;
+    private readonly Button retry;
     private readonly Ellipse near, far;
     private int lastCaption = -1, lastShape = -1, dotCount;
+    private bool failed;
     internal string Caption { get { return caption.Text; } }
     internal int ShapeIndex { get { return lastShape; } }
 
-    internal ThoughtBubbleView(Action stop, Action settings, Action dismiss)
+    internal ThoughtBubbleView(Action retryRequest, Action dismiss)
     {
         Stretch = Stretch.Uniform; StretchDirection = StretchDirection.DownOnly;
         var canvas = new Canvas { Width = NaturalWidth, Height = 144 };
@@ -41,24 +43,53 @@ internal sealed class ThoughtBubbleView : Viewbox
         caption = new TextBlock { Width = 164, Height = 26, FontSize = 16, FontWeight = FontWeights.SemiBold,
             TextAlignment = TextAlignment.Center, Foreground = new SolidColorBrush(Color.FromRgb(251, 229, 239)) };
         Canvas.SetLeft(caption, 26); Canvas.SetTop(caption, 27); canvas.Children.Add(caption);
-        dots = new TextBlock { Text = "· · ·", Width = 64, Height = 24, FontSize = 19, TextAlignment = TextAlignment.Center,
+        dots = new TextBlock { Text = "· · ·", Width = 136, Height = 24, FontSize = 19, TextAlignment = TextAlignment.Center,
             Foreground = new SolidColorBrush(Color.FromRgb(230, 153, 179)), IsHitTestVisible = false };
-        Canvas.SetLeft(dots, 76); Canvas.SetTop(dots, 50); canvas.Children.Add(dots);
-        AddButton(canvas, "停止", "停止生成，保留输入", 38, 58, stop);
-        AddButton(canvas, "设置", "聊天设置", 101, 43, settings);
-        AddButton(canvas, "×", "收起思考气泡", 149, 28, dismiss);
+        Canvas.SetLeft(dots, 40); Canvas.SetTop(dots, 50); canvas.Children.Add(dots);
+        hint = new TextBlock { Width = 152, Height = 20, FontSize = 10.5, TextAlignment = TextAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis, Foreground = new SolidColorBrush(Color.FromRgb(230, 184, 204)) };
+        Canvas.SetLeft(hint, 32); Canvas.SetTop(hint, 80); canvas.Children.Add(hint);
+        retry = AddButton(canvas, "重试", "重新发送这条消息", 145, 43, 77, retryRequest);
+        retry.Visibility = Visibility.Collapsed;
+        var close = AddButton(canvas, "×", "收起气泡", 180, 22, 50, dismiss);
+        close.Background = Brushes.Transparent; close.BorderThickness = new Thickness(0); close.FontSize = 14;
         PointTail(NaturalWidth / 2);
     }
 
     internal void BeginThought()
     {
+        failed = false; ToolTip = null;
+        hint.Text = ""; hint.Width = 152; Canvas.SetLeft(hint, 32);
+        retry.Visibility = Visibility.Collapsed;
+        caption.FontSize = 16; dots.FontSize = 19;
+        System.Windows.Automation.AutomationProperties.SetHelpText(this, "");
         lastCaption = Next(captions.Length, lastCaption);
         lastShape = Next(clouds.Length, lastShape);
         caption.Text = captions[lastCaption]; cloud.Data = clouds[lastShape];
         System.Windows.Automation.AutomationProperties.SetName(this, "正在思考：" + caption.Text);
         dotCount = 0; dots.Text = "· · ·";
     }
-    internal void Tick() { dots.Text = new string('·', 1 + dotCount++ % 3); }
+    internal void Tick(double elapsedSeconds)
+    {
+        if (failed) return;
+        if (elapsedSeconds >= 20)
+        {
+            caption.Text = "这次有点慢…"; dots.FontSize = 15; dots.Text = "(>﹏<)";
+            hint.Text = "还在等待模型回复";
+        }
+        else dots.Text = new string('·', 1 + dotCount++ % 3);
+    }
+    internal void ShowFailure(string summary, string details)
+    {
+        failed = true;
+        caption.FontSize = 15; caption.Text = "呃呃呃~宕机了";
+        dots.FontSize = 17; dots.Text = "(×﹏×)";
+        hint.Text = summary; hint.Width = 109; Canvas.SetLeft(hint, 26);
+        retry.Visibility = Visibility.Visible;
+        ToolTip = details;
+        System.Windows.Automation.AutomationProperties.SetName(this, caption.Text + " " + dots.Text + " " + summary);
+        System.Windows.Automation.AutomationProperties.SetHelpText(this, details ?? "");
+    }
     internal void PointTail(double headX)
     {
         double x = headX < 54 ? 41 : headX > 162 ? 166 : 102;
@@ -71,12 +102,13 @@ internal sealed class ThoughtBubbleView : Viewbox
         return previous >= 0 && next >= previous ? next + 1 : next;
     }
     private static Geometry Shape(string data) { Geometry value = Geometry.Parse(data); value.Freeze(); return value; }
-    private static void AddButton(Canvas canvas, string text, string hint, double left, double width, Action action)
+    private static Button AddButton(Canvas canvas, string text, string hint, double left, double width, double top, Action action)
     {
         var button = ChatUi.Button(text, action);
         button.Width = width; button.Height = 24; button.Padding = new Thickness(0); button.Margin = new Thickness(0);
         button.FontSize = 11; button.ToolTip = hint;
         System.Windows.Automation.AutomationProperties.SetName(button, hint);
-        Canvas.SetLeft(button, left); Canvas.SetTop(button, 77); canvas.Children.Add(button);
+        Canvas.SetLeft(button, left); Canvas.SetTop(button, top); canvas.Children.Add(button);
+        return button;
     }
 }

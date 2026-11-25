@@ -65,7 +65,7 @@ internal sealed class ChatBubbleWindow : Window
             CornerRadius = new CornerRadius(20, 20, 20, 5), Padding = new Thickness(16, 12, 16, 14), Margin = new Thickness(8),
             Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 14, ShadowDepth = 2, Opacity = 0.4 }
         };
-        thought = new ThoughtBubbleView(session.Stop, settings, dismiss) { Visibility = Visibility.Collapsed };
+        thought = new ThoughtBubbleView(async delegate { await session.SendAsync(session.LastInput); }, dismiss) { Visibility = Visibility.Collapsed };
         var surfaces = new Grid();
         surfaces.Children.Add(normalSurface); surfaces.Children.Add(thought); Content = surfaces;
         animation.Interval = TimeSpan.FromMilliseconds(250);
@@ -92,13 +92,16 @@ internal sealed class ChatBubbleWindow : Window
     internal void Display(ChatBubbleKind kind, bool focus)
     {
         Kind = kind;
-        normalSurface.Visibility = kind == ChatBubbleKind.Thinking ? Visibility.Collapsed : Visibility.Visible;
-        thought.Visibility = kind == ChatBubbleKind.Thinking ? Visibility.Visible : Visibility.Collapsed;
+        bool cloud = kind == ChatBubbleKind.Thinking || kind == ChatBubbleKind.Error;
+        normalSurface.Visibility = cloud ? Visibility.Collapsed : Visibility.Visible;
+        thought.Visibility = cloud ? Visibility.Visible : Visibility.Collapsed;
         if (kind == ChatBubbleKind.Thinking && thoughtRequest != session.RequestVersion)
         {
             thought.BeginThought();
             thoughtRequest = session.RequestVersion;
         }
+        if (kind == ChatBubbleKind.Thinking) thought.Tick(session.WaitElapsed.TotalSeconds);
+        if (kind == ChatBubbleKind.Error) thought.ShowFailure(session.ErrorSummary, session.Error);
         content.Children.Clear();
         input = reply = null;
         remaining = session.Settings.AutoHideSeconds;
@@ -122,19 +125,10 @@ internal sealed class ChatBubbleWindow : Window
             actions.Children.Add(ChatUi.Button("聊天记录", expand));
             content.Children.Add(actions);
         }
-        else if (kind == ChatBubbleKind.Thinking)
+        else if (cloud)
         {
-            // The cloud has its own compact controls and thought caption.
-        }
-        else if (kind == ChatBubbleKind.Error)
-        {
-            var error = ChatUi.Hint(session.Error);
-            error.SetResourceReference(TextBlock.ForegroundProperty, "Error");
-            content.Children.Add(error);
-            var actions = new WrapPanel();
-            actions.Children.Add(ChatUi.Button("重试", async delegate { await session.SendAsync(session.LastInput); }, true));
-            actions.Children.Add(ChatUi.Button("修改输入", delegate { Display(ChatBubbleKind.Input, true); }));
-            content.Children.Add(actions);
+            // Thinking and failure share the cloud. Details are available on
+            // hover; only a failed request exposes the retry button.
         }
         else
         {
@@ -177,7 +171,7 @@ internal sealed class ChatBubbleWindow : Window
         double now = clock.Elapsed.TotalSeconds;
         double elapsed = now - previousTick;
         previousTick = now;
-        if (Kind == ChatBubbleKind.Thinking) thought.Tick();
+        if (Kind == ChatBubbleKind.Thinking) thought.Tick(session.WaitElapsed.TotalSeconds);
         if (Kind != ChatBubbleKind.Reply || session.Settings.AutoHideSeconds == 0 || pinned || IsMouseOver ||
             (reply != null && reply.SelectionLength > 0)) return;
         remaining -= elapsed;
@@ -199,7 +193,8 @@ internal sealed class ChatBubbleWindow : Window
         try
         {
         PetChatAnchor place = anchor();
-        double width = Math.Min(Kind == ChatBubbleKind.Thinking ? ThoughtBubbleView.NaturalWidth : 350, Math.Max(150, place.WorkArea.Width - 16));
+        bool cloud = Kind == ChatBubbleKind.Thinking || Kind == ChatBubbleKind.Error;
+        double width = Math.Min(cloud ? ThoughtBubbleView.NaturalWidth : 350, Math.Max(150, place.WorkArea.Width - 16));
         // WPF can round native window dimensions by a fraction of a DIP. Do not feed that rounding back into layout.
         if (double.IsNaN(Width) || Math.Abs(Width - width) > 1) Width = width;
         MaxHeight = Math.Max(100, place.WorkArea.Height - 16);
@@ -212,7 +207,7 @@ internal sealed class ChatBubbleWindow : Window
         Point position = ChatPlacement.Position(place, new Size(Width, height), Kind);
         if (double.IsNaN(Left) || Math.Abs(Left - position.X) > 1) Left = position.X;
         if (double.IsNaN(Top) || Math.Abs(Top - position.Y) > 1) Top = position.Y;
-        if (Kind == ChatBubbleKind.Thinking) thought.PointTail((place.Head.X - position.X) * ThoughtBubbleView.NaturalWidth / Width);
+        if (cloud) thought.PointTail((place.Head.X - position.X) * ThoughtBubbleView.NaturalWidth / Width);
         }
         finally { positioning = false; }
     }
