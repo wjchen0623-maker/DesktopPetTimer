@@ -104,7 +104,13 @@ internal sealed class ChatController : IDisposable
             if (bubble != null && bubble.IsVisible) bubble.Conceal();
             if (full != null && full.IsVisible) full.Hide();
         }
-        else if (visible) Present(false, composingBeforeAlert);
+        else if (visible)
+        {
+            Present(false, composingBeforeAlert);
+            // Show() restores the chat after the pet has already returned to its
+            // normal layer. Reapply native ordering without activating the chat.
+            OwnedWindowLayers.SyncChildren(pet, anchor().Topmost);
+        }
     }
 
     private void OnMoved(object sender, EventArgs e) { RefreshPlacement(); }

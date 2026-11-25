@@ -1,0 +1,139 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+internal static class WindowLayerCheck
+{
+    const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    static string stage;
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr window, int index);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint command);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [STAThread] static int Main()
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        try
+        {
+            foreach (bool top in new[] { false, true })
+                foreach (string kind in new[] { "timer", "appearance", "bubble", "full", "chat-settings", "nested-chat-settings" }) Run(kind, top);
+            app.Shutdown(); return 0;
+        }
+        catch (Exception e) { Console.Error.WriteLine(e); app.Shutdown(); return 1; }
+    }
+    static void Run(string kind, bool top)
+    {
+        stage = kind + "/" + top + ": open";
+        string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "layers-" + kind + "-" + top);
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "prefs.txt");
+        File.WriteAllLines(path, new[] { top.ToString(), "False", "portrait-original", "1", "100", "False", "0", "False" });
+        var pet = new PetWindow(path); pet.Show(); Pump(60);
+        Call(pet, "StartCountdown", TimeSpan.FromHours(4));
+        Window dialog;
+        if (kind == "timer" || kind == "appearance")
+        {
+            Call(pet, "OpenSettings"); dialog = (Window)Get(pet, "settingsDialog");
+            if (kind == "appearance")
+            {
+                dialog = new AppearanceDialog(PetAppearance.All[0], delegate { }) { Owner = dialog };
+                dialog.Show();
+            }
+        }
+        else
+        {
+            Call(pet, "OpenChat", false);
+            var controller = Get(pet, "chat");
+            if (kind == "full" || kind == "nested-chat-settings") Call(controller, "SwitchToFull");
+            if (kind.EndsWith("chat-settings")) Call(controller, "OpenSettings");
+            dialog = (Window)Get(controller, kind.EndsWith("chat-settings") ? "settings" : kind);
+        }
+        string field = kind == "timer" ? "hours" : kind.EndsWith("chat-settings") ? "persona" : "input";
+        string text = kind == "timer" ? "3" : "层级回归测试：保留尚未提交的编辑内容。";
+        if (kind != "appearance") ((TextBox)Get(dialog, field)).Text = text;
+        Pump(60);
+        var cover = new Window { Title = "Window layer regression cover", Width = 700, Height = 500,
+            ShowInTaskbar = false, Background = Brushes.SlateGray };
+        cover.Show(); cover.Activate(); Pump(60);
+        // Explicit layer changes must include the entire owned tree, including a
+        // second-level appearance or model-settings window.
+        stage = kind + "/" + top + ": toggle away";
+        Call(pet, "SetLayer", !top); Pump(40); CheckGroup(pet, cover, !top);
+        stage = kind + "/" + top + ": toggle back";
+        Call(pet, "SetLayer", top); Pump(40); CheckGroup(pet, cover, top);
+        IntPtr foreground = GetForegroundWindow();
+        for (int round = 0; round < 2; round++)
+        {
+            stage = kind + "/" + top + ": expiry " + round;
+            if (kind == "timer" && round == 0)
+            { Call(pet, "StartCountdown", TimeSpan.FromSeconds(2)); Pump(2200); }
+            else
+            {
+                // Exercise the same deadline path for a multi-hour countdown.
+                Call(pet, "StartCountdown", TimeSpan.FromHours(4));
+                typeof(PetWindow).GetField("deadline", Flags).SetValue(pet, DateTimeOffset.UtcNow.AddSeconds(-1));
+                Call(pet, "UpdateCountdown"); Pump(70);
+            }
+            Require((bool)Get(pet, "alerting"), "Timer expired");
+            CheckGroup(pet, cover, true);
+            Require(GetForegroundWindow() == foreground, "Alert does not steal focus");
+            stage = kind + "/" + top + ": acknowledge " + round;
+            Acknowledge(pet); Pump(250);
+            Require(!(bool)Get(pet, "alerting") && Get(pet, "effectsWindow") == null, "Acknowledgement consumes click and stops effects");
+            CheckGroup(pet, cover, top);
+            Require(dialog.IsVisible && IsWindowVisible(Handle(dialog)), "Existing dialog restored visibly");
+            Require(GetForegroundWindow() == foreground, "Restored dialog does not steal focus");
+            if (kind != "appearance") Require(((TextBox)Get(dialog, field)).Text == text, "Unsubmitted edits survive the alert");
+        }
+        stage = kind + "/" + top + ": preview";
+        Call(pet, "PreviewEffect"); Pump(70); CheckGroup(pet, cover, true);
+        stage = kind + "/" + top + ": dismiss preview";
+        Acknowledge(pet); Pump(250); CheckGroup(pet, cover, top);
+        Require(!(bool)Get(pet, "previewing") && GetForegroundWindow() == foreground, "Preview acknowledgement also restores layer without activation");
+        Console.WriteLine("PASS {0}, {1}: real/native layer order, repeated expiry, preview, nested windows, focus and draft preservation", kind, top ? "top" : "bottom");
+        pet.Close(); cover.Close(); Pump(30);
+    }
+    static void Acknowledge(PetWindow pet)
+    {
+        var sprite = (Image)Get(pet, "sprite");
+        sprite.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
+        sprite.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+    }
+    static void CheckGroup(Window window, Window cover, bool raised)
+    {
+        Require(window.Topmost == raised && NativeTop(window) == raised, window.Title + " managed/native topmost follows pet");
+        if (IsWindowVisible(Handle(window)))
+        {
+            Require(Above(window, cover) == raised, window.Title + " actually follows pet relative to another application");
+            if (window.Owner != null) Require(Above(window, window.Owner), window.Title + " stays above its own parent");
+        }
+        foreach (Window child in window.OwnedWindows) CheckGroup(child, cover, raised);
+    }
+    static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(stage + ": " + message); }
+    static bool NativeTop(Window window) { return (GetWindowLong(Handle(window), -20) & 8) != 0; }
+    static bool Above(Window candidate, Window reference)
+    {
+        for (IntPtr cursor = GetWindow(Handle(reference), 3); cursor != IntPtr.Zero; cursor = GetWindow(cursor, 3))
+            if (cursor == Handle(candidate)) return true;
+        return false;
+    }
+    static IntPtr Handle(Window window) { return new WindowInteropHelper(window).Handle; }
+    static object Get(object target, string name) { return target.GetType().GetField(name, Flags).GetValue(target); }
+    static void Call(object target, string name, params object[] args)
+    { target.GetType().GetMethod(name, Flags, null, Array.ConvertAll(args, x => x.GetType()), null).Invoke(target, args); }
+    static void Pump(int milliseconds)
+    {
+        var clock = Stopwatch.StartNew();
+        do { var frame = new DispatcherFrame(); Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background,
+            new Action(delegate { frame.Continue = false; })); Dispatcher.PushFrame(frame); Thread.Sleep(5); } while (clock.ElapsedMilliseconds < milliseconds);
+    }
+}

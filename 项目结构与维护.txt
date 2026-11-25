@@ -25,6 +25,7 @@ DialogTheme.xaml：统一窗口控件、提示弹窗和折叠区的风格。Tool
 Chat/：模型客户端、会话状态、存储、配置、气泡、完整窗口、消息列表，各自独立职责。
 Chat/ChatContext.cs：统一组织人设、近期消息、电脑当前时间和历史时间轴，按时区标记跨天间隔；不在空闲时轮询模型。
 Infrastructure/AppResources.cs：统一加载、缓存 XAML 主题和冻结图片。
+Infrastructure/OwnedWindowLayers.cs：同步整个附属窗口树。先统一 WPF/原生置顶状态，再按父子顺序把窗口放到所属窗口上方；取消置顶不能替代实际退到底层。用于主动层级切换、到时/预览及结束后的恢复，聊天重新显示后再次同步；包括计时框、形象选择及嵌套聊天设置。不改变窗口可见性、坐标、焦点或输入内容，不在计时刷新时重复调用。
 AlertEffectsWindow.cs：独立特效窗口；粒子用渲染位移更新，避免逐帧重排布局。
 Assets/：完整原图、图标和素材来源说明。所有原始 PNG 均保留。
 Tests/：验证源码；不存放生成的测试 EXE。
@@ -39,6 +40,7 @@ dist/：2026-11-14 重新生成的当前 1.0.0 安装包、使用说明和校验
   .\Test.ps1                  全部检查，完成后自动删除编译及测试临时文件。
   .\Test.ps1 -Checks RuntimeBench   本机窗口性能短测。
   .\Test.ps1 -Checks PetDisplayCheck   默认/软件渲染下验证计时开关无隐藏、显示及多余层级重排，人物像素不变；验证动画透明度、亮度连续、管线固定及独立提醒光晕。
+  .\Test.ps1 -Checks WindowLayerCheck   置顶/底层下检查六种窗口组合、嵌套窗口、反复到时确认与预览、实际原生前后顺序、焦点及未提交输入；含真实 2 秒倒计时。
   .\Test.ps1 -Checks TimerInputCheck   验证方向键、默认时长保存/清除、重启恢复、旧配置兼容和保存失败反馈。
   .\Test.ps1 -Checks AlertCheck -AlertWaitSeconds 75   实际等待 75 秒验证后台提醒；同时检查隐藏、最小化、移出屏幕、层级重排及确认点击。
   .\Test.ps1 -KeepArtifacts    调试时保留截图和测试产物；检查完后运行 Clean.ps1。

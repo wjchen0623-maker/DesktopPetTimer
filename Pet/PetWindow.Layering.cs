@@ -34,6 +34,7 @@ internal sealed partial class PetWindow
     private void ApplyLayer(bool force = false)
     {
         bool raised = alwaysOnTop || alerting || previewing;
+        bool changed = Topmost != raised || (source != null && ((GetWindowLong(source.Handle, -20) & 8) != 0) != raised);
         if (Topmost != raised) Topmost = raised;
         if (source != null)
         {
@@ -42,11 +43,12 @@ internal sealed partial class PetWindow
             bool nativeTopmost = (GetWindowLong(source.Handle, -20) & 8) != 0;
             if (force || nativeTopmost != raised)
                 SetWindowPos(source.Handle, new IntPtr(raised ? -1 : 1), 0, 0, 0, 0, 0x213);
-            if (force && raised && effectsWindow != null && effectsWindow.IsVisible)
-                SetWindowPos(new WindowInteropHelper(effectsWindow).Handle, new IntPtr(-1), 0, 0, 0, 0, 0x213);
         }
         if (chat != null) chat.RefreshPlacement();
         if (actionCue != null) actionCue.SyncLayer();
+        // Include timer/appearance dialogs and nested chat settings. Only actual
+        // layer transitions force a group reorder; ordinary timer starts do not.
+        if (force || changed) OwnedWindowLayers.SyncChildren(this, raised);
     }
 
     private void RestoreForAlert()
