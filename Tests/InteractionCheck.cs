@@ -71,8 +71,20 @@ internal static class InteractionCheck
         }
 
         // Reproduce the second click being delivered to the settings window at the same screen point.
+        // Routed mouse events use the actual cursor. Place both windows under it
+        // in turn so capturing the second click does not look like a drag.
+        var cursor = System.Windows.Forms.Cursor.Position;
+        Point screenPoint = new Point(cursor.X, cursor.Y);
+        Point relative = pet.PointFromScreen(screenPoint);
+        pet.Left += relative.X - pet.ActualWidth / 2;
+        pet.Top += relative.Y - pet.ActualHeight / 2;
+        Pump(35);
         Click(sprite, 1); Pump(wait + 65);
         var overlap = (TimerDialog)Get(pet, "settingsDialog");
+        relative = overlap.PointFromScreen(screenPoint);
+        overlap.Left += relative.X - overlap.ActualWidth / 2;
+        overlap.Top += relative.Y - overlap.ActualHeight / 2;
+        Pump(35);
         var down = Args(1, UIElement.PreviewMouseDownEvent);
         overlap.RaiseEvent(down);
         Require(down.Handled, "Overlapping settings intercept the continuation before controls receive it");
