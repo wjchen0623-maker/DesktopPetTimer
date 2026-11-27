@@ -6,15 +6,13 @@ function Get-PetCompileInputs {
         'System.Xaml.dll', 'System.Windows.Forms.dll', 'System.Drawing.dll', 'System.Net.Http.dll',
         'System.Web.Extensions.dll', 'System.Security.dll')
     $references = @($assemblies | ForEach-Object { '/reference:' + (Join-Path $framework $_) })
-    $sources = @(foreach ($folder in 'Pet', 'Chat', 'UI', 'Infrastructure', 'Properties') {
-        Get-ChildItem -LiteralPath (Join-Path $ProjectRoot $folder) -Filter *.cs -File -Recurse -ErrorAction Stop |
-            ForEach-Object FullName
-    })
+    $sources = @(Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'src') -Filter *.cs -File -Recurse -ErrorAction Stop |
+        ForEach-Object FullName)
     # Preserve the source sheets in Git, but only ship the current HD animation textures.
     $sourceOnlyImages = @('AppIcon.png', 'PortraitWave.png', 'AngryStomp.png', 'AngryPoint.png', 'AngryEncourage.png')
     $resources = @(Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'Assets') -Filter *.png -File |
         Where-Object { $_.Name -notin $sourceOnlyImages } | ForEach-Object { "/resource:$($_.FullName),$($_.Name)" })
-    foreach ($resource in @('Assets\AppIcon.ico', 'UI/Themes/DialogTheme.xaml', 'Chat\ChatTheme.xaml')) {
+    foreach ($resource in @('Assets\AppIcon.ico', 'src/UI/Themes/DialogTheme.xaml', 'src/Chat/ChatTheme.xaml')) {
         $resources += '/resource:' + (Join-Path $ProjectRoot $resource) + ',' + [IO.Path]::GetFileName($resource)
     }
     $resources += '/resource:' + $shader + ',PetCrossFade.ps'

@@ -35,5 +35,5 @@ public static class PetShaderCompiler {
 $shaderDirectory = Join-Path $ProjectRoot 'build\shaders'
 New-Item -ItemType Directory -Path $shaderDirectory -Force | Out-Null
 $destination = Join-Path $shaderDirectory 'PetCrossFade.ps'
-[PetShaderCompiler]::Compile((Join-Path $ProjectRoot 'Pet\PetCrossFade.hlsl'), $destination)
+[PetShaderCompiler]::Compile((Join-Path $ProjectRoot 'src\Pet\PetCrossFade.hlsl'), $destination)
 $destination

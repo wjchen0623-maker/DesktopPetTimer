@@ -8,7 +8,7 @@ ChatContext 负责人设、近期上下文和时间信息组合；每次请求�
 IChatModelClient 是模型接口；ChatModelClient 实现 Chat Completions 与模型列表请求。
 ChatStorage 负责独立数据目录中的配置、记录和草稿，密钥使用 Windows DPAPI；采用临时文件原子替换保存。
 ChatSettingsWindow、ChatBubbleWindow、ChatWindow 负责界面；ChatTranscriptView 增量维护最近 100 轮可见消息。
-ChatPlacement 只计算气泡位置，ChatUi/ChatTheme 负责样式；Infrastructure/AppResources 统一缓存主题和冻结图片。
+ChatPlacement 只计算气泡位置，ChatUi/ChatTheme 负责样式；src/Infrastructure/AppResources 统一缓存主题和冻结图片。
 PetClickGesture 独立保存系统双击时间/位置判定，不依赖单击弹窗的 180 毫秒等待。
 TimerDialog 在正式桌宠中以非模态窗口打开；双击可关闭未提交的设置并进入聊天，计时开始/停止在 Accepted 后处理。
 

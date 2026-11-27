@@ -61,7 +61,7 @@ C# / WPF 桌面小程序，当前处于 **1.0.0 功能集成阶段**。人物采
 .\Clean.ps1                  # 清理 build，不删除源码、素材或 Git 历史
 ```
 
-图标 ICO 由 `Assets/AppIcon.png` 自动生成。`tools/Compile.Shader.ps1` 使用系统的 `d3dcompiler_47.dll` 编译 `Pet/PetCrossFade.hlsl`，只把 336 字节的混合着色器嵌入 EXE；运行时不编译，也不附带额外编译器。只有需要生成安装包时才需要 Inno Setup 7：
+图标 ICO 由 `Assets/AppIcon.png` 自动生成。`tools/Compile.Shader.ps1` 使用系统的 `d3dcompiler_47.dll` 编译 `src/Pet/PetCrossFade.hlsl`，只把 336 字节的混合着色器嵌入 EXE；运行时不编译，也不附带额外编译器。只有需要生成安装包时才需要 Inno Setup 7：
 
 ```powershell
 .\BuildInstaller.ps1 -CompilerPath '你的 Inno Setup 目录\ISCC.exe'
@@ -71,13 +71,15 @@ C# / WPF 桌面小程序，当前处于 **1.0.0 功能集成阶段**。人物采
 
 ## 目录职责
 
+桌宠程序的源码集中在 `src/`。新增模块时，在其中建立子目录即可，编译和测试脚本会自动收集其中的 C# 文件。
+
 | 路径 | 内容 |
 | --- | --- |
-| `Pet/` | `PetWindow.cs` 是程序入口，同目录维护角色形象、点击与缩放、计时、层级和动画 |
-| `UI/` | 计时设置、形象选择、到时特效窗口；`UI/Themes/` 存放通用对话框和桌宠菜单样式 |
-| `Properties/` | `AssemblyInfo.cs` 记录程序名称、版本等程序集信息 |
-| `Chat/` | 模型客户端、会话、存储、聊天界面、增量消息列表 |
-| `Infrastructure/` | 主题和图片的公共加载与缓存 |
+| `src/Pet/` | `PetWindow.cs` 是程序入口，同目录维护角色形象、点击与缩放、计时、层级和动画 |
+| `src/UI/` | 计时设置、形象选择、到时特效窗口；`src/UI/Themes/` 存放通用对话框和桌宠菜单样式 |
+| `src/Properties/` | `AssemblyInfo.cs` 记录程序名称、版本等程序集信息 |
+| `src/Chat/` | 模型客户端、会话、存储、聊天界面、增量消息列表 |
+| `src/Infrastructure/` | 主题和图片的公共加载与缓存 |
 | `Assets/` | 原始 PNG、生成说明、素材校验清单 |
 | `Tests/` | 功能和性能检查源码 |
 | `tools/` | 公用编译清单与构建目录清理 |
