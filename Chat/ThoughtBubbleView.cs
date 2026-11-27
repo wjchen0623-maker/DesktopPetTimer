@@ -40,10 +40,11 @@ internal sealed class ThoughtBubbleView : Viewbox
         Brush fill = new LinearGradientBrush(Color.FromRgb(54, 33, 48), Color.FromRgb(29, 21, 31), 90);
         // Ears sit behind the cloud; the extra top inset keeps all three cloud
         // variants, their decoration and the close target inside the window.
-        AddEar(ornament, "M51,44 Q47,28 47,7 Q47,4 50,5 Q69,12 78,36 Z",
-            "M52,12 Q63,17 70,31 L54,34 Z", fill, edge);
-        AddEar(ornament, "M165,44 Q169,28 169,7 Q169,4 166,5 Q147,12 138,36 Z",
-            "M164,12 Q153,17 146,31 L162,34 Z", fill, edge);
+        // Broad, tangent-continuous curves soften both outer tips and inner ears.
+        AddEar(ornament, "M51,44 C48,32 46,20 48,11 C49,6.5 52,6.5 56,8.5 C66,13.5 74,24 78,36 Z",
+            "M55,34 C53,27 52,20 53,16 C53.5,13.5 55,13.5 57,14.5 C63,18 68,24 71,31 Z", fill, edge);
+        AddEar(ornament, "M165,44 C168,32 170,20 168,11 C167,6.5 164,6.5 160,8.5 C150,13.5 142,24 138,36 Z",
+            "M161,34 C163,27 164,20 163,16 C162.5,13.5 161,13.5 159,14.5 C153,18 148,24 145,31 Z", fill, edge);
         var star = new Path { Data = Shape("M58,16 L59.8,19.4 L63.5,20 L60.8,22.6 L61.4,26.3 L58,24.5 L54.6,26.3 L55.2,22.6 L52.5,20 L56.2,19.4 Z"),
             Fill = new SolidColorBrush(Color.FromRgb(230, 153, 179)), IsHitTestVisible = false };
         ornament.Children.Add(star);
