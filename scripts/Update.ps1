@@ -1,12 +1,13 @@
 param([switch]$SkipBuild)
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'tools\Compile.Common.ps1')
-$staging = Join-Path $PSScriptRoot 'build\staging'
-$backup = Join-Path $PSScriptRoot 'build\rollback'
-$active = Join-Path $PSScriptRoot 'bin\DesktopPetTimer.exe'
+$projectRoot = Split-Path -Parent $PSScriptRoot
+. (Join-Path $projectRoot 'tools\Compile.Common.ps1')
+$staging = Join-Path $projectRoot 'build\staging'
+$backup = Join-Path $projectRoot 'build\rollback'
+$active = Join-Path $projectRoot 'bin\DesktopPetTimer.exe'
 $candidate = Join-Path $staging 'DesktopPetTimer.exe'
 $updated = $false
-if (!(Test-Path -LiteralPath $active)) { throw 'The installed development executable is missing; use Build.ps1 first.' }
+if (!(Test-Path -LiteralPath $active)) { throw 'The installed development executable is missing; use .\scripts\Build.ps1 first.' }
 try {
     if (!$SkipBuild) { & (Join-Path $PSScriptRoot 'Build.ps1') -OutputDirectory $staging }
     if (!(Test-Path -LiteralPath $candidate) -or !(Test-Path -LiteralPath ($candidate + '.config'))) { throw 'Staged build missing.' }
@@ -31,6 +32,6 @@ try {
         throw
     }
 } finally {
-    Remove-PetBuildDirectory $PSScriptRoot $staging
-    if ($updated) { Remove-PetBuildDirectory $PSScriptRoot $backup }
+    Remove-PetBuildDirectory $projectRoot $staging
+    if ($updated) { Remove-PetBuildDirectory $projectRoot $backup }
 }

@@ -42,26 +42,26 @@ bin/：当前可运行程序与配置。
 dist/：2026-11-14 重新生成的当前 1.0.0 安装包、使用说明和校验文件；安装包不自动随每次源码提交更新。
 
 日常操作（PowerShell，在本目录执行）
-  .\Build.ps1                 编译到 bin；运行中的 EXE 会被占用，日常更新用下一条。
-  .\Update.ps1                构建、关闭旧进程、替换并启动；失败尝试回滚，成功清理临时备份。
-  .\Test.ps1                  全部检查，完成后自动删除编译及测试临时文件。
-  .\Test.ps1 -Checks RuntimeBench   本机窗口性能短测。
-  .\Test.ps1 -Checks PetDisplayCheck   默认/软件渲染下验证计时开关无隐藏、显示及多余层级重排，人物像素不变；验证动画透明度、亮度连续、管线固定及独立提醒光晕。
-  .\Test.ps1 -Checks WindowLayerCheck   置顶/底层下检查六种窗口组合、嵌套窗口、反复到时确认与预览、实际原生前后顺序、焦点及未提交输入；含真实 2 秒倒计时。
-  .\Test.ps1 -Checks ThoughtBubbleCheck   验证 8 种形象、11 档缩放、9 个位置及四类工作区的头部避让；渲染云朵和侧边预览，检查随机外观稳定性、仅保留关闭入口、回复切换及提醒后恢复。
-  .\Test.ps1 -Checks ChatFailureCheck   模拟网络/认证/地址/限流/服务/格式/空回复/配置错误，实际等待 20 秒验证慢请求提示，25 秒验证忽略取消的连接也能超时；检查重试、迟到结果/异常、输入/历史、提示常驻、提醒优先级和清理。只调用本地测试替身，不消耗模型 API。
-  .\Test.ps1 -Checks ThoughtPreviewCheck   验证右键/托盘四种预览、重复换样式、模拟重试、关闭与退出清理；确认不创建聊天数据、不改倒计时/偏好/已有草稿，检查移动缩放换立绘、原生层级及提醒优先级。
-  .\Test.ps1 -Checks TimerInputCheck   验证方向键、默认时长保存/清除、重启恢复、旧配置兼容和保存失败反馈。
-  .\Test.ps1 -Checks AlertCheck -AlertWaitSeconds 75   实际等待 75 秒验证后台提醒；同时检查隐藏、最小化、移出屏幕、层级重排及确认点击。
-  .\Test.ps1 -KeepArtifacts    调试时保留截图和测试产物；检查完后运行 Clean.ps1。
-  .\Clean.ps1 -WhatIf          预览清理。
-  .\Clean.ps1                  清理 build，不删除 bin、源码、Assets 或个人配置。
-  .\BuildInstaller.ps1        手动生成安装包，并清理打包工作目录。
-  .\BuildInstaller.ps1 -ShareZip    只有需要 ZIP 时才额外生成分享 ZIP。
+  .\scripts\Build.ps1                 编译到 bin；运行中的 EXE 会被占用，日常更新用下一条。
+  .\scripts\Update.ps1                构建、关闭旧进程、替换并启动；失败尝试回滚，成功清理临时备份。
+  .\scripts\Test.ps1                  全部检查，完成后自动删除编译及测试临时文件。
+  .\scripts\Test.ps1 -Checks RuntimeBench   本机窗口性能短测。
+  .\scripts\Test.ps1 -Checks PetDisplayCheck   默认/软件渲染下验证计时开关无隐藏、显示及多余层级重排，人物像素不变；验证动画透明度、亮度连续、管线固定及独立提醒光晕。
+  .\scripts\Test.ps1 -Checks WindowLayerCheck   置顶/底层下检查六种窗口组合、嵌套窗口、反复到时确认与预览、实际原生前后顺序、焦点及未提交输入；含真实 2 秒倒计时。
+  .\scripts\Test.ps1 -Checks ThoughtBubbleCheck   验证 8 种形象、11 档缩放、9 个位置及四类工作区的头部避让；渲染云朵和侧边预览，检查随机外观稳定性、仅保留关闭入口、回复切换及提醒后恢复。
+  .\scripts\Test.ps1 -Checks ChatFailureCheck   模拟网络/认证/地址/限流/服务/格式/空回复/配置错误，实际等待 20 秒验证慢请求提示，25 秒验证忽略取消的连接也能超时；检查重试、迟到结果/异常、输入/历史、提示常驻、提醒优先级和清理。只调用本地测试替身，不消耗模型 API。
+  .\scripts\Test.ps1 -Checks ThoughtPreviewCheck   验证右键/托盘四种预览、重复换样式、模拟重试、关闭与退出清理；确认不创建聊天数据、不改倒计时/偏好/已有草稿，检查移动缩放换立绘、原生层级及提醒优先级。
+  .\scripts\Test.ps1 -Checks TimerInputCheck   验证方向键、默认时长保存/清除、重启恢复、旧配置兼容和保存失败反馈。
+  .\scripts\Test.ps1 -Checks AlertCheck -AlertWaitSeconds 75   实际等待 75 秒验证后台提醒；同时检查隐藏、最小化、移出屏幕、层级重排及确认点击。
+  .\scripts\Test.ps1 -KeepArtifacts    调试时保留截图和测试产物；检查完后运行 scripts/Clean.ps1。
+  .\scripts\Clean.ps1 -WhatIf          预览清理。
+  .\scripts\Clean.ps1                  清理 build，不删除 bin、源码、Assets 或个人配置。
+  .\scripts\BuildInstaller.ps1        手动生成安装包，并清理打包工作目录。
+  .\scripts\BuildInstaller.ps1 -ShareZip    只有需要 ZIP 时才额外生成分享 ZIP。
 
 空间管理
 容量要求针对最终运行文件，尽量不超过 60 MB；源码按清晰、精简和高效维护，Git 历史及开发文件没有 60 MB 总量限制。
-不要为每次小修改保留一整套 EXE。Update.ps1 固定使用 staging/rollback，成功后自动清理。
+不要为每次小修改保留一整套 EXE。scripts/Update.ps1 固定使用 staging/rollback，成功后自动清理。
 安装包 EXE 可直接分享；默认不再重复生成一份包含同一 EXE 的 ZIP。
 当前主程序仍将运行素材嵌入 EXE，复制 bin 内的 EXE 和 config 即可运行；不依赖源码目录中的 Assets。
 AppIcon.png 是可编辑原图，运行时复用已有 ICO，避免将大图再次嵌入。

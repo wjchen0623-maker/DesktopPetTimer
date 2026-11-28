@@ -29,7 +29,7 @@ HTTP 客户端只接受 HTTPS 和本机 HTTP，不跟随重定向；系统按 Ap
 TLS 配置参考：https://learn.microsoft.com/en-us/dotnet/framework/network-programming/tls
 
 构建与检查
-Build.ps1 和 Test.ps1 共用 tools/Compile.Common.ps1 中的源码、引用和资源清单，不需要额外 NuGet 包。
-Test.ps1 检查资源缓存、计时、缩放、交互、本地 HTTP、会话竞态、持久化和 WPF 界面，默认自动清理产物。
-Test.ps1 -Checks ChatTimeCheck,ChatCheck 可验证跨天、跨年、闰日、时区/夏令时、旧记录兼容、重启续聊及实际请求中的时间字段。
+scripts/Build.ps1 和 scripts/Test.ps1 共用 tools/Compile.Common.ps1 中的源码、引用和资源清单，不需要额外 NuGet 包。
+scripts/Test.ps1 检查资源缓存、计时、缩放、交互、本地 HTTP、会话竞态、持久化和 WPF 界面，默认自动清理产物。
+scripts/Test.ps1 -Checks ChatTimeCheck,ChatCheck 可验证跨天、跨年、闰日、时区/夏令时、旧记录兼容、重启续聊及实际请求中的时间字段。
 真实服务接通后仍需要验证相应服务商的模型名称、额度和接口兼容性。

@@ -48,23 +48,23 @@ C# / WPF 桌面小程序，当前处于 **1.0.0 功能集成阶段**。人物采
 在项目目录执行：
 
 ```powershell
-.\Build.ps1                 # 从源码和原图生成 bin 中的程序
-.\Test.ps1                  # 完整验证；默认清理测试产物
-.\Test.ps1 -Checks PetDisplayCheck # 检查计时开关无多余重排、动画亮度连续及软件渲染
-.\Test.ps1 -Checks WindowLayerCheck # 检查到时/确认/预览时附属窗口跟随角色层级
-.\Test.ps1 -Checks ThoughtBubbleCheck # 检查云朵气泡、头部避让、每轮随机文案及交互
-.\Test.ps1 -Checks ChatFailureCheck # 检查失败云朵、20 秒等待提示、硬超时及重试
-.\Test.ps1 -Checks ThoughtPreviewCheck # 检查离线开发预览、菜单入口、状态与关闭清理
-.\Test.ps1 -Checks AlertCheck -AlertWaitSeconds 75 # 额外实际等待 75 秒，验证后台到时提醒
-.\Update.ps1                # 构建、替换并重启本地开发运行版本
-.\Clean.ps1 -WhatIf          # 预览构建目录清理
-.\Clean.ps1                  # 清理 build，不删除源码、素材或 Git 历史
+.\scripts\Build.ps1                 # 从源码和原图生成 bin 中的程序
+.\scripts\Test.ps1                  # 完整验证；默认清理测试产物
+.\scripts\Test.ps1 -Checks PetDisplayCheck # 检查计时开关无多余重排、动画亮度连续及软件渲染
+.\scripts\Test.ps1 -Checks WindowLayerCheck # 检查到时/确认/预览时附属窗口跟随角色层级
+.\scripts\Test.ps1 -Checks ThoughtBubbleCheck # 检查云朵气泡、头部避让、每轮随机文案及交互
+.\scripts\Test.ps1 -Checks ChatFailureCheck # 检查失败云朵、20 秒等待提示、硬超时及重试
+.\scripts\Test.ps1 -Checks ThoughtPreviewCheck # 检查离线开发预览、菜单入口、状态与关闭清理
+.\scripts\Test.ps1 -Checks AlertCheck -AlertWaitSeconds 75 # 额外实际等待 75 秒，验证后台到时提醒
+.\scripts\Update.ps1                # 构建、替换并重启本地开发运行版本
+.\scripts\Clean.ps1 -WhatIf          # 预览构建目录清理
+.\scripts\Clean.ps1                  # 清理 build，不删除源码、素材或 Git 历史
 ```
 
 图标 ICO 由 `Assets/AppIcon.png` 自动生成。`tools/Compile.Shader.ps1` 使用系统的 `d3dcompiler_47.dll` 编译 `src/Pet/PetCrossFade.hlsl`，只把 336 字节的混合着色器嵌入 EXE；运行时不编译，也不附带额外编译器。只有需要生成安装包时才需要 Inno Setup 7：
 
 ```powershell
-.\BuildInstaller.ps1 -CompilerPath '你的 Inno Setup 目录\ISCC.exe'
+.\scripts\BuildInstaller.ps1 -CompilerPath '你的 Inno Setup 目录\ISCC.exe'
 ```
 
 普通源码更新不自动生成安装包。`dist/SweetDreamTimer-1.0.0-Setup.exe` 已于 2026-11-14 按当前功能重新生成，可直接发送给其他用户。之后的源码修改仍需重新打包才会进入安装包。
@@ -82,7 +82,8 @@ C# / WPF 桌面小程序，当前处于 **1.0.0 功能集成阶段**。人物采
 | `src/Infrastructure/` | 主题和图片的公共加载与缓存 |
 | `Assets/` | 原始 PNG、生成说明、素材校验清单 |
 | `Tests/` | 功能和性能检查源码 |
-| `tools/` | 公用编译清单与构建目录清理 |
+| `scripts/` | 编译、测试、更新、清理和打包的入口脚本 |
+| `tools/` | 图标生成、着色器编译和共用构建函数 |
 | `installer/` | 安装包构建脚本和使用说明 |
 
 `bin`、`build`、`dist` 是生成物目录，不进入 Git。个人偏好、聊天记录、草稿和密钥保存在 `%LOCALAPPDATA%\DesktopPetTimer`，不进入仓库。

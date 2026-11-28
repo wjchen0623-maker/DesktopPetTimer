@@ -1,7 +1,8 @@
 $ErrorActionPreference = 'Stop'
+$projectRoot = Split-Path -Parent $PSScriptRoot
 Add-Type -AssemblyName System.Drawing
-$sourcePath = Join-Path $PSScriptRoot 'Assets\AppIcon.png'
-$iconPath = Join-Path $PSScriptRoot 'Assets\AppIcon.ico'
+$sourcePath = Join-Path $projectRoot 'Assets\AppIcon.png'
+$iconPath = Join-Path $projectRoot 'Assets\AppIcon.ico'
 if ((Test-Path -LiteralPath $iconPath) -and (Get-Item -LiteralPath $iconPath).LastWriteTimeUtc -ge (Get-Item -LiteralPath $sourcePath).LastWriteTimeUtc) { return }
 $source = [System.Drawing.Bitmap]::FromFile($sourcePath)
 $sizes = @(16, 24, 32, 48, 64, 128, 256)
