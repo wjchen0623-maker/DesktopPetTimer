@@ -2,7 +2,8 @@
 /bin/
 /build/
 /dist/
-/Assets/AppIcon.ico
+/Assets/Shared/AppIcon.ico
+/Art/Pilot/__pycache__/
 
 # User settings and credentials belong outside the source repository
 .vs/

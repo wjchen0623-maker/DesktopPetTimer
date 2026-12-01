@@ -1,5 +1,8 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Threading;
 
 internal sealed class ChatController : IDisposable
 {
@@ -7,28 +10,38 @@ internal sealed class ChatController : IDisposable
     private readonly Func<PetChatAnchor> anchor;
     private readonly IChatModelClient client;
     private readonly ChatSession session;
+    private readonly Func<bool> canOffer;
+    private readonly DispatcherTimer proactiveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
     private ChatBubbleWindow bubble;
     private ChatWindow full;
     private ChatSettingsWindow settings;
     private bool visible, useFull, alertActive, disposed;
     private bool composingBeforeAlert;
+    private DateTimeOffset nextOpening;
+    private CancellationTokenSource openingRequest;
+    private string opening, previousTopic;
+    private int proactiveMinutes;
 
-    internal ChatController(Window pet, Func<PetChatAnchor> anchor, string folder)
-        : this(pet, anchor, new ChatSession(new ChatStorage(folder), new ChatModelClient()), new ChatModelClient()) { }
+    internal ChatController(Window pet, Func<PetChatAnchor> anchor, string folder, Func<bool> canOffer)
+        : this(pet, anchor, new ChatSession(new ChatStorage(folder), new ChatModelClient()), new ChatModelClient(), canOffer) { }
 
-    internal ChatController(Window pet, Func<PetChatAnchor> anchor, ChatSession session, IChatModelClient settingsClient)
+    internal ChatController(Window pet, Func<PetChatAnchor> anchor, ChatSession session, IChatModelClient settingsClient, Func<bool> canOffer = null)
     {
         this.pet = pet; this.anchor = anchor; this.session = session; this.client = settingsClient;
+        this.canOffer = canOffer ?? delegate { return false; };
         useFull = session.Settings.FullWindow;
         session.Changed += OnChanged;
         pet.Closing += OnPetClosing;
         pet.LocationChanged += OnMoved;
         pet.SizeChanged += OnSized;
+        proactiveTimer.Tick += async delegate { await CheckProactiveAsync(); };
+        SyncProactiveTimer();
     }
 
     internal void Open()
     {
-        if (disposed) return;
+        if (disposed || session.BackupBusy) return;
+        PauseProactive();
         visible = true;
         useFull = session.Settings.FullWindow;
         Present(true, true);
@@ -36,6 +49,8 @@ internal sealed class ChatController : IDisposable
 
     internal void OpenSettings()
     {
+        if (disposed || session.BackupBusy) return;
+        PauseProactive();
         if (settings != null)
         {
             if (!settings.IsVisible) settings.Show();
@@ -60,6 +75,7 @@ internal sealed class ChatController : IDisposable
     private void OnChanged(object sender, EventArgs e)
     {
         if (disposed) return;
+        SyncProactiveTimer();
         if (visible && !alertActive) Present(false, false);
     }
 
@@ -80,21 +96,108 @@ internal sealed class ChatController : IDisposable
             return;
         }
         if (full != null) { var previous = full; full = null; previous.Close(); }
-        if (bubble == null)
-        {
-            bubble = new ChatBubbleWindow(pet, session, anchor, Dismiss, OpenSettings, SwitchToFull);
-            bubble.Closed += delegate { bubble = null; visible = false; };
-        }
+        EnsureBubble();
         ChatBubbleKind kind = session.Busy ? ChatBubbleKind.Thinking : compose ? ChatBubbleKind.Input :
             session.State == ChatState.Replied ? ChatBubbleKind.Reply : session.State == ChatState.Error ? ChatBubbleKind.Error : ChatBubbleKind.Input;
         bubble.Display(kind, focus);
+    }
+
+    private void EnsureBubble()
+    {
+        if (bubble != null) return;
+        bubble = new ChatBubbleWindow(pet, session, anchor, Dismiss, OpenSettings, SwitchToFull);
+        bubble.Closed += delegate
+        {
+            bubble = null;
+            visible = false;
+            if (opening != null) { opening = null; DeferOpening(2); }
+        };
+    }
+
+    private void SyncProactiveTimer()
+    {
+        var config = session.Settings.Proactive;
+        if (!config.Enabled)
+        {
+            if (proactiveTimer.IsEnabled) { PauseProactive(); proactiveTimer.Stop(); }
+            return;
+        }
+        if (!proactiveTimer.IsEnabled || proactiveMinutes != config.IntervalMinutes)
+        {
+            proactiveMinutes = config.IntervalMinutes;
+            DeferOpening();
+            proactiveTimer.Start();
+        }
+    }
+
+    private void DeferOpening(int intervals = 1)
+    {
+        nextOpening = session.Now.AddMinutes(session.Settings.Proactive.IntervalMinutes * intervals);
+    }
+
+    private bool CanOfferOpening()
+    {
+        return !disposed && session.Settings.Proactive.Enabled && !visible && !alertActive && !session.Busy && !session.BackupBusy &&
+            (settings == null || !settings.IsVisible) && !session.HasDraft && canOffer();
+    }
+
+    internal async Task CheckProactiveAsync()
+    {
+        if (!proactiveTimer.IsEnabled || disposed || openingRequest != null || opening != null) return;
+        if (!CanOfferOpening()) { DeferOpening(); return; }
+        var config = session.Settings.Proactive;
+        if (session.Now < nextOpening || config.IsQuiet(session.Now.ToLocalTime().Hour)) return;
+        DeferOpening();
+        var topic = ChatTopic.Next(config, previousTopic);
+        if (topic == null) return;
+        using (var request = new CancellationTokenSource())
+        {
+            openingRequest = request;
+            try
+            {
+                var text = await session.GenerateOpeningAsync(topic, request.Token);
+                if (text == null || request.IsCancellationRequested || !CanOfferOpening() ||
+                    !session.Settings.Proactive.Includes(topic.Id) || session.Settings.Proactive.IsQuiet(session.Now.ToLocalTime().Hour)) return;
+                previousTopic = topic.Id;
+                opening = text;
+                EnsureBubble();
+                bubble.DisplayOpening(text, AcceptOpening);
+                OwnedWindowLayers.SyncChildren(pet, anchor().Topmost);
+            }
+            finally { openingRequest = null; }
+        }
+    }
+
+    private void AcceptOpening()
+    {
+        var text = opening;
+        if (text == null || !session.Settings.Proactive.Enabled) return;
+        CloseOpening();
+        session.AcceptOpening(text);
+        Open();
+    }
+
+    private void CloseOpening()
+    {
+        if (opening == null) return;
+        opening = null;
+        if (bubble != null && bubble.IsVisible) bubble.Conceal();
+    }
+
+    private void PauseProactive()
+    {
+        if (proactiveTimer.IsEnabled) DeferOpening();
+        if (openingRequest != null) openingRequest.Cancel();
+        CloseOpening();
     }
 
     private void SwitchToFull() { useFull = true; visible = true; Present(true, false); }
     private void SwitchToBubble() { useFull = false; visible = true; Present(true, true); }
     private void Dismiss()
     {
+        if (opening != null) { CloseOpening(); DeferOpening(2); return; }
         visible = false;
+        if (proactiveTimer.IsEnabled) DeferOpening();
         if (bubble != null) bubble.Conceal();
         if (full != null && full.IsVisible) full.Hide();
         session.SaveDraft();
@@ -103,6 +206,7 @@ internal sealed class ChatController : IDisposable
     internal void Conceal()
     {
         if (disposed) return;
+        PauseProactive();
         Dismiss();
         // A deliberate switch to timer settings also tucks away model settings;
         // keep the instance so unsubmitted edits survive reopening that page.
@@ -115,6 +219,7 @@ internal sealed class ChatController : IDisposable
         alertActive = active;
         if (active)
         {
+            PauseProactive();
             if (bubble != null && bubble.IsVisible) bubble.Conceal();
             if (full != null && full.IsVisible) full.Hide();
         }
@@ -142,6 +247,8 @@ internal sealed class ChatController : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        PauseProactive();
+        proactiveTimer.Stop();
         session.Changed -= OnChanged;
         pet.Closing -= OnPetClosing;
         pet.LocationChanged -= OnMoved;

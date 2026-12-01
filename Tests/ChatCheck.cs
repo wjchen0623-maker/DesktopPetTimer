@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Text;
@@ -35,6 +37,13 @@ internal static class ChatCheck
             TestStorage();
             Await(TestHttp());
             Await(TestSession());
+            Await(TestConversations());
+            Await(TestSharedMemory());
+            Await(TestStickers());
+            Await(TestBackup());
+            Await(TestFolderSync());
+            Await(Task.Run((Action)TestWebDav));
+            TestProactiveChat();
             TestUi();
             TestUnconfiguredEntry();
             Console.WriteLine("ALL CHAT CHECKS PASSED");
@@ -53,6 +62,7 @@ internal static class ChatCheck
     {
         string folder = Path.Combine(root, "storage");
         var storage = new ChatStorage(folder);
+        Require(storage.LoadSettings().AutoHideSeconds == 0, "New users keep replies visible by default");
         var settings = Config();
         settings.Persona += "\n可以开玩笑，但不要挖苦用户。";
         storage.SaveSettings(settings);
@@ -193,6 +203,572 @@ internal static class ChatCheck
         Console.WriteLine("PASS state transitions, duplicate prevention, cancel/late-reply race, retry, persona/history assembly and context budget");
     }
 
+    static async Task TestConversations()
+    {
+        string folder = Path.Combine(root, "conversations");
+        var storage = new ChatStorage(folder);
+        storage.SaveSettings(Config());
+        storage.SaveHistory(new List<ChatTurn> { new ChatTurn { User = "只属于旧对话的问题", Assistant = "旧对话的回复" } });
+        storage.SaveDraft("旧草稿");
+        var fake = new ControlledModel();
+        string newId;
+        using (var session = new ChatSession(storage, fake))
+        {
+            Require(session.CurrentConversation.Id == ChatStorage.DefaultConversationId && session.History.Count == 1 && session.Draft == "旧草稿",
+                "The original on-disk conversation becomes the default without migration");
+            session.Draft = "刚编辑的旧对话草稿";
+            session.CreateConversation();
+            newId = session.CurrentConversation.Id;
+            Require(newId != ChatStorage.DefaultConversationId && session.History.Count == 0 && session.Draft == "",
+                "A newly created conversation starts with an empty transcript and draft");
+            session.RenameConversation("实验记录");
+            Task request = session.SendAsync("新对话的问题");
+            Require(fake.Messages[0].Count == 2 && fake.Messages[0][1].content == "新对话的问题",
+                "The first request in another conversation carries no old turns");
+            fake.Calls[0].SetResult("新对话的回复");
+            await request;
+            Task pending = session.SendAsync("切换前还在等的消息");
+            session.SwitchConversation(ChatStorage.DefaultConversationId);
+            Require(session.State == ChatState.Ready && session.History[0].Assistant == "旧对话的回复" && session.Draft == "刚编辑的旧对话草稿",
+                "Switching restores the selected history and draft while ending the previous request");
+            fake.Calls[1].SetResult("属于上一对话的迟到回复");
+            await pending;
+            Require(session.History.Count == 1 && storage.LoadHistory(newId).Count == 1, "Late replies cannot land in either history after the switch");
+            session.SwitchConversation(newId);
+            Require(session.CurrentConversation.Title == "实验记录" && session.History[0].Assistant == "新对话的回复" &&
+                session.Draft == "切换前还在等的消息", "The stopped request is recoverable in its original conversation");
+        }
+        using (var restarted = new ChatSession(new ChatStorage(folder), new ControlledModel()))
+        {
+            Require(restarted.Conversations.Count == 2 && restarted.CurrentConversation.Id == newId &&
+                restarted.CurrentConversation.Title == "实验记录" && restarted.History.Count == 1 && restarted.Draft == "切换前还在等的消息",
+                "A restart restores the conversation list, selection, title, transcript and draft");
+            restarted.ClearHistory();
+            restarted.SwitchConversation(ChatStorage.DefaultConversationId);
+            Require(restarted.History.Count == 1 && storage.LoadHistory(newId).Count == 0, "Clear only operates on the selected conversation");
+        }
+
+        string blocked = Path.Combine(root, "blocked-draft");
+        Directory.CreateDirectory(Path.Combine(blocked, "draft.json"));
+        using (var session = new ChatSession(new ChatStorage(blocked), new ControlledModel()))
+        {
+            session.Draft = "这段草稿还没有存下";
+            try { session.CreateConversation(); throw new InvalidOperationException("Created a conversation despite losing a draft"); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            Require(session.CurrentConversation.Id == ChatStorage.DefaultConversationId && session.Conversations.Count == 1 &&
+                session.Draft == "这段草稿还没有存下", "A failed draft write leaves the original conversation and input intact");
+        }
+        Console.WriteLine("PASS conversation isolation, old-file compatibility, draft and selection persistence, cancellation and write-failure safety");
+    }
+
+    static async Task TestSharedMemory()
+    {
+        string folder = Path.Combine(root, "memory");
+        var storage = new ChatStorage(folder);
+        var config = Config();
+        config.HistoryRounds = 0;
+        storage.SaveSettings(config);
+        var fake = new ControlledModel();
+        const string common = "我希望先看实验对照。";
+        const string separate = "另一个项目喜欢短摘要。";
+        string commonId, separateId, secondId;
+        using (var session = new ChatSession(storage, fake))
+        {
+            session.Memory.Add(common);
+            session.Memory.Add(separate);
+            commonId = session.Memory.Notes[0].Id;
+            separateId = session.Memory.Notes[1].Id;
+            Require(!(await CaptureSystemMessage(session, fake)).Contains(common), "Saving a note does not send it automatically");
+            session.Memory.SetEnabled(commonId, ChatStorage.DefaultConversationId, true);
+            string context = await CaptureSystemMessage(session, fake);
+            Require(context.Contains(common) && !context.Contains(separate) && fake.Messages.Last().Count == 2,
+                "Explicit memory is independent of the history limit and includes only checked notes");
+            session.CreateConversation();
+            secondId = session.CurrentConversation.Id;
+            Require(!(await CaptureSystemMessage(session, fake)).Contains(common), "New conversations start without sharing permissions");
+            session.Memory.SetEnabled(commonId, secondId, true);
+            Require((await CaptureSystemMessage(session, fake)).Contains(common), "The same note can be enabled in two conversations");
+            session.Memory.SetEnabled(separateId, secondId, true);
+            session.Memory.SetEnabled(commonId, secondId, false);
+            context = await CaptureSystemMessage(session, fake);
+            Require(context.Contains(separate) && !context.Contains(common), "Unchecking a note removes it from the next request in this conversation");
+        }
+        fake = new ControlledModel();
+        using (var restarted = new ChatSession(new ChatStorage(folder), fake))
+        {
+            Require(restarted.CurrentConversation.Id == secondId && (await CaptureSystemMessage(restarted, fake)).Contains(separate),
+                "Each conversation's permission is restored from storage");
+            restarted.SwitchConversation(ChatStorage.DefaultConversationId);
+            string context = await CaptureSystemMessage(restarted, fake);
+            Require(context.Contains(common) && !context.Contains(separate), "Revoking another conversation's permission does not change this one");
+            restarted.Memory.SetEnabled(commonId, secondId, true);
+            restarted.Memory.Remove(commonId);
+            Require(restarted.Memory.ForConversation(ChatStorage.DefaultConversationId).Count == 0 &&
+                restarted.Memory.ForConversation(secondId).SequenceEqual(new[] { separate }), "Deleting a note removes all of its permissions");
+        }
+        var budgeted = new ChatSettings { Persona = new string('p', 4000), HistoryRounds = 20 };
+        var recent = new ChatTurn { User = new string('u', 3600), Assistant = new string('a', 1500) };
+        var contextAtLimit = ChatContext.Build(budgeted, new[] { recent, recent }, new string('q', 4000),
+            DateTimeOffset.UtcNow, TimeZoneInfo.Utc, new[] { new string('记', 400) });
+        Require(contextAtLimit[0].content.Contains(new string('记', 400)) &&
+            contextAtLimit.Sum(message => message.content.Length) <= ChatContext.CharacterBudget, "Shared memory fits inside the existing context budget");
+        Console.WriteLine("PASS shared-memory opt-in, per-conversation scope, revocation, deletion, persistence and context budget");
+    }
+
+    static async Task<string> CaptureSystemMessage(ChatSession session, ControlledModel model)
+    {
+        Task request = session.SendAsync("继续聊一下。");
+        string system = model.Messages.Last()[0].content;
+        model.Calls.Last().SetResult("好的。");
+        await request;
+        return system;
+    }
+
+    static async Task TestStickers()
+    {
+        string folder = Path.Combine(root, "stickers-test");
+        var storage = new ChatStorage(folder);
+        storage.SaveSettings(Config());
+        File.WriteAllText(Path.Combine(folder, "draft.txt"), "旧版本的纯文本草稿");
+        string sourcePath = Path.Combine(folder, "import.png");
+        using (var source = AppResources.Open("ChibiHappy.png"))
+        using (var target = File.Create(sourcePath)) source.CopyTo(target);
+        var fake = new ControlledModel();
+        string importedId;
+        using (var session = new ChatSession(storage, fake))
+        {
+            Require(session.Draft == "旧版本的纯文本草稿" && session.DraftStickerId == null, "Text-only drafts migrate with no attachment");
+            string broken = Path.Combine(folder, "broken.png");
+            File.WriteAllText(broken, "not a PNG");
+            try { session.Stickers.Import(broken, "损坏图片", "测试"); throw new InvalidOperationException("Invalid image was accepted"); }
+            catch (ChatException) { }
+            int builtInCount = session.Stickers.Entries.Count;
+            var imported = session.Stickers.Import(sourcePath, "收到", "认真确认，表示已收到消息");
+            importedId = imported.Id;
+            Require(builtInCount == 4 && session.Stickers.Entries.Count == 5 &&
+                Math.Max(session.Stickers.Image(importedId).PixelWidth, session.Stickers.Image(importedId).PixelHeight) <= 256,
+                "A local PNG is normalized and added without relying on the original file");
+
+            session.Draft = "";
+            session.DraftStickerId = importedId;
+            Task request = session.SendAsync(session.Draft, session.DraftStickerId);
+            Require(fake.Messages[0].Last().content.Contains(imported.Meaning) && !fake.Messages[0].Last().content.Contains(sourcePath),
+                "Sticker-only requests describe the sticker without including a file path");
+            fake.Calls[0].SetException(new ChatException("模拟网络错误")); await request;
+            Require(session.State == ChatState.Error && session.DraftStickerId == importedId && session.Draft == "", "Failed sticker-only input is recoverable");
+            request = session.RetryAsync(); fake.Calls[1].SetResult("[[sticker:happy]]"); await request;
+            Require(session.State == ChatState.Replied && session.Reply == "" && session.ReplyStickerId == "happy" &&
+                session.History[0].UserStickerId == importedId && session.History[0].AssistantStickerId == "happy", "Sticker-only replies are stored as stable IDs");
+            request = session.SendAsync("确实收到啦。", importedId);
+            Require(fake.Messages[2][1].content.Contains(imported.Meaning) && fake.Messages[2][2].content.Contains("分享好消息") &&
+                fake.Messages[2].Last().content.StartsWith("确实收到啦。"), "Earlier stickers and text-plus-sticker input carry descriptive context");
+            fake.Calls[2].SetResult("真棒。\n[[sticker:hello]]"); await request;
+            Require(session.Reply == "真棒。" && session.ReplyStickerId == "hello", "Mixed replies separate text from the marker");
+            session.Draft = "这条以后发";
+            session.DraftStickerId = importedId;
+            session.CreateConversation();
+            Require(session.DraftStickerId == null && session.Draft == "", "A sticker draft stays in its own conversation");
+            session.SwitchConversation(ChatStorage.DefaultConversationId);
+        }
+        File.Delete(sourcePath);
+        using (var restarted = new ChatSession(new ChatStorage(folder), new ControlledModel()))
+        {
+            Require(restarted.Draft == "这条以后发" && restarted.DraftStickerId == importedId && restarted.History.Count == 2 &&
+                restarted.Stickers.Image(importedId) != null, "A restart loads both draft parts, historical IDs and the imported copy");
+            File.Delete(storage.StickerImagePath(importedId));
+            Require(new ChatStickerLibrary(storage).Image(importedId) == null && restarted.Stickers.Find(importedId).Name == "收到",
+                "Missing artwork can fall back to its saved semantic metadata");
+        }
+        string id;
+        Require(ChatStickerLibrary.ParseResponse("保留这句。\n[[sticker:missing]]", out id) == "保留这句。" && id == null,
+            "Unknown response IDs fall back to visible text");
+        Require(ChatStickerLibrary.ParseResponse("讨论 [[sticker:happy]] 字样", out id) == "讨论 [[sticker:happy]] 字样" && id == null,
+            "Inline examples remain literal text");
+        Console.WriteLine("PASS sticker import, semantic requests, reply parsing, retry, isolation and persistence");
+    }
+
+    static async Task TestBackup()
+    {
+        string folder = Path.Combine(root, "bk");
+        var source = new ChatStorage(Path.Combine(folder, "src"));
+        var destination = new ChatStorage(Path.Combine(folder, "dst"));
+        source.SaveSettings(Config());
+        source.SaveHistory(new List<ChatTurn> { new ChatTurn { User = "旧记录问题", Assistant = "旧记录回复" } });
+        string image = Path.Combine(folder, "sample.png");
+        using (var asset = AppResources.Open("ChibiHappy.png"))
+        using (var file = File.Create(image)) asset.CopyTo(file);
+        string package = Path.Combine(folder, "data.zip");
+        string customId, projectId, originalTurn;
+        using (var exporting = new ChatSession(source, new ControlledModel()))
+        {
+            exporting.Memory.Add("只有共享记忆中才有的标记");
+            customId = exporting.Stickers.Import(image, "收到", "备份表情语义").Id;
+            exporting.CreateConversation();
+            exporting.RenameConversation("实验记录");
+            projectId = exporting.CurrentConversation.Id;
+            exporting.Draft = "未发送的文字";
+            exporting.DraftStickerId = customId;
+            Require(await exporting.ExportBackupAsync(package) == 2, "Export includes every conversation and the live composer");
+            using (var file = File.OpenRead(package))
+            using (var archive = new ChatBackupArchive(file))
+            {
+                var original = archive.ReadConversation(archive.Manifest.Conversations.Single(entry => entry.Id != projectId));
+                originalTurn = original.Turns[0].Id;
+                var project = archive.ReadConversation(archive.Manifest.Conversations.Single(entry => entry.Id == projectId));
+                Require(archive.Manifest.Version == 1 && archive.Manifest.Attachments.Single().Id == customId &&
+                    project.Draft.Text == "未发送的文字" && project.Draft.StickerId == customId, "The versioned stream exposes draft and attachment records");
+            }
+            using (var file = File.OpenRead(package))
+            using (var zip = new ZipArchive(file, ZipArchiveMode.Read))
+                Require(zip.Entries.Count == 4 && zip.Entries.All(entry => entry.FullName == "manifest.json" ||
+                    entry.FullName.StartsWith("conversations/") || entry.FullName.StartsWith("stickers/")), "The archive excludes settings, credentials and shared memory");
+            Require((await exporting.RestoreBackupAsync(package)).Added == 0, "Restoring the unchanged backup to its origin adds nothing");
+            await exporting.ExportBackupAsync(package);
+            using (var file = File.OpenRead(package))
+            using (var archive = new ChatBackupArchive(file))
+                Require(archive.ReadConversation(archive.Manifest.Conversations.Single(entry => entry.Id != projectId)).Turns[0].Id == originalTurn,
+                    "A second export gives the legacy turn the same portable identity");
+        }
+
+        destination.SaveSettings(Config());
+        destination.SaveHistory(new List<ChatTurn> { new ChatTurn { User = "已有本机记录", Assistant = "保持这份记录" } });
+        destination.SaveConversationTitle(new ChatConversation(projectId, "本机实验记录"));
+        destination.SaveSticker(new ChatSticker { Id = customId, Name = "本机同标识表情", Meaning = "本机定义" }, source.ReadBackupStickerImage(customId));
+        using (var receiving = new ChatSession(destination, new ControlledModel()))
+        {
+            var imported = await receiving.RestoreBackupAsync(package);
+            Require(imported.Added == 2 && imported.Copies == 1 && receiving.Conversations.Count == 4 &&
+                receiving.CurrentConversation.Id == ChatStorage.DefaultConversationId && receiving.History[0].User == "已有本机记录",
+                "Restore adds copies for conflicts and leaves the current local conversation intact");
+            var copy = receiving.Conversations.Single(item => item.Title == "实验记录（恢复）");
+            receiving.SwitchConversation(copy.Id);
+            string copiedSticker = receiving.DraftStickerId;
+            Require(receiving.Draft == "未发送的文字" && copiedSticker != customId && receiving.Stickers.Find(copiedSticker).Name == "收到" &&
+                receiving.Stickers.Find(customId).Name == "本机同标识表情" && receiving.Stickers.Image(copiedSticker) != null,
+                "Conflicting stickers get their own ID and the copied draft points to the right image");
+            receiving.SwitchConversation(ChatStorage.DefaultConversationId);
+            var again = await receiving.RestoreBackupAsync(package);
+            Require(again.Added == 0 && again.Skipped == 2 && receiving.Conversations.Count == 4, "Restoring the same snapshot again is idempotent");
+        }
+
+        string damaged = Path.Combine(folder, "damaged.zip");
+        File.Copy(package, damaged);
+        using (var file = File.Open(damaged, FileMode.Open))
+        using (var zip = new ZipArchive(file, ZipArchiveMode.Update))
+        {
+            string entryPath = "conversations/" + projectId + ".json";
+            zip.GetEntry(entryPath).Delete();
+            using (var writer = new StreamWriter(zip.CreateEntry(entryPath).Open())) writer.Write("{\"broken\":true}");
+        }
+        var empty = new ChatStorage(Path.Combine(folder, "empty"));
+        try { new ChatBackupService(empty).Restore(damaged); throw new InvalidOperationException("Corrupt backup was accepted"); }
+        catch (ChatException e) { Require(e.Message.Contains("校验"), "Corrupt content reports failed validation"); }
+        Require(empty.LoadConversations().Count == 1 && empty.LoadStickers().Count == 0, "A damaged late entry makes the whole restore stop before publishing data");
+        Console.WriteLine("PASS backup version and identity, draft and attachments, restore without overwrite, repeat import and corrupt archive isolation");
+    }
+
+    static async Task TestFolderSync()
+    {
+        string folder = Path.Combine(root, "sync");
+        string exchange = Path.Combine(folder, "share");
+        Directory.CreateDirectory(exchange);
+        string package = Path.Combine(exchange, ChatFolderSyncTransport.FileName);
+        var aStorage = new ChatStorage(Path.Combine(folder, "a"));
+        var bStorage = new ChatStorage(Path.Combine(folder, "b"));
+        aStorage.SaveSettings(Config());
+        bStorage.SaveSettings(Config());
+        string png = Path.Combine(folder, "sticker.png");
+        using (var resource = AppResources.Open("ChibiHappy.png"))
+        using (var image = File.Create(png)) resource.CopyTo(image);
+        var aModel = new ControlledModel();
+        var bModel = new ControlledModel();
+        using (var a = new ChatSession(aStorage, aModel))
+        using (var b = new ChatSession(bStorage, bModel))
+        {
+            a.CreateConversation();
+            a.RenameConversation("双端实验");
+            string shared = a.CurrentConversation.Id;
+            string aSticker = a.Stickers.Import(png, "同步表情", "收到").Id;
+            string bSticker = b.Stickers.Import(png, "同步表情", "收到").Id;
+            Require(aSticker != bSticker, "The two devices start with independent attachment IDs");
+            await SendSyncTurn(a, aModel, "第一轮", "开始", aSticker);
+            a.Draft = "甲端草稿只在本地";
+            Require((await a.SyncFolderAsync(exchange)).Published, "The first device publishes its conversation");
+            File.Copy(package, Path.Combine(output, "web-sync-initial.zip"), true);
+            b.Draft = "乙端默认对话草稿";
+            Require((await b.SyncFolderAsync(exchange)).UpdatedConversations == 1 && b.Draft == "乙端默认对话草稿",
+                "The other device imports the conversation and keeps its local draft");
+            b.SwitchConversation(shared);
+            Require(b.Draft == "" && b.History[0].UserStickerId == bSticker && bStorage.LoadStickers().Count == 1,
+                "An existing identical sticker is reused, and the remote draft stays out of the exchange");
+            await SendSyncTurn(a, aModel, "甲端追加", "甲端回答");
+            await SendSyncTurn(b, bModel, "乙端追加", "乙端回答");
+            a.Draft = "甲端未发送";
+            b.Draft = "乙端未发送";
+            a.RenameConversation("实验补充");
+            await b.SyncFolderAsync(exchange);
+            await a.SyncFolderAsync(exchange);
+            await b.SyncFolderAsync(exchange);
+            Require(a.History.Select(turn => turn.Id).SequenceEqual(b.History.Select(turn => turn.Id)) && a.History.Count == 3 &&
+                a.Draft == "甲端未发送" && b.Draft == "乙端未发送" && b.CurrentConversation.Title == "实验补充",
+                "Independent messages converge and title changes propagate with device-private drafts");
+            var again = await a.SyncFolderAsync(exchange);
+            Require(!again.Published && again.UpdatedConversations == 0 && a.LastSyncFolder == exchange, "A repeat sync leaves both snapshots unchanged");
+            File.Copy(package, Path.Combine(output, "web-sync-updated.zip"), true);
+
+            var altered = bStorage.LoadHistory(shared);
+            altered.Single(turn => turn.User == "甲端追加").Assistant = "乙端改写的回答";
+            bStorage.SaveHistory(altered, shared);
+            await b.SyncFolderAsync(exchange);
+            await a.SyncFolderAsync(exchange);
+            Require(a.History.Count == 4 && a.History.Count(turn => turn.ConflictedFromId != null) == 1 &&
+                a.History.Any(turn => turn.Assistant == "甲端回答") && a.History.Any(turn => turn.Assistant == "乙端改写的回答"),
+                "Divergent content under one ID keeps both versions and marks one conflict copy");
+            Require(!(await b.SyncFolderAsync(exchange)).Published && b.History.Count == 4, "Conflict copies converge without multiplying");
+            File.Copy(package, Path.Combine(output, "web-sync-conflict.zip"), true);
+
+            a.ClearHistory();
+            Require(a.History.Count == 0 && aStorage.LoadSyncState(shared, true).DeletedTurnIds.Count == 3,
+                "Clearing records the original IDs behind visible variants");
+            await SendSyncTurn(b, bModel, "离线新增", "这是另一端尚未见过的消息");
+            await a.SyncFolderAsync(exchange);
+            await b.SyncFolderAsync(exchange);
+            await a.SyncFolderAsync(exchange);
+            Require(a.History.Count == 1 && b.History.Count == 1 && a.History[0].User == "离线新增" && b.History[0].User == "离线新增",
+                "Tombstones block old records, while unknown concurrent additions survive");
+            File.Copy(package, Path.Combine(output, "web-sync-cleared.zip"), true);
+            using (var file = File.Open(package, FileMode.Open))
+            using (var zip = new ZipArchive(file, ZipArchiveMode.Update))
+            {
+                string entry = "conversations/" + shared + ".json";
+                zip.GetEntry(entry).Delete();
+                using (var writer = new StreamWriter(zip.CreateEntry(entry).Open())) writer.Write("{}");
+            }
+            File.Copy(package, Path.Combine(output, "web-sync-corrupt.zip"), true);
+            try { await a.SyncFolderAsync(exchange); throw new InvalidOperationException("Corrupt sync package was accepted"); }
+            catch (ChatException e) { Require(e.Message.Contains("校验"), "Corrupt sync snapshot is reported"); }
+            Require(aStorage.LoadHistory(shared).Single().User == "离线新增" && a.History.Count == 1, "Corrupt media cannot modify the active chat");
+        }
+        Console.WriteLine("PASS two-profile folder sync, attachment reuse, draft privacy, convergence, conflict copies, tombstones and corrupt-package rejection");
+    }
+
+    private static async Task SendSyncTurn(ChatSession session, ControlledModel model, string prompt, string answer, string sticker = null)
+    {
+        Task request = session.SendAsync(prompt, sticker);
+        model.Calls.Last().SetResult(answer);
+        await request;
+    }
+
+    static void TestWebDav()
+    {
+        const string secret = "webdav-fixture-secret";
+        var options = new ChatWebDavSettings { Address = "https://example.test/Remote%20Folder", UserName = "fixture", Password = secret };
+        string folder = Path.Combine(root, "dav");
+        var a = new ChatStorage(Path.Combine(folder, "a"));
+        var b = new ChatStorage(Path.Combine(folder, "b"));
+        a.SaveWebDavSettings(options);
+        string settingsFile = Path.Combine(folder, "a", "webdav-settings.json");
+        Require(!File.ReadAllText(settingsFile).Contains(secret) && string.IsNullOrEmpty(a.LoadWebDavSettings().Password),
+            "WebDAV passwords are not persisted by default");
+        options.RememberPassword = true;
+        a.SaveWebDavSettings(options);
+        Require(!File.ReadAllText(settingsFile).Contains(secret) && a.LoadWebDavSettings().Password == secret &&
+            a.LoadWebDavSettings().Address.EndsWith("/Remote%20Folder/"), "Optional DPAPI persistence and collection URL normalization");
+        options.RememberPassword = false;
+        a.SaveWebDavSettings(options);
+        Require(string.IsNullOrEmpty(a.LoadWebDavSettings().ProtectedPassword), "Turning off remember removes stored password material");
+        foreach (string address in new[] { "http://example.test/dav/", "https://name:key@example.test/dav/", "https://example.test/dav/?token=value" })
+        {
+            try { new ChatWebDavSettings { Address = address }.Validate(); throw new InvalidOperationException("Unsafe address was accepted"); }
+            catch (ChatException) { }
+        }
+
+        string id = Guid.NewGuid().ToString("N");
+        var first = new ChatTurn { Id = Guid.NewGuid().ToString("N"), User = "记录一", Assistant = "已收到" };
+        a.SaveConversationTitle(new ChatConversation(id, "WebDAV 测试"));
+        a.SaveHistory(new List<ChatTurn> { first }, id);
+        a.SaveDraft("片段只能留在本机", id);
+        string auth = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("fixture:" + secret));
+        using (var server = new WebDavFixture(auth))
+        {
+            using (var probe = new ChatWebDavTransport(options, () => new MemoryStream(), server, false)) probe.CheckCollection();
+            Require(server.Reads == 0 && server.Writes == 0 && server.Probes == 1 && server.SawDepthZero,
+                "Connection testing only issues a depth-zero PROPFIND");
+            Func<ChatStorage, ChatSyncResult> sync = store => new ChatSyncService(store).SynchronizeWithRetry(
+                () => new ChatWebDavTransport(options, store.OpenSyncScratch, server, false));
+            Require(sync(a).Published && server.Probes == 2 && server.SawCreateCondition && server.Accepted == 1 &&
+                server.LastUrl.EndsWith("/Remote%20Folder/sparxie-chat-sync.zip"), "First publication checks the folder and creates with If-None-Match");
+            Require(sync(b).UpdatedConversations == 1 && !b.LoadHistory(id).Any(turn => turn.User.Contains("片段")) &&
+                b.LoadDraft(id) == "" && a.LoadDraft(id) == "片段只能留在本机", "A second profile pulls the same chat without receiving drafts");
+
+            var mine = new ChatTurn { Id = Guid.NewGuid().ToString("N"), User = "甲端追加", Assistant = "甲端回答" };
+            var theirs = new ChatTurn { Id = Guid.NewGuid().ToString("N"), User = "乙端同时追加", Assistant = "乙端回答" };
+            a.SaveHistory(new List<ChatTurn> { first, mine }, id);
+            using (var download = new MemoryStream(server.Bytes))
+            using (var original = new ChatBackupArchive(download, true))
+            using (var competitor = new MemoryStream())
+            {
+                var conversation = original.ReadConversation(original.Manifest.Conversations.Single());
+                conversation.Turns.Add(theirs);
+                ChatBackupArchive.Write(competitor, new[] { conversation }, _ => null, _ => null, true);
+                server.Competing = competitor.ToArray();
+            }
+            int reads = server.Reads;
+            Require(sync(a).Published && server.Rejected == 1 && server.Accepted == 2 && server.Reads - reads == 2 && server.SawReplaceCondition,
+                "A failed If-Match causes a fresh GET, merge and conditional retry");
+            Require(a.LoadHistory(id).Count == 3 && a.LoadHistory(id).Any(turn => turn.Id == theirs.Id), "The concurrent cloud addition survives the retry");
+            Require(sync(b).UpdatedConversations == 1 && b.LoadHistory(id).Count == 3 && !sync(b).Published, "Pull and repeat sync converge without extra writes");
+
+            server.WeakEtag = true;
+            var unsent = b.LoadHistory(id);
+            unsent.Add(new ChatTurn { Id = Guid.NewGuid().ToString("N"), User = "未上传", Assistant = "仍保存在本机" });
+            b.SaveHistory(unsent, id);
+            int writes = server.Writes;
+            try { sync(b); throw new InvalidOperationException("Weak ETag was accepted for a PUT"); }
+            catch (ChatException e) { Require(e.Message.Contains("ETag"), "Weak validators report a safe compatibility failure"); }
+            Require(server.Writes == writes && b.LoadHistory(id).Count == 4, "A missing strong validator blocks uploads and keeps local data");
+
+            server.WeakEtag = false;
+            server.ForceConflict = true;
+            writes = server.Writes;
+            try { sync(b); throw new InvalidOperationException("Perpetual conflicts were accepted"); }
+            catch (ChatException e) { Require(e.Message.Contains("多次更新"), "Conflicts eventually stop and report a retryable error"); }
+            Require(server.Writes - writes == 3 && server.Accepted == 2, "Retry is bounded and never overwrites failed versions");
+            server.ForceConflict = false;
+
+            using (var wrong = new ChatWebDavTransport(new ChatWebDavSettings { Address = options.Address, UserName = "fixture", Password = "wrong" },
+                () => new MemoryStream(), server, false))
+            {
+                try { wrong.CheckCollection(); throw new InvalidOperationException("Invalid credentials were accepted"); }
+                catch (ChatException e) { Require(e.Message.Contains("认证") && !e.Message.Contains(secret) && !e.Message.Contains("wrong"), "Authentication errors omit credentials"); }
+            }
+            server.Redirect = true;
+            using (var redirect = new ChatWebDavTransport(options, () => new MemoryStream(), server, false))
+            {
+                try { redirect.OpenSnapshot(); throw new InvalidOperationException("Redirect was accepted"); }
+                catch (ChatException e) { Require(e.Message.Contains("跳转"), "Redirects are reported for explicit endpoint setup"); }
+            }
+        }
+        Console.WriteLine("PASS WebDAV fixture, read-only probing, DPAPI configuration, conditional creation, safe retry, pull and credential errors");
+    }
+
+    static void TestProactiveChat()
+    {
+        var defaultProactive = new ChatProactiveSettings();
+        Require(defaultProactive.IsQuiet(23) && defaultProactive.IsQuiet(7) && !defaultProactive.IsQuiet(8),
+            "The default quiet period spans midnight and ends at the configured hour");
+        string folder = Path.Combine(root, "proactive");
+        string prefs = Path.Combine(folder, "pet.txt");
+        var storage = new ChatStorage(Path.Combine(folder, "Chat"));
+        storage.SaveSettings(Config());
+        storage.SaveHistory(new List<ChatTurn> { new ChatTurn { User = "私有的历史消息", Assistant = "私有回复" } });
+        var pet = new PetWindow(prefs); pet.Show(); Pump(30);
+        Require(Get(pet, "chat") == null, "Startup creates no chat controller when proactive chat is disabled");
+        var fake = new ControlledModel();
+        var clock = new DateTimeOffset(new DateTime(2026, 6, 14, 11, 50, 0));
+        var session = new ChatSession(storage, fake, delegate { return clock; });
+        session.Memory.Add("私有记忆也只属于普通请求。");
+        session.Memory.SetEnabled(session.Memory.Notes[0].Id, session.CurrentConversation.Id, true);
+        Func<PetChatAnchor> anchor = delegate { return (PetChatAnchor)CallResult(pet, "ChatAnchor"); };
+        var controller = new ChatController(pet, anchor, session, new ControlledModel(),
+            delegate { return (bool)CallResult(pet, "CanOfferProactiveChat"); });
+        typeof(PetWindow).GetField("chat", Flags).SetValue(pet, controller);
+        Await(controller.CheckProactiveAsync());
+        Require(fake.Calls.Count == 0, "An off setting never issues a proactive model request");
+
+        controller.OpenSettings(); Pump(30);
+        var settings = (ChatSettingsWindow)Get(controller, "settings");
+        ClickButton(settings, "展开话题与主动搭话"); Pump(30);
+        var enabled = (CheckBox)Get(settings, "proactiveEnabled");
+        Require(enabled.IsChecked == false, "The proactive switch defaults to off");
+        enabled.IsChecked = true;
+        ((TextBox)Get(settings, "proactiveInterval")).Text = "5";
+        ((TextBox)Get(settings, "quietStart")).Text = "11";
+        ((TextBox)Get(settings, "quietEnd")).Text = "12";
+        var choices = (Dictionary<string, CheckBox>)Get(settings, "proactiveTopics");
+        foreach (var choice in choices) choice.Value.IsChecked = choice.Key == "study" || choice.Key == "gossip";
+        Call(settings, "Save"); Pump(25);
+        Require(storage.HasProactiveConsent() && session.Settings.Proactive.DailyLimit == 2, "Settings save consent, topics and the daily cap");
+        clock = clock.AddMinutes(5);
+        Await(controller.CheckProactiveAsync());
+        Require(fake.Calls.Count == 0, "Quiet hours block a due request");
+        clock = clock.AddMinutes(5);
+        Call(pet, "StartCountdown", TimeSpan.FromHours(1));
+        Await(controller.CheckProactiveAsync());
+        Require(fake.Calls.Count == 0, "A running countdown defers the request");
+        typeof(PetWindow).GetField("deadline", Flags).SetValue(pet, null);
+        clock = clock.AddMinutes(1);
+        Await(controller.CheckProactiveAsync());
+        Require(fake.Calls.Count == 0, "The pet must remain available for the interval before sending");
+
+        clock = clock.AddMinutes(4);
+        Task attempt = controller.CheckProactiveAsync();
+        var prompt = fake.Messages[0];
+        Require(prompt.Count == 2 && prompt[1].content.Contains("知识、技能与科研") &&
+            prompt.All(message => !message.content.Contains("私有")), "Only the selected preset and persona enter the opening request");
+        fake.Calls[0].SetResult("搭档，最近学到什么值得分享的小技巧？");
+        Await(attempt); Pump(30);
+        var bubble = (ChatBubbleWindow)Get(controller, "bubble");
+        Require(bubble.IsVisible && !bubble.ShowActivated && bubble.Kind == ChatBubbleKind.Opening && session.History.Count == 1,
+            "The temporary opening uses a non-activating bubble and is not logged before acceptance");
+        SaveImage(bubble, "chat-proactive-opening.png");
+        ClickButton(bubble, "稍后"); Pump(20);
+        clock = clock.AddMinutes(5);
+        Await(controller.CheckProactiveAsync());
+        Require(fake.Calls.Count == 1 && !bubble.IsVisible && session.History.Count == 1, "Snoozing defers another call and keeps the transcript intact");
+
+        clock = clock.AddMinutes(5);
+        attempt = controller.CheckProactiveAsync();
+        Require(fake.Messages[1][1].content.Contains("八卦"), "Openers rotate among selected topics");
+        fake.Calls[1].SetResult("搭档，最近有没有听到什么趣事？");
+        Await(attempt); Pump(20);
+        ClickButton(bubble, "聊两句"); Pump(20);
+        Require(bubble.Kind == ChatBubbleKind.Input && session.History.Count == 2 && storage.LoadHistory().Last().IsOpening,
+            "Accepting saves an assistant-only opening and brings up the ordinary conversation");
+        Task reply = session.SendAsync("说来听听");
+        Require(fake.Messages[2].Any(message => message.role == "assistant" && message.content.Contains("趣事")) &&
+            fake.Messages[2].All(message => message.role != "user" || message.content != ""), "Ordinary follow-up includes the opener without a fake user message");
+        fake.Calls[2].SetResult("我先听你说。"); Await(reply);
+        controller.Conceal();
+        clock = clock.AddMinutes(5);
+        Await(controller.CheckProactiveAsync());
+        Require(fake.Calls.Count == 3, "The daily cap applies only to proactive requests");
+        using (var reopened = new ChatSession(new ChatStorage(Path.Combine(folder, "Chat")), new ControlledModel(), delegate { return clock; }))
+        {
+            Task<string> capped = reopened.GenerateOpeningAsync(ChatTopic.Next(reopened.Settings.Proactive, null), CancellationToken.None);
+            Await(capped);
+            Require(capped.Result == null, "The quota persists across session restarts");
+        }
+
+        clock = clock.AddDays(1);
+        attempt = controller.CheckProactiveAsync();
+        fake.Calls[3].SetException(new ChatException("模拟开场失败"));
+        Await(attempt);
+        Require(!bubble.IsVisible, "A failed background call does not surface a chat error");
+        clock = clock.AddMinutes(5);
+        attempt = controller.CheckProactiveAsync();
+        Require(fake.Calls.Count == 5, "Failure leaves the next scheduled attempt available when budget remains");
+        var disabled = session.Settings.Snapshot(); disabled.Proactive.Enabled = false; session.SaveSettings(disabled);
+        fake.Calls[4].SetResult("关闭后的迟到开场");
+        Await(attempt); Pump(25);
+        Require(!bubble.IsVisible && session.History.Count == 3, "Turning off suppresses an in-flight opening and preserves history");
+        clock = clock.AddMinutes(10);
+        Await(controller.CheckProactiveAsync());
+        Require(fake.Calls.Count == 5, "The timer stops making calls once disabled");
+        var restart = disabled.Snapshot(); restart.Proactive.Enabled = true; session.SaveSettings(restart);
+        clock = clock.AddMinutes(5);
+        Await(controller.CheckProactiveAsync());
+        Require(fake.Calls.Count == 5, "Failed and cancelled calls both count toward the persisted cap");
+        pet.Close(); Pump(30);
+
+        pet = new PetWindow(prefs); pet.Show(); Pump(30);
+        Require(Get(pet, "chat") != null && ((ChatSession)Get(Get(pet, "chat"), "session")).Settings.Proactive.Enabled,
+            "The production startup route restores saved consent without requiring the chat window to open");
+        pet.Close(); Pump(30);
+        Console.WriteLine("PASS proactive opt-in, quiet hours, countdown gate, rotation, snooze, acceptance, persistent quota and cancellation");
+    }
+
     static void TestUi()
     {
         Console.WriteLine("UI: creating test pet");
@@ -213,6 +789,20 @@ internal static class ChatCheck
         Require(bubble.IsVisible && bubble.Kind == ChatBubbleKind.Input && !bubble.ShowInTaskbar, "Input bubble, no taskbar");
         Call(controller, "SwitchToFull"); Pump(40);
         var emptyFull = (ChatWindow)Get(controller, "full");
+        ClickButton(emptyFull, "备份与恢复"); Pump(20);
+        Require(LogicalDescendants(emptyFull).OfType<Button>().Any(button => button.IsVisible && Equals(button.Content, "导出备份")) &&
+            LogicalDescendants(emptyFull).OfType<Button>().Any(button => button.IsVisible && Equals(button.Content, "恢复备份")) &&
+            LogicalDescendants(emptyFull).OfType<Button>().Any(button => button.IsVisible && Equals(button.Content, "同步到文件夹")),
+            "Backup, restore and folder sync commands can be reached from the complete chat window");
+        SaveImage(emptyFull, "chat-backup.png");
+        ClickButton(emptyFull, "WebDAV 同步"); Pump(25);
+        var webDav = LogicalDescendants(emptyFull).OfType<ChatWebDavPanel>().Single();
+        Require(webDav.IsVisible && LogicalDescendants(webDav).OfType<PasswordBox>().Single().Password == "" &&
+            LogicalDescendants(webDav).OfType<Button>().Any(button => button.IsVisible && Equals(button.Content, "测试读取")),
+            "The WebDAV panel opens from chat without a saved password and exposes a separate read-only test");
+        SaveImage(emptyFull, "chat-webdav.png");
+        ClickButton(emptyFull, "WebDAV 同步");
+        ClickButton(emptyFull, "备份与恢复");
         Require(emptyFull.IsVisible && session.History.Count == 0 &&
             ((Panel)Get(emptyFull, "messages")).Children.Count == 1,
             "First full conversation opens with an empty-history hint");
@@ -237,6 +827,9 @@ internal static class ChatCheck
         Pump(1250);
         Require(!bubble.IsVisible, "Reply auto hides after interval");
         controller.Open(); Pump(20); input = (TextBox)Get(bubble, "input"); input.Text = "计时结束也要保留这段草稿。";
+        var previousReply = (TextBox)Get(bubble, "reply");
+        Require(previousReply.IsVisible && previousReply.IsReadOnly && previousReply.Text == session.Reply && input.IsVisible,
+            "Reopening after timed dismissal shows the latest reply above the composer");
         double font = input.FontSize;
         foreach (int percent in new[] { 20, 120 })
         {
@@ -254,6 +847,7 @@ internal static class ChatCheck
         Require(session.Draft.Contains("草稿"), "Timer alert retains draft");
         Call(pet, "StopAlert"); Pump(40);
         Require(bubble.IsVisible && bubble.Kind == ChatBubbleKind.Input && ((TextBox)Get(bubble, "input")).Text.Contains("草稿"), "Draft returns after acknowledging timer");
+        Require(((TextBox)Get(bubble, "reply")).Text == previousReply.Text, "Timer alert also restores the previous reply beside the draft");
         Call(controller, "SwitchToFull"); Pump(40);
         var full = (ChatWindow)Get(controller, "full");
         Require(full.IsVisible && !bubble.IsVisible && session.History.Count == 1, "Full view shares conversation");
@@ -262,9 +856,14 @@ internal static class ChatCheck
         controller.OpenSettings(); Pump(40);
         var settings = (ChatSettingsWindow)Get(controller, "settings");
         SaveImage(settings, "chat-settings.png");
+        var duration = (TextBox)Get(settings, "hideSeconds");
+        Require(duration.Text == "1", "Opening settings preserves the configured numeric interval");
+        ClickButton(settings, "一直显示");
+        Require(duration.Text == "0", "Keep-visible shortcut selects the persistent setting");
         var persona = (TextBox)Get(settings, "persona"); persona.Text = "自定义人设：温和，称呼用户为搭档。";
         Call(settings, "Save"); Pump(40);
         Require(session.Settings.Persona.StartsWith("自定义人设"), "Settings UI saves persona: " + ((TextBlock)Get(settings, "status")).Text);
+        Require(storage.LoadSettings().AutoHideSeconds == 0, "Keep-visible selection is saved");
         controller.Open(); Pump(20);
         request = session.SendAsync("关闭后不要重新弹出来"); Pump(20);
         Call(pet, "OpenSettings"); Pump(30);
@@ -274,6 +873,62 @@ internal static class ChatCheck
         Require(!bubble.IsVisible && timerSettings.IsVisible && session.History.Count == 2, "Late successful reply stays hidden while timer settings are open");
         Call(pet, "OpenChat", false); Pump(20);
         Require(Get(pet, "settingsDialog") == null && bubble.IsVisible, "Reopening chat closes settings after a background reply");
+        Require(((TextBox)Get(bubble, "reply")).Text == "后台已收到，但不重新弹出。", "Reopened composer shows the latest background reply");
+        request = session.SendAsync("保持在原处");
+        string longReply = string.Join("\n", Enumerable.Repeat("这是需要滚动查看的长回复。", 30));
+        fake.Calls[2].SetResult(longReply); Await(request); Pump(1250);
+        Require(bubble.IsVisible && bubble.Kind == ChatBubbleKind.Reply, "Persistent reply survives the previously configured timeout");
+        ClickButton(bubble, "继续聊"); Pump(30);
+        reply = (TextBox)Get(bubble, "reply"); input = (TextBox)Get(bubble, "input");
+        Require(reply.Text == longReply && input.IsKeyboardFocusWithin &&
+            reply.TranslatePoint(new Point(0, reply.ActualHeight), bubble).Y < input.TranslatePoint(new Point(0, 0), bubble).Y,
+            "Continue keeps a long, scrollable reply above the focused composer");
+        SaveImage(bubble, "chat-continue.png");
+        ClickButton(bubble, "对话列表"); Pump(30);
+        var conversationWindow = (ChatWindow)Get(controller, "full");
+        var picker = (ComboBox)Get(conversationWindow, "conversations");
+        var fullInput = (TextBox)Get(conversationWindow, "input");
+        fullInput.Text = "默认对话留着的草稿";
+        ClickButton(conversationWindow, "新建对话"); Pump(30);
+        Require(picker.Items.Count == 2 && session.History.Count == 0 && fullInput.Text == "", "The window opens an empty second conversation");
+        ClickButton(conversationWindow, "重命名");
+        ((TextBox)Get(conversationWindow, "conversationTitle")).Text = "研究笔记";
+        ClickButton(conversationWindow, "保存名称"); Pump(20);
+        Require(((ChatConversation)picker.SelectedItem).Title == "研究笔记", "The picker displays the saved conversation title");
+        SaveImage(conversationWindow, "chat-conversations.png");
+        ClickButton(conversationWindow, "共享记忆"); Pump(20);
+        var memory = (ChatMemoryPanel)Get(conversationWindow, "memory");
+        ((TextBox)Get(memory, "editor")).Text = "讨论实验时先看对照组。";
+        ClickButton(memory, "添加记忆"); Pump(20);
+        var permission = LogicalDescendants(memory).OfType<CheckBox>().Single();
+        Require(permission.IsChecked == false, "A new note is unchecked in the UI");
+        permission.IsChecked = true;
+        permission.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        SaveImage(conversationWindow, "chat-shared-memory.png");
+        picker.SelectedIndex = 0; Pump(30);
+        Require(LogicalDescendants(memory).OfType<CheckBox>().Single().IsChecked == false, "The memory panel follows the new conversation's permissions");
+        Require(fullInput.Text == "默认对话留着的草稿" && session.History.Count == 3, "The picker restores the previous conversation");
+        picker.SelectedIndex = 1; Pump(20);
+        Require(LogicalDescendants(memory).OfType<CheckBox>().Single().IsChecked == true, "Selecting the original conversation restores its checkmark");
+        ClickButton(conversationWindow, "返回聊天");
+        ClickButton(conversationWindow, "切换气泡"); Pump(30);
+        Require(((TextBlock)Get(bubble, "conversationTitle")).Text == "研究笔记" && Get(bubble, "reply") == null,
+            "The bubble follows the selected conversation without showing the previous reply");
+        ClickButton(bubble, "表情"); Pump(20);
+        var stickerButton = LogicalDescendants(bubble).OfType<Button>().Single(item =>
+            System.Windows.Automation.AutomationProperties.GetName(item) == "选择表情 开心");
+        SaveImage(bubble, "chat-sticker-picker.png");
+        stickerButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(20);
+        Require(session.DraftStickerId == "happy" && session.Draft == "", "The bubble can compose a single sticker");
+        ClickButton(bubble, "发送"); Pump(20);
+        Require(fake.Messages.Last().Last().content.Contains("分享好消息"), "The UI sends the selected sticker as semantic context");
+        fake.Calls.Last().SetResult("[[sticker:hello]]"); Pump(50);
+        Require(bubble.Kind == ChatBubbleKind.Reply && Get(bubble, "reply") == null &&
+            LogicalDescendants(bubble).OfType<Image>().Any(image => Equals(image.ToolTip, "打招呼")), "A sticker-only reply displays an image in the bubble");
+        ClickButton(bubble, "展开"); Pump(30);
+        var withStickers = (ChatWindow)Get(controller, "full");
+        Require(LogicalDescendants(withStickers).OfType<Image>().Any(image => Equals(image.ToolTip, "开心")) &&
+            LogicalDescendants(withStickers).OfType<Image>().Any(image => Equals(image.ToolTip, "打招呼")), "Both stickers are visible in the full transcript");
         controller.Open(); Pump(20); bubble.Close(); Pump(20);
         controller.Open(); Pump(20);
         Require(((ChatBubbleWindow)Get(controller, "bubble")).IsVisible, "Native bubble close can be reopened");
@@ -319,10 +974,78 @@ internal static class ChatCheck
             return new HttpResponseMessage(Status) { Content = new StringContent(Response ?? "{}") };
         }
     }
+
+    sealed class WebDavFixture : HttpMessageHandler
+    {
+        private readonly string authorization;
+        private int revision;
+        internal byte[] Bytes, Competing;
+        internal int Reads, Writes, Accepted, Rejected, Probes;
+        internal bool SawDepthZero, SawCreateCondition, SawReplaceCondition, WeakEtag, ForceConflict, Redirect;
+        internal string LastUrl;
+
+        internal WebDavFixture(string authorization) { this.authorization = authorization; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
+        {
+            LastUrl = request.RequestUri.AbsoluteUri;
+            if (request.Headers.Authorization == null || request.Headers.Authorization.ToString() != authorization)
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+            if (Redirect) return new HttpResponseMessage(HttpStatusCode.Redirect) { Headers = { Location = new Uri("https://unrelated.test/") } };
+            if (request.Method.Method == "PROPFIND")
+            {
+                Probes++;
+                SawDepthZero = request.Headers.GetValues("Depth").Single() == "0";
+                return new HttpResponseMessage((HttpStatusCode)207)
+                {
+                    Content = new StringContent("<d:multistatus xmlns:d=\"DAV:\"><d:response><d:propstat><d:prop><d:resourcetype>" +
+                        "<d:collection/></d:resourcetype></d:prop></d:propstat></d:response></d:multistatus>", Encoding.UTF8, "application/xml")
+                };
+            }
+            if (request.Method == HttpMethod.Get)
+            {
+                Reads++;
+                if (Bytes == null) return new HttpResponseMessage(HttpStatusCode.NotFound);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Bytes),
+                    Headers = { ETag = new EntityTagHeaderValue(Tag, WeakEtag) } };
+            }
+            if (request.Method != HttpMethod.Put) return new HttpResponseMessage(HttpStatusCode.MethodNotAllowed);
+            Writes++;
+            SawCreateCondition |= request.Headers.IfNoneMatch.Any(tag => tag.Tag == "*");
+            SawReplaceCondition |= request.Headers.IfMatch.Any();
+            if (Competing != null) { Bytes = Competing; Competing = null; revision++; }
+            if (ForceConflict || (Bytes == null ? !request.Headers.IfNoneMatch.Any(tag => tag.Tag == "*") :
+                !request.Headers.IfMatch.Any(tag => !tag.IsWeak && tag.Tag == Tag)))
+            {
+                Rejected++;
+                return new HttpResponseMessage(HttpStatusCode.PreconditionFailed);
+            }
+            var status = Bytes == null ? HttpStatusCode.Created : HttpStatusCode.NoContent;
+            Bytes = await request.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+            revision++;
+            Accepted++;
+            return new HttpResponseMessage(status);
+        }
+
+        private string Tag { get { return "\"v" + revision + "\""; } }
+    }
     static object Get(object target, string name) { return target.GetType().GetField(name, Flags).GetValue(target); }
     static object CallResult(object target, string name, params object[] args)
     { return target.GetType().GetMethod(name, Flags, null, Array.ConvertAll(args, x => x.GetType()), null).Invoke(target, args); }
     static void Call(object target, string name, params object[] args) { CallResult(target, name, args); }
+    static void ClickButton(DependencyObject root, string label)
+    {
+        var button = LogicalDescendants(root).OfType<Button>().Single(b => Equals(b.Content, label));
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+    static IEnumerable<DependencyObject> LogicalDescendants(DependencyObject root)
+    {
+        foreach (DependencyObject child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+        {
+            yield return child;
+            foreach (DependencyObject descendant in LogicalDescendants(child)) yield return descendant;
+        }
+    }
     static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
     static void Await(Task task)
     {

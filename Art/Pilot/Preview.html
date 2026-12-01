@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>桌宠动作样片</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#f5f2ec;color:#302e2a;font:16px/1.55 "Microsoft YaHei",sans-serif}
+main{max-width:960px;margin:auto;padding:32px 24px} h1{font-size:clamp(24px,4vw,36px);margin:0 0 18px}
+section{display:grid;grid-template-columns:minmax(220px,360px) 1fr;gap:30px;align-items:center}
+.stage{position:relative;aspect-ratio:2/3;overflow:hidden;background:#fffdf9;border:1px solid #c8c1b5;border-radius:5px}
+#figure{position:absolute;inset:0} #sprite{width:100%;height:100%;display:block}
+#digits{position:absolute;color:aquamarine;font:bold clamp(10px,2.2vw,15px)/1 Consolas,monospace;display:grid;place-items:center}
+button{font:inherit;cursor:pointer;border:1px solid #b6aea2;border-radius:6px;background:#fffdf8;color:inherit;padding:6px 13px}
+button:disabled{opacity:.5;cursor:default} button:focus-visible,input:focus-visible{outline:3px solid #08766b;outline-offset:2px}
+[aria-pressed=true],#play{background:#27554c;border-color:#27554c;color:white}
+nav,.buttons{display:flex;gap:8px;flex-wrap:wrap;margin:13px 0} h2{font-size:23px;margin:12px 0 6px} p{margin:4px 0 12px}
+label{font-size:14px} figure{margin:26px 0 0} figure img{display:block;width:100%;height:auto} figcaption{font-size:14px;margin:5px 0}
+@media(max-width:620px){main{padding:16px}section{grid-template-columns:1fr;gap:9px}.stage{width:min(100%,255px);margin:auto}nav{margin-top:0}}
+</style>
+<main>
+ <h1>桌宠动作样片</h1>
+ <section>
+  <div class="stage"><div id="figure"><img id="sprite" src="../../Assets/Characters/sparxie/Portraits/Standard/Pet.png" alt="银发角色捧着计时器"><span id="digits">00:25:00</span></div></div>
+  <div>
+   <nav aria-label="选择样片"><button data-id="enter" aria-pressed="true">探头入场</button><button data-id="wave" aria-pressed="false">微笑挥手</button><button data-id="nod" aria-pressed="false">青栞点头</button></nav>
+   <h2 id="title">从桌沿探头</h2><p id="desc"></p>
+   <div class="buttons"><button id="play">播放</button><button id="skip" disabled>跳到站姿</button></div>
+   <label><input type="checkbox" id="automatic"> 打开样片页时演示入场</label>
+  </div>
+ </section>
+ <figure><figcaption>探头入场 · 四格分镜</figcaption><img src="../../Assets/Characters/sparxie/Previews/Entrance.png" alt="依次露出眼睛、探头停顿、扶表起身，最后站稳"></figure>
+</main>
+<script src="Preview/Entrance.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const clips={
+ enter:{title:'从桌沿探头',description:'眼睛越过桌沿后稍停，起身时带着表盘一起移动，站稳后回到原画。',role:'sparxie',rest:'Pet',duration:entrance[entrance.length-1][0],box:[.3714,.2929,.2571,.0548]},
+ wave:{title:'微笑挥手',description:'2.4 秒。一只手扶稳计时器，另一只手松开表框，挥动两次，再收回握住。',role:'sparxie',rest:'Pet',duration:2400,movie:'Wave',box:[.3714,.2929,.2571,.0548]},
+ nod:{title:'青栞轻轻点头',description:'1.5 秒。她把下巴稍稍收起，停一拍再抬眼。眼镜和发梢跟着头部走，双手一直扶表。',role:'archivist',rest:'Archivist',duration:1500,movie:'ArchivistNod',box:[392/1024,473/1536,242/1024,79/1536]}
+};
+function sample(t,col){
+ let i=0;while(i+1<entrance.length && entrance[i+1][0]<=t)i++;
+ const a=entrance[i],b=entrance[i+1];if(!b)return a[col];
+ const slope=(a,b)=>(b[col]-a[col])/(b[0]-a[0]);
+ function tangent(j){if(!j||j===entrance.length-1)return 0;const l=slope(entrance[j-1],entrance[j]),r=slope(entrance[j],entrance[j+1]);return l*r<=0?0:2*l*r/(l+r)}
+ const dt=b[0]-a[0],u=(t-a[0])/dt;
+ return a[col]+(b[col]-a[col])*u*u*(3-2*u)+dt*u*(1-u)*((1-u)*tangent(i)-u*tangent(i+1))
+}
+let current='enter', frame=0, generation=0;
+const rolePath=c=>'../../Assets/Characters/'+c.role+'/';
+function stop(){generation++;cancelAnimationFrame(frame);const c=clips[current];$('sprite').src=rolePath(c)+'Portraits/Standard/'+c.rest+'.png';$('figure').style.transform='none';$('skip').disabled=true}
+function select(id){
+ current=id;stop();const c=clips[id];$('title').textContent=c.title;$('desc').textContent=c.description;
+ $('sprite').alt=c.title;const d=$('digits');['left','top','width','height'].forEach((p,i)=>d.style[p]=100*c.box[i]+'%');
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===id)));
+}
+async function play(){
+ stop();const seq=generation,c=clips[current],img=$('sprite');$('skip').disabled=false;
+ if(c.movie){img.src=rolePath(c)+'Previews/'+c.movie+'.webp?play='+seq}
+ try{await img.decode()}catch{if(seq===generation)stop();return}
+ if(generation!==seq)return;const start=performance.now();
+ function tick(now){if(generation!==seq)return;const t=now-start;if(t>=c.duration){stop();return}
+  if(!c.movie)$('figure').style.transform='translate('+100*sample(t,1)+'%,'+100*sample(t,2)+'%)';
+  frame=requestAnimationFrame(tick)}
+ tick(start)
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{select(b.dataset.id);play()});
+$('play').onclick=play;$('skip').onclick=stop;onkeydown=e=>{if(e.key==='Escape')stop()};
+try{$('automatic').checked=localStorage.petPilotEntry==='yes'}catch{}
+$('automatic').onchange=()=>{try{localStorage.petPilotEntry=$('automatic').checked?'yes':'no'}catch{}};
+select('enter');if($('automatic').checked&&!matchMedia('(prefers-reduced-motion: reduce)').matches)play();
+</script>
+</html>

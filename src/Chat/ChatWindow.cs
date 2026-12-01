@@ -1,19 +1,28 @@
 using System;
+using System.IO;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using Microsoft.Win32;
+using Forms = System.Windows.Forms;
 
 internal sealed class ChatWindow : Window
 {
     private readonly ChatSession session;
     private readonly ChatTranscriptView messages;
     private readonly ScrollViewer scroll;
-    private readonly TextBox input;
-    private readonly TextBlock status;
-    private readonly Button send, stop, retry;
+    private readonly ChatMemoryPanel memory;
+    private readonly ChatStickerPicker stickers;
+    private readonly ComboBox conversations;
+    private readonly DockPanel renameRow;
+    private readonly StackPanel body, backupPanel;
+    private readonly TextBox input, conversationTitle;
+    private readonly TextBlock status, backupFeedback;
+    private readonly Button send, stop, retry, memoryButton, backupButton;
     private readonly DispatcherTimer draftSave = new DispatcherTimer();
-    private bool syncing;
+    private bool syncing, syncingConversations;
 
     internal ChatWindow(ChatSession session, Action settings, Action bubbles)
     {
@@ -24,18 +33,78 @@ internal sealed class ChatWindow : Window
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowActivated = false;
-        var body = new StackPanel { Margin = new Thickness(20, 12, 20, 18) };
+        body = new StackPanel { Margin = new Thickness(20, 12, 20, 18) };
         DialogTheme.Apply(this, body);
         ChatUi.Resources(this, false);
         var toolbar = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
         toolbar.Children.Add(ChatUi.Button("聊天设置", settings));
         toolbar.Children.Add(ChatUi.Button("切换气泡", bubbles));
-        toolbar.Children.Add(ChatUi.Button("清空记录", Clear));
+        toolbar.Children.Add(ChatUi.Button("清空本对话", Clear));
+        memoryButton = ChatUi.Button("共享记忆", ToggleMemory);
+        toolbar.Children.Add(memoryButton);
+        backupButton = ChatUi.Button("备份与恢复", delegate
+        {
+            backupPanel.Visibility = backupPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        });
+        toolbar.Children.Add(backupButton);
         body.Children.Add(toolbar);
+        backupPanel = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 10) };
+        backupPanel.Children.Add(ChatUi.Hint("备份包含对话、草稿和用到的表情。同步同一个中转目录可以合并两端的已发送记录。"));
+        var transfer = new WrapPanel();
+        transfer.Children.Add(ChatUi.Button("导出备份", ExportBackup, true));
+        transfer.Children.Add(ChatUi.Button("恢复备份", RestoreBackup));
+        transfer.Children.Add(ChatUi.Button("同步到文件夹", SyncFolder));
+        var webDav = new ChatWebDavPanel(session);
+        transfer.Children.Add(ChatUi.Button("WebDAV 同步", webDav.Toggle));
+        backupPanel.Children.Add(transfer);
+        backupFeedback = ChatUi.Hint("");
+        backupPanel.Children.Add(backupFeedback);
+        backupPanel.Children.Add(webDav);
+        body.Children.Add(backupPanel);
+        var conversationRow = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var rename = ChatUi.Button("重命名", EditConversationTitle);
+        rename.Margin = new Thickness(6, 0, 0, 0);
+        DockPanel.SetDock(rename, Dock.Right);
+        conversationRow.Children.Add(rename);
+        var create = ChatUi.Button("新建对话", delegate { ChangeConversation(session.CreateConversation); });
+        create.Margin = new Thickness(6, 0, 0, 0);
+        DockPanel.SetDock(create, Dock.Right);
+        conversationRow.Children.Add(create);
+        conversations = new ComboBox { DisplayMemberPath = "Title", ToolTip = "切换对话会停止当前生成，并保存草稿。" };
+        System.Windows.Automation.AutomationProperties.SetName(conversations, "当前对话");
+        conversationRow.Children.Add(conversations);
+        body.Children.Add(conversationRow);
+
+        renameRow = new DockPanel { Margin = new Thickness(0, 0, 0, 10), Visibility = Visibility.Collapsed };
+        var cancelRename = ChatUi.Button("取消", CloseRename);
+        DockPanel.SetDock(cancelRename, Dock.Right);
+        renameRow.Children.Add(cancelRename);
+        var saveTitle = ChatUi.Button("保存名称", Rename, true);
+        DockPanel.SetDock(saveTitle, Dock.Right);
+        renameRow.Children.Add(saveTitle);
+        conversationTitle = ChatUi.Input("", false, 34);
+        conversationTitle.MaxLength = ChatSession.ConversationTitleLimit;
+        conversationTitle.Margin = new Thickness(0, 0, 6, 0);
+        System.Windows.Automation.AutomationProperties.SetName(conversationTitle, "对话名称");
+        conversationTitle.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape) { CloseRename(); e.Handled = true; }
+            if (e.Key == Key.Enter) { Rename(); e.Handled = true; }
+        };
+        renameRow.Children.Add(conversationTitle);
+        body.Children.Add(renameRow);
+        conversations.SelectionChanged += delegate
+        {
+            var selected = conversations.SelectedItem as ChatConversation;
+            if (!syncingConversations && selected != null)
+                ChangeConversation(delegate { session.SwitchConversation(selected.Id); });
+        };
         messages = new ChatTranscriptView();
-        scroll = new ScrollViewer { Content = messages, Height = Math.Max(120, Math.Min(320, SystemParameters.WorkArea.Height - 380)),
+        scroll = new ScrollViewer { Content = messages, Height = Math.Max(100, Math.Min(320, SystemParameters.WorkArea.Height - 420)),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         body.Children.Add(scroll);
+        memory = new ChatMemoryPanel(session.Memory) { Height = scroll.Height, Visibility = Visibility.Collapsed };
+        body.Children.Add(memory);
         status = ChatUi.Hint("");
         body.Children.Add(status);
         input = ChatUi.Input(session.Draft, true, 82);
@@ -46,11 +115,13 @@ internal sealed class ChatWindow : Window
             if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Shift) == 0) { e.Handled = true; Send(); }
         };
         body.Children.Add(input);
+        stickers = new ChatStickerPicker(session, true);
+        body.Children.Add(stickers);
         body.Children.Add(ChatUi.Hint("Enter 发送 · Shift+Enter 换行；生成期间可以继续写草稿。"));
         var actions = new WrapPanel();
         send = ChatUi.Button("发送", Send, true);
         stop = ChatUi.Button("停止生成", session.Stop);
-        retry = ChatUi.Button("重试上一条", async delegate { await session.SendAsync(session.LastInput); });
+        retry = ChatUi.Button("重试上一条", async delegate { await session.RetryAsync(); });
         actions.Children.Add(send); actions.Children.Add(stop); actions.Children.Add(retry);
         body.Children.Add(actions);
         session.Changed += OnChanged;
@@ -61,24 +132,135 @@ internal sealed class ChatWindow : Window
     }
 
     internal void FocusInput() { Activate(); input.Focus(); input.CaretIndex = input.Text.Length; }
-    private async void Send() { await session.SendAsync(input.Text); }
+    private async void Send() { await session.SendAsync(input.Text, session.DraftStickerId); }
     private void OnChanged(object sender, EventArgs e) { Refresh(); }
     private void Refresh()
     {
+        RefreshConversationPicker();
+        body.IsEnabled = !session.BackupBusy;
+        backupButton.IsEnabled = backupPanel.IsEnabled = !session.Busy;
+        if (memory.Visibility == Visibility.Visible) memory.ShowFor(session.CurrentConversation.Id);
         bool contentChanged = messages.Refresh(session);
         status.Text = session.Busy ? ChatSettings.CharacterName + "正在想…" : session.State == ChatState.Error ? session.Error :
             session.State == ChatState.Cancelled ? "已停止。可以修改输入后再发送。" : session.Notice ?? "";
         syncing = true;
         if (input.Text != (session.Draft ?? "")) input.Text = session.Draft ?? "";
         syncing = false;
+        stickers.Refresh();
         send.IsEnabled = !session.Busy;
         stop.Visibility = session.Busy ? Visibility.Visible : Visibility.Collapsed;
         retry.Visibility = session.State == ChatState.Error ? Visibility.Visible : Visibility.Collapsed;
         if (contentChanged) scroll.ScrollToEnd();
     }
+
+    private async void ExportBackup()
+    {
+        var picker = new SaveFileDialog { Title = "保存聊天备份", Filter = "火花聊天备份（ZIP）|*.zip", DefaultExt = ".zip",
+            FileName = "火花聊天备份-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip", AddExtension = true, OverwritePrompt = true };
+        if (picker.ShowDialog(this) != true) return;
+        await RunBackup(async delegate
+        {
+            int count = await session.ExportBackupAsync(picker.FileName);
+            return "已导出 " + count + " 个对话的备份。";
+        }, "正在导出备份…");
+    }
+
+    private async void RestoreBackup()
+    {
+        var picker = new OpenFileDialog { Title = "选择聊天备份", Filter = "火花聊天备份（ZIP）|*.zip", CheckFileExists = true };
+        if (picker.ShowDialog(this) != true) return;
+        await RunBackup(async delegate
+        {
+            var result = await session.RestoreBackupAsync(picker.FileName);
+            return "已恢复 " + result.Added + " 个对话（含 " + result.Copies + " 个冲突副本），跳过 " + result.Skipped + " 个重复对话。";
+        }, "正在校验并恢复备份…");
+    }
+
+    private async void SyncFolder()
+    {
+        string directory;
+        using (var picker = new Forms.FolderBrowserDialog { Description = "选择用于交换聊天同步包的中转文件夹", ShowNewFolderButton = true })
+        {
+            if (Directory.Exists(session.LastSyncFolder)) picker.SelectedPath = session.LastSyncFolder;
+            if (picker.ShowDialog(new FormsOwner(this)) != Forms.DialogResult.OK) return;
+            directory = picker.SelectedPath;
+        }
+        await RunBackup(async delegate
+        {
+            var result = await session.SyncFolderAsync(directory);
+            return "同步完成。本机更新了 " + result.UpdatedConversations + " 个对话，共有 " + result.ConflictCopies + " 条冲突副本。";
+        }, "正在校验并同步…", "中转目录中的同步包无法读取。");
+    }
+
+    private sealed class FormsOwner : Forms.IWin32Window
+    {
+        public IntPtr Handle { get; private set; }
+        internal FormsOwner(Window window) { Handle = new System.Windows.Interop.WindowInteropHelper(window).Handle; }
+    }
+
+    private async Task RunBackup(Func<Task<string>> operation, string progress, string formatError = "备份格式无法读取，请选择由桌宠导出的 ZIP 文件。")
+    {
+        backupFeedback.Text = progress;
+        const string fileError = "操作未完成，请检查文件权限、磁盘空间及另一端是否正在同步。";
+        try { backupFeedback.Text = await operation(); }
+        catch (ChatException e) { backupFeedback.Text = e.Message; }
+        catch (InvalidDataException) { backupFeedback.Text = formatError; }
+        catch (IOException) { backupFeedback.Text = fileError; }
+        catch (UnauthorizedAccessException) { backupFeedback.Text = fileError; }
+        catch (ArgumentException) { backupFeedback.Text = formatError; }
+        catch (InvalidOperationException) { backupFeedback.Text = formatError; }
+        catch (NotSupportedException) { backupFeedback.Text = formatError; }
+    }
+
+    private void ToggleMemory()
+    {
+        bool showMemory = memory.Visibility != Visibility.Visible;
+        if (showMemory) memory.ShowFor(session.CurrentConversation.Id);
+        memory.Visibility = showMemory ? Visibility.Visible : Visibility.Collapsed;
+        scroll.Visibility = showMemory ? Visibility.Collapsed : Visibility.Visible;
+        memoryButton.Content = showMemory ? "返回聊天" : "共享记忆";
+    }
+
+    private void RefreshConversationPicker()
+    {
+        syncingConversations = true;
+        if (conversations.ItemsSource != session.Conversations) conversations.ItemsSource = session.Conversations;
+        if (conversations.SelectedItem != session.CurrentConversation) conversations.SelectedItem = session.CurrentConversation;
+        syncingConversations = false;
+    }
+
+    private void EditConversationTitle()
+    {
+        conversationTitle.Text = session.CurrentConversation.Title;
+        renameRow.Visibility = Visibility.Visible;
+        conversationTitle.Focus();
+        conversationTitle.SelectAll();
+    }
+
+    private void CloseRename() { renameRow.Visibility = Visibility.Collapsed; }
+
+    private void Rename()
+    {
+        ChangeConversation(delegate { session.RenameConversation(conversationTitle.Text); });
+    }
+
+    private void ChangeConversation(Action change)
+    {
+        try { change(); CloseRename(); }
+        catch (ChatException e) { RefreshConversationPicker(); status.Text = e.Message; }
+        catch (IOException) { ShowConversationSaveError(); }
+        catch (UnauthorizedAccessException) { ShowConversationSaveError(); }
+    }
+
+    private void ShowConversationSaveError()
+    {
+        RefreshConversationPicker();
+        status.Text = "对话或草稿暂时无法保存，请检查聊天目录和磁盘空间。";
+    }
+
     private void Clear()
     {
-        if (MessageBox.Show(this, "清空当前全部聊天记录？人物性格和模型设置会保留。", "清空记录", MessageBoxButton.YesNo,
+        if (MessageBox.Show(this, "清空「" + session.CurrentConversation.Title + "」的全部聊天记录？另一端下次同步时也会清空这批消息。", "清空本对话", MessageBoxButton.YesNo,
             MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         try { session.ClearHistory(); }
         catch { status.Text = "记录未能清空，请检查数据目录权限。"; }

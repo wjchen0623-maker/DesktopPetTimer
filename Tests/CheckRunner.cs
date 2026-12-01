@@ -1,0 +1,62 @@
+using System;
+using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.InteropServices;
+
+internal static partial class CheckRunner
+{
+    private const uint FailCriticalErrors = 0x0001;
+    private const uint NoApplicationErrorBox = 0x0002;
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetErrorMode();
+
+    [DllImport("kernel32.dll")]
+    private static extern uint SetErrorMode(uint mode);
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        SetErrorMode(GetErrorMode() | FailCriticalErrors | NoApplicationErrorBox);
+        AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
+        {
+            Console.Error.WriteLine("Unhandled exception on a test thread.");
+            WriteException((Exception)e.ExceptionObject);
+        };
+
+        try
+        {
+            const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+            MethodInfo entry = CheckType.GetMethod("Main", flags, null, new[] { typeof(string[]) }, null)
+                ?? CheckType.GetMethod("Main", flags, null, Type.EmptyTypes, null);
+            if (entry == null || (entry.ReturnType != typeof(int) && entry.ReturnType != typeof(void)))
+                throw new InvalidOperationException("The test must define a static Main with an optional string[] argument and a void or int return type.");
+            object result = entry.Invoke(null, entry.GetParameters().Length == 0 ? null : new object[] { args });
+            return result is int ? (int)result : 0;
+        }
+        catch (TargetInvocationException error)
+        {
+            WriteException(error.InnerException ?? error);
+            return 1;
+        }
+        catch (Exception error)
+        {
+            WriteException(error);
+            return 1;
+        }
+    }
+
+    private static void WriteException(Exception error)
+    {
+        try
+        {
+            Console.Error.WriteLine(error.ToString());
+        }
+        catch (Exception formattingError)
+        {
+            Console.Error.WriteLine("{0} (0x{1:X8}). Exception formatting failed: {2}",
+                error.GetType().FullName, error.HResult, formattingError.GetType().FullName);
+            Console.Error.WriteLine(new StackTrace(error, true));
+        }
+    }
+}

@@ -23,18 +23,18 @@ internal static class ResourceCheck
             Require(rabbit.PixelWidth == 256 && rabbit.IsFrozen && ReferenceEquals(rabbit, AppResources.Image("Rabbit.png", 256)), "Rabbit decoded once at effect resolution");
             foreach (var look in PetAppearance.All)
                 Require(look.Image.PixelWidth >= 1024 && look.Image.IsFrozen && ReferenceEquals(look.Image, AppResources.Image(look.ResourceName)), "Original artwork resolution preserved: " + look.Id);
-            Console.WriteLine("PASS cached themes/icon/effect image and all eight original-resolution character images");
+            Console.WriteLine("PASS cached themes/icon/effect image and all {0} original-resolution character images", PetAppearance.All.Length);
 
             string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "resource-check");
             var storage = new ChatStorage(root);
             storage.SaveDraft("same draft");
-            string draft = Path.Combine(root, "draft.txt");
+            string draft = Path.Combine(root, "draft.json");
             DateTime marker = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
             File.SetLastWriteTimeUtc(draft, marker);
             storage.SaveDraft("same draft");
             Require(File.GetLastWriteTimeUtc(draft) == marker, "Unchanged draft is not rewritten");
             storage.SaveDraft("changed draft");
-            Require(File.ReadAllText(draft) == "changed draft", "Changed draft is persisted");
+            Require(storage.LoadDraft() == "changed draft", "Changed draft is persisted");
 
             storage.SaveSettings(new ChatSettings { ServiceUrl = "http://localhost/v1", Model = "test" });
             var turns = Enumerable.Range(0, 101).Select(i => new ChatTurn { User = "question " + i, Assistant = "reply " + i }).ToList();

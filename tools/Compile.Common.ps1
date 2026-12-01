@@ -4,17 +4,56 @@ function Get-PetCompileInputs {
     $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
     $assemblies = @('WPF\WindowsBase.dll', 'WPF\PresentationCore.dll', 'WPF\PresentationFramework.dll',
         'System.Xaml.dll', 'System.Windows.Forms.dll', 'System.Drawing.dll', 'System.Net.Http.dll',
-        'System.Web.Extensions.dll', 'System.Security.dll')
+        'System.Web.Extensions.dll', 'System.Security.dll', 'System.IO.Compression.dll')
     $references = @($assemblies | ForEach-Object { '/reference:' + (Join-Path $framework $_) })
     $sources = @(Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'src') -Filter *.cs -File -Recurse -ErrorAction Stop |
         ForEach-Object FullName)
-    # Preserve the source sheets in Git, but only ship the current HD animation textures.
-    $sourceOnlyImages = @('AppIcon.png', 'PortraitWave.png', 'AngryStomp.png', 'AngryPoint.png', 'AngryEncourage.png')
-    $resources = @(Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'Assets') -Filter *.png -File |
-        Where-Object { $_.Name -notin $sourceOnlyImages } | ForEach-Object { "/resource:$($_.FullName),$($_.Name)" })
-    foreach ($resource in @('Assets\AppIcon.ico', 'src/UI/Themes/DialogTheme.xaml', 'src/Chat/ChatTheme.xaml')) {
-        $resources += '/resource:' + (Join-Path $ProjectRoot $resource) + ',' + [IO.Path]::GetFileName($resource)
+    # C# and existing packs address artwork by logical name. Keep those names
+    # stable while admitting only the runtime part of each bundled character.
+    $files = @{}
+    foreach ($relative in 'Assets/Shared/AppIcon.ico','Assets/Shared/Rabbit.png','Assets/Shared/PeekEntrance.json','src/UI/Themes/DialogTheme.xaml','src/Chat/ChatTheme.xaml') {
+        $file = Get-Item -LiteralPath (Join-Path $ProjectRoot $relative) -ErrorAction Stop
+        $files.Add($file.Name, $file.FullName)
     }
+    $roleRoot = Join-Path $ProjectRoot 'Assets/Characters'
+    $poseIds = @{}
+    $actionIds = @{}
+    foreach ($role in Get-ChildItem -LiteralPath $roleRoot -Directory) {
+        $manifest = Join-Path $role.FullName 'pet.json'
+        if (!(Test-Path -LiteralPath $manifest -PathType Leaf)) { continue }
+        $pack = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
+        if ($role.Name -cnotmatch '^[a-z0-9][a-z0-9-]{0,63}$' -or $pack.id -cne $role.Name) {
+            throw "Character ID must match the folder name: $manifest"
+        }
+        if ($pack.version -ne 1 -or [string]::IsNullOrWhiteSpace($pack.name) -or !$pack.poses) {
+            throw "A bundled character needs a v1 manifest, a name and at least one pose: $manifest"
+        }
+        $files.Add("Characters.$($role.Name).pet.json", $manifest)
+        $localFiles = @{}
+        foreach ($section in 'Portraits','Animations') {
+            $directory = Join-Path $role.FullName $section
+            if (!(Test-Path -LiteralPath $directory -PathType Container)) { continue }
+            foreach ($file in Get-ChildItem -LiteralPath $directory -Recurse -File) {
+                if ($file.Extension -notin '.png','.json') { continue }
+                if ($section -eq 'Portraits' -and $file.Name -cnotin $pack.poses.image) { continue }
+                if ($file.Name -like 'Characters.*.pet.json') { throw "Reserved manifest name: $($file.FullName)" }
+                if ($files.ContainsKey($file.Name)) { throw "Duplicate embedded resource $($file.Name): $($files[$file.Name]) and $($file.FullName)" }
+                $files.Add($file.Name,$file.FullName)
+                $localFiles.Add($file.Name,$file)
+            }
+        }
+        foreach ($pose in $pack.poses) {
+            if ($poseIds.ContainsKey($pose.id)) { throw "Duplicate pose ID '$($pose.id)' in $manifest and $($poseIds[$pose.id])" }
+            $poseIds.Add($pose.id,$manifest)
+            $image = $localFiles[[string]$pose.image]
+            if (!$image -or $image.Name -cne $pose.image) { throw "Missing portrait '$($pose.image)' in $manifest" }
+            foreach ($action in $pose.actions) {
+                if ($actionIds.ContainsKey($action.id)) { throw "Duplicate action ID '$($action.id)' in $manifest and $($actionIds[$action.id])" }
+                $actionIds.Add($action.id,$manifest)
+            }
+        }
+    }
+    $resources = @($files.Keys | Sort-Object | ForEach-Object { '/resource:' + $files[$_] + ',' + $_ })
     $resources += '/resource:' + $shader + ',PetCrossFade.ps'
     [pscustomobject]@{ Compiler = (Join-Path $framework 'csc.exe'); References = $references; Sources = $sources; Resources = $resources }
 }

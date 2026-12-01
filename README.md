@@ -24,7 +24,11 @@ C# / WPF 桌面小程序，当前处于 **1.0.0 功能集成阶段**。人物采
 
 每张具体立绘拥有独立动作列表，可登记多个动作；同一组有多个动作时避免连续重复。没有适配动作时保持静态，立绘版、Q 版或不同姿势之间不自动借用。原始立绘有微笑挥手；“立绘 → 生气 · 叉腰悬挂”现有三个动作：生气跺脚（怒气符号）、指人质问（“你怎么还在摸鱼？”）、俯身鼓劲（“快点打起精神啊！”）。右键 → 动作预览可逐个播放，也可参与空闲随机动作。
 
-四个动作已改用 1024×1536 高清纹理及二维网格连续运动，动作内部带缓入缓出、身体与发梢跟随；静态/动作姿势用 120 ms 短过渡连接，计时器位置同步插值。挥手、指人、鼓劲使用单张高清新素材，跺脚直接使用原始生气立绘。按实际经过时间采样，渲染回调最多 60 次/秒，仅在动作播放期间订阅；素材按需解码缓存，不逐帧生成位图。原三帧图集保留为开发素材，不再嵌入成品。素材来源及完整提示词见 `Assets/AnimationHDPrompts.txt`。
+「形象与表情」按角色、风格和姿态选择立绘。流萤普通版有双手捧表、低头看表和微笑招呼三种静态姿态。Q 版可选双手捧表、握拳打气或坐姿计时，数字随各自的表盘显示。火花提供分层挥手，青栞提供点头，两者均可通过右键或托盘的「预览角色入场」体验探头入场。在形象窗口勾选「启动时播放当前角色的入场动作」后，下次启动自动播放。设置中的「参与自动播放的动作」按姿态保存空闲动作选择。
+
+创作者可以从一张透明立绘生成可导入的 `.petpack`。在形象窗口点击「导入角色包」即可使用；重新导入相同 ID 会更新角色。内置与外部角色使用同一种清单。[角色包与播放流程](Art/角色包与播放流程.md) · [单图生成和创作模板](Art/Pilot/创作模板.md) · [分镜样片](Art/Pilot/Preview.html)
+
+生气立绘的指人和鼓劲动作在切换时对齐头部、计时器与下半身，俯身时计时器尺寸和头部位置一起移动。跺脚使用原始生气立绘。动作使用 1024×1536 画布，起止回到原始站姿。桌宠按实际经过时间采样，仅在播放时订阅渲染回调，上限 60 次/秒。
 
 人物使用固定的渲染管线；姿势过渡一次性混合颜色和透明度，避免两层同时淡出导致身体闪淡。提醒光晕单独绘制在人物下方。普通设置开关、开始/停止计时不再重复重排人物窗口；主动切换显示位置及到时置顶仍正常执行。
 
@@ -49,7 +53,8 @@ C# / WPF 桌面小程序，当前处于 **1.0.0 功能集成阶段**。人物采
 
 ```powershell
 .\scripts\Build.ps1                 # 从源码和原图生成 bin 中的程序
-.\scripts\Test.ps1                  # 完整验证；默认清理测试产物
+.\scripts\Test.ps1                  # 完整验证，默认清理测试临时文件
+.\scripts\Test.ps1 -Checks SmoothAnimationCheck # 检查动画采样、过渡和实际播放
 .\scripts\Test.ps1 -Checks PetDisplayCheck # 检查计时开关无多余重排、动画亮度连续及软件渲染
 .\scripts\Test.ps1 -Checks WindowLayerCheck # 检查到时/确认/预览时附属窗口跟随角色层级
 .\scripts\Test.ps1 -Checks ThoughtBubbleCheck # 检查云朵气泡、头部避让、每轮随机文案及交互
@@ -61,7 +66,11 @@ C# / WPF 桌面小程序，当前处于 **1.0.0 功能集成阶段**。人物采
 .\scripts\Clean.ps1                  # 清理 build，不删除源码、素材或 Git 历史
 ```
 
-图标 ICO 由 `Assets/AppIcon.png` 自动生成。`tools/Compile.Shader.ps1` 使用系统的 `d3dcompiler_47.dll` 编译 `src/Pet/PetCrossFade.hlsl`，只把 336 字节的混合着色器嵌入 EXE；运行时不编译，也不附带额外编译器。只有需要生成安装包时才需要 Inno Setup 7：
+测试运行时的输出、异常堆栈和退出码会保存在 `build/check-logs` 下，运行开始时会打印日志路径。测试进程关闭了 Windows 应用程序崩溃弹窗，失败仍会返回非零退出码。使用 `-KeepArtifacts` 可保留测试生成的截图和可执行文件。临时动画探针可通过 `scripts/Test.ps1 -ProbeSource <源文件路径>` 使用相同的日志和异常处理。探针文件名须与全局命名空间下的入口类名一致，例如 `AnimationProbe.cs` 内定义 `AnimationProbe.Main`。
+
+`SmoothAnimationCheck` 使用 WPF 的 `RenderTargetBitmap` 保存动画帧，离屏渲染只依赖被测控件。临时探针需要检查动画画面时，也可以复用这种取帧方式。
+
+图标 ICO 由 `Assets/Shared/AppIcon.png` 自动生成。`tools/Compile.Shader.ps1` 使用系统的 `d3dcompiler_47.dll` 编译 `src/Pet/PetCrossFade.hlsl`，只把 336 字节的混合着色器嵌入 EXE；运行时不编译，也不附带额外编译器。只有需要生成安装包时才需要 Inno Setup 7：
 
 ```powershell
 .\scripts\BuildInstaller.ps1 -CompilerPath '你的 Inno Setup 目录\ISCC.exe'
@@ -80,7 +89,7 @@ C# / WPF 桌面小程序，当前处于 **1.0.0 功能集成阶段**。人物采
 | `src/Properties/` | `AssemblyInfo.cs` 记录程序名称、版本等程序集信息 |
 | `src/Chat/` | 模型客户端、会话、存储、聊天界面、增量消息列表 |
 | `src/Infrastructure/` | 主题和图片的公共加载与缓存 |
-| `Assets/` | 原始 PNG、生成说明、素材校验清单 |
+| `Assets/Characters/`、`Assets/Shared/` | [角色美术目录](Assets/Characters/README.md)、共用图标与特效；图片校验清单在 `Assets/素材清单.json` |
 | `Tests/` | 功能和性能检查源码 |
 | `scripts/` | 编译、测试、更新、清理和打包的入口脚本 |
 | `tools/` | 图标生成、着色器编译和共用构建函数 |

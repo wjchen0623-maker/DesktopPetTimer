@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Globalization;
+using System.Linq;
 
 internal sealed partial class PetWindow
 {
@@ -14,7 +15,7 @@ internal sealed partial class PetWindow
             bool parsed;
             if (values.Length > 0 && bool.TryParse(values[0], out parsed)) alwaysOnTop = parsed;
             if (values.Length > 1 && bool.TryParse(values[1], out parsed)) playSound = parsed;
-            if (values.Length > 2) appearance = PetAppearance.Find(values[2]);
+            if (values.Length > 2) appearance = characters.Find(values[2]);
             int effectValue;
             if (values.Length > 3 && int.TryParse(values[3], out effectValue) &&
                 effectValue >= 0 && effectValue < AlertEffectsWindow.Labels.Length)
@@ -34,6 +35,8 @@ internal sealed partial class PetWindow
                 PetIdleAnimator.IsValidInterval(minimum, maximum))
             { idleMinimumMinutes = minimum; idleMaximumMinutes = maximum; }
             if (values.Length > 10 && bool.TryParse(values[10], out parsed)) settingsExpandedByDefault = parsed;
+            if (values.Length > 11) disabledIdleActions.UnionWith(values[11].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
+            if (values.Length > 12 && bool.TryParse(values[12],out parsed)) startupEntrance = parsed;
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
@@ -57,7 +60,7 @@ internal sealed partial class PetWindow
                 ((int)alertEffect).ToString(), scalePercent.ToString(CultureInfo.InvariantCulture), wheelScalingEnabled.ToString(),
                 ((int)defaultDuration.TotalSeconds).ToString(CultureInfo.InvariantCulture), idleAnimationEnabled.ToString(),
                 idleMinimumMinutes.ToString(CultureInfo.InvariantCulture), idleMaximumMinutes.ToString(CultureInfo.InvariantCulture),
-                settingsExpandedByDefault.ToString() });
+                settingsExpandedByDefault.ToString(), string.Join(",", disabledIdleActions.OrderBy(id => id, StringComparer.Ordinal)), startupEntrance.ToString() });
             return true;
         }
         catch (IOException) { }

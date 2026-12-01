@@ -1,0 +1,9 @@
+{
+  "id": "ArchivistNod",
+  "name": "青栞",
+  "personality": "文静的档案员，问好时轻轻点头，双手一直扶表。",
+  "image": "Portraits/Standard/Archivist.png",
+  "neck": [512, 254],
+  "head": [512, 168],
+  "screen": [392, 473, 634, 552]
+}

@@ -1,6 +1,6 @@
 高清动作素材更新 · 2026-11-24
 生成方式：内置 image_gen，透明背景。三个新文件均为 1024×1536 单张立绘，未放大旧图集。
-原有图集保留在 Assets 和 Git，但不再嵌入运行程序。生气跺脚直接使用 PortraitAngry.png 原图进行连续形变。
+原有图集按动作保存在 Assets/Characters/sparxie/Sources 和 Git，但不再嵌入运行程序。生气跺脚直接使用 PortraitAngry.png 原图进行连续形变。
 这是高清关键姿势 + 程序化二维网格动作，不是逐帧手绘或完整骨骼动画。起止以 120 ms 短过渡连接静态立绘，动作内部连续插值。
 
 AngryPointHD.png

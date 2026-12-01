@@ -9,28 +9,41 @@ internal enum ChatState { Ready, Waiting, Replied, Error, Cancelled }
 
 internal sealed class ChatSession : IDisposable
 {
+    internal const int ConversationTitleLimit = 60;
     private readonly ChatStorage storage;
     private readonly IChatModelClient model;
     private readonly Func<DateTimeOffset> utcNow;
+    private readonly List<ChatConversation> conversations;
     private readonly List<ChatTurn> history;
     private readonly IList<ChatTurn> historyView;
     private CancellationTokenSource pending;
     private readonly Stopwatch requestClock = new Stopwatch();
     private int generation;
-    private bool disposed;
+    private bool disposed, historyNeedsSaving;
     internal event EventHandler Changed;
     internal ChatSettings Settings { get; private set; }
     internal ChatState State { get; private set; }
     internal string Draft { get; set; }
+    internal string DraftStickerId { get; set; }
     internal string LastInput { get; private set; }
+    internal string LastInputStickerId { get; private set; }
     internal string Reply { get; private set; }
+    internal string ReplyStickerId { get; private set; }
     internal string Error { get; private set; }
     internal string ErrorSummary { get; private set; }
     internal string Notice { get; private set; }
+    internal ChatMemoryLibrary Memory { get; private set; }
+    internal ChatStickerLibrary Stickers { get; private set; }
+    internal ChatConversation CurrentConversation { get; private set; }
+    internal IList<ChatConversation> Conversations { get; private set; }
     internal IList<ChatTurn> History { get { return historyView; } }
     internal bool Busy { get { return State == ChatState.Waiting; } }
+    internal bool BackupBusy { get; private set; }
+    internal string LastSyncFolder { get; private set; }
+    internal bool HasDraft { get { return !string.IsNullOrWhiteSpace(Draft) || !string.IsNullOrEmpty(DraftStickerId); } }
     internal int RequestVersion { get { return generation; } }
     internal TimeSpan WaitElapsed { get { return Busy ? requestClock.Elapsed : TimeSpan.Zero; } }
+    internal DateTimeOffset Now { get { return utcNow(); } }
 
     internal ChatSession(ChatStorage storage, IChatModelClient model, Func<DateTimeOffset> utcNow = null)
     {
@@ -38,11 +51,81 @@ internal sealed class ChatSession : IDisposable
         this.model = model;
         this.utcNow = utcNow ?? delegate { return DateTimeOffset.UtcNow; };
         Settings = storage.LoadSettings();
-        history = storage.LoadHistory();
+        conversations = storage.LoadConversations();
+        Conversations = conversations.AsReadOnly();
+        CurrentConversation = FindConversation(storage.LoadActiveConversation()) ?? conversations[0];
+        history = storage.LoadHistory(CurrentConversation.Id);
         historyView = history.AsReadOnly();
-        Draft = storage.LoadDraft();
+        RestoreDraft(storage.LoadDraftState(CurrentConversation.Id));
+        Memory = new ChatMemoryLibrary(storage);
+        Stickers = new ChatStickerLibrary(storage);
+        LastSyncFolder = storage.LoadSyncFolder();
         Notice = storage.Notice;
         State = ChatState.Ready;
+    }
+
+    internal void CreateConversation()
+    {
+        SaveBeforeSwitch();
+        var next = new ChatConversation(Guid.NewGuid().ToString("N"), "对话 " + (conversations.Count + 1));
+        storage.SaveConversationTitle(next);
+        conversations.Add(next);
+        Conversations = conversations.AsReadOnly();
+        ActivateConversation(next, new List<ChatTurn>(), new ChatDraft { Text = "" });
+    }
+
+    internal void SwitchConversation(string id)
+    {
+        var next = FindConversation(id);
+        if (next == null) throw new ChatException("找不到要切换的对话。");
+        if (next == CurrentConversation) return;
+        SaveBeforeSwitch();
+        ActivateConversation(next, storage.LoadHistory(next.Id), storage.LoadDraftState(next.Id));
+    }
+
+    internal void RenameConversation(string title)
+    {
+        title = (title ?? "").Trim();
+        if (title.Length == 0 || title.Length > ConversationTitleLimit)
+            throw new ChatException("对话名称需要填写，最多 " + ConversationTitleLimit + " 字。");
+        if (title == CurrentConversation.Title) return;
+        var renamed = new ChatConversation(CurrentConversation.Id, title);
+        storage.SaveConversationTitle(renamed);
+        conversations[conversations.IndexOf(CurrentConversation)] = renamed;
+        CurrentConversation = renamed;
+        Conversations = conversations.AsReadOnly();
+        Notify();
+    }
+
+    private ChatConversation FindConversation(string id)
+    {
+        return conversations.Find(conversation => string.Equals(conversation.Id, id, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void SaveBeforeSwitch()
+    {
+        if (historyNeedsSaving) SaveHistory();
+        bool restore = Busy && !HasDraft;
+        storage.SaveDraft(restore ? LastInput : Draft, CurrentConversation.Id, restore ? LastInputStickerId : DraftStickerId);
+    }
+
+    private void ActivateConversation(ChatConversation next, List<ChatTurn> nextHistory, ChatDraft nextDraft)
+    {
+        string notice = storage.Notice;
+        try { storage.SaveActiveConversation(next.Id); }
+        catch (IOException) { notice = "已切换对话，下次打开时可能无法恢复此选择。"; }
+        catch (UnauthorizedAccessException) { notice = "已切换对话，下次打开时可能无法恢复此选择。"; }
+
+        if (Busy) CancelRequest();
+        CurrentConversation = next;
+        history.Clear();
+        history.AddRange(nextHistory);
+        RestoreDraft(nextDraft);
+        LastInput = Reply = Error = ErrorSummary = "";
+        LastInputStickerId = ReplyStickerId = null;
+        Notice = notice;
+        State = ChatState.Ready;
+        Notify();
     }
 
     internal void SaveSettings(ChatSettings settings)
@@ -52,27 +135,214 @@ internal sealed class ChatSession : IDisposable
         Notify();
     }
 
+    internal async Task<int> ExportBackupAsync(string path)
+    {
+        BeginBackup();
+        try { return await Task.Run(() => new ChatBackupService(storage).Export(path)); }
+        finally { EndBackup(); }
+    }
+
+    internal async Task<ChatBackupResult> RestoreBackupAsync(string path)
+    {
+        BeginBackup();
+        try { return await Task.Run(() => new ChatBackupService(storage).Restore(path)); }
+        finally
+        {
+            try { if (!disposed) RefreshBackupCatalog(); }
+            finally { EndBackup(); }
+        }
+    }
+
+    internal async Task<ChatSyncResult> SyncFolderAsync(string directory)
+    {
+        BeginBackup();
+        try
+        {
+            return await Task.Run(delegate
+            {
+                using (var transport = new ChatFolderSyncTransport(directory))
+                {
+                    var result = new ChatSyncService(storage).Synchronize(transport);
+                    storage.SaveSyncFolder(directory);
+                    return result;
+                }
+            });
+        }
+        finally
+        {
+            try { if (!disposed) RefreshBackupCatalog(true); }
+            finally { EndBackup(); }
+        }
+    }
+
+    internal ChatWebDavSettings LoadWebDavSettings() { return storage.LoadWebDavSettings(); }
+    internal void SaveWebDavSettings(ChatWebDavSettings settings) { storage.SaveWebDavSettings(settings); }
+
+    internal async Task CheckWebDavAsync(ChatWebDavSettings settings)
+    {
+        BeginBackup(false);
+        try
+        {
+            await Task.Run(delegate
+            {
+                using (var transport = new ChatWebDavTransport(settings, storage.OpenSyncScratch)) transport.CheckCollection();
+            });
+        }
+        finally { EndBackup(); }
+    }
+
+    internal async Task<ChatSyncResult> SyncWebDavAsync(ChatWebDavSettings settings)
+    {
+        BeginBackup();
+        try
+        {
+            return await Task.Run(() => new ChatSyncService(storage).SynchronizeWithRetry(
+                () => new ChatWebDavTransport(settings, storage.OpenSyncScratch)));
+        }
+        finally
+        {
+            try { if (!disposed) RefreshBackupCatalog(true); }
+            finally { EndBackup(); }
+        }
+    }
+
+    private void BeginBackup(bool flush = true)
+    {
+        if (disposed || Busy || BackupBusy) throw new ChatException("请等当前操作结束后再备份、恢复或同步。");
+        if (flush)
+        {
+            if (historyNeedsSaving) SaveHistory();
+            storage.SaveDraft(Draft, CurrentConversation.Id, DraftStickerId);
+        }
+        BackupBusy = true;
+        Notify();
+    }
+
+    private void EndBackup()
+    {
+        BackupBusy = false;
+        if (!disposed) Notify();
+    }
+
+    private void RefreshBackupCatalog(bool reloadHistory = false)
+    {
+        string selected = CurrentConversation.Id;
+        try
+        {
+            var updated = storage.LoadConversations();
+            var next = updated.Find(item => item.Id == selected) ?? updated[0];
+            var updatedHistory = reloadHistory ? storage.LoadHistory(next.Id) : null;
+            var stickers = new ChatStickerLibrary(storage);
+            conversations.Clear();
+            conversations.AddRange(updated);
+            Conversations = conversations.AsReadOnly();
+            CurrentConversation = next;
+            Stickers = stickers;
+            if (reloadHistory)
+            {
+                LastSyncFolder = storage.LoadSyncFolder();
+                history.Clear();
+                history.AddRange(updatedHistory);
+            }
+        }
+        catch (IOException) { Notice = "请重新打开桌宠以刷新恢复后的对话列表。"; }
+        catch (UnauthorizedAccessException) { Notice = "请重新打开桌宠以刷新恢复后的对话列表。"; }
+        catch (ChatException) { Notice = "请重新打开桌宠以刷新恢复后的对话列表。"; }
+    }
+
     internal void SaveDraft()
     {
-        try { storage.SaveDraft(Draft); }
+        try { storage.SaveDraft(Draft, CurrentConversation.Id, DraftStickerId); }
         catch (IOException) { Notice = "草稿暂时无法保存，请检查磁盘空间。"; }
         catch (UnauthorizedAccessException) { Notice = "草稿暂时无法保存，请检查数据目录权限。"; }
     }
 
-    internal async Task SendAsync(string text)
+    private void RestoreDraft(ChatDraft draft)
+    {
+        Draft = draft.Text;
+        DraftStickerId = draft.StickerId;
+    }
+
+    private void RestoreUnansweredInput()
+    {
+        if (HasDraft) return;
+        Draft = LastInput;
+        DraftStickerId = LastInputStickerId;
+    }
+
+    private void SaveHistory()
+    {
+        storage.SaveHistory(history, CurrentConversation.Id);
+        historyNeedsSaving = false;
+    }
+
+    internal async Task<string> GenerateOpeningAsync(ChatTopic topic, CancellationToken cancellation)
+    {
+        ChatSettings settings = Settings.Snapshot();
+        if (disposed || Busy || BackupBusy || !settings.Proactive.Enabled || !settings.Proactive.Includes(topic.Id) ||
+            cancellation.IsCancellationRequested) return null;
+        try
+        {
+            settings.Validate(true);
+            if (!storage.TryReserveProactiveRequest(topic, Now.ToLocalTime())) return null;
+            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
+            {
+                timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
+                var text = await WaitForReply(model.ReplyAsync(settings, ChatContext.BuildOpening(settings, topic), timeout.Token), timeout.Token);
+                text = (text ?? "").Trim();
+                return !timeout.IsCancellationRequested && text.Length > 0 && text.Length <= 160 ? text : null;
+            }
+        }
+        catch (OperationCanceledException) { return null; }
+        catch (ChatException) { return null; }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    internal void AcceptOpening(string text)
     {
         if (disposed || Busy || string.IsNullOrWhiteSpace(text)) return;
-        text = text.Trim();
+        SaveTurn(new ChatTurn { User = "", Assistant = text, IsOpening = true, TimeUtc = Now.ToUniversalTime().ToString("o") });
+        Reply = Error = ErrorSummary = LastInput = "";
+        ReplyStickerId = LastInputStickerId = null;
+        State = ChatState.Ready;
+        Notify();
+    }
+
+    private void SaveTurn(ChatTurn turn)
+    {
+        turn.Id = Guid.NewGuid().ToString("N");
+        history.Add(turn);
+        historyNeedsSaving = true;
+        try { SaveHistory(); }
+        catch (IOException) { Notice = "已收到回复，但记录未能保存到磁盘。"; }
+        catch (UnauthorizedAccessException) { Notice = "已收到回复，但记录目录无法写入。"; }
+    }
+
+    internal Task RetryAsync() { return SendAsync(LastInput, LastInputStickerId); }
+
+    internal async Task SendAsync(string text, string stickerId = null)
+    {
+        if (disposed || Busy || BackupBusy || (string.IsNullOrWhiteSpace(text) && string.IsNullOrEmpty(stickerId))) return;
+        text = (text ?? "").Trim();
         LastInput = text;
+        LastInputStickerId = stickerId;
         Reply = Error = ErrorSummary = "";
+        ReplyStickerId = null;
         ChatSettings settings = Settings.Snapshot();
         try
         {
             if (text.Length > 4000) throw new ChatException("单次输入最多 4000 字，请缩短后发送。");
+            if (!string.IsNullOrEmpty(stickerId) && Stickers.Find(stickerId) == null) throw new ChatException("这张表情已不可用，请移除或重新选择。");
             settings.Validate(true);
         }
-        catch (ChatException e) { State = ChatState.Error; Error = e.Message; ErrorSummary = "请检查输入或设置"; Draft = text; Notify(); return; }
+        catch (ChatException e)
+        {
+            State = ChatState.Error; Error = e.Message; ErrorSummary = "请检查输入或设置";
+            Draft = text; DraftStickerId = stickerId; Notify(); return;
+        }
         DateTimeOffset sentAt = utcNow().ToUniversalTime();
+        var memories = Memory.ForConversation(CurrentConversation.Id);
         int current = ++generation;
         var cancellation = new CancellationTokenSource();
         pending = cancellation;
@@ -80,21 +350,22 @@ internal sealed class ChatSession : IDisposable
         State = ChatState.Waiting;
         requestClock.Restart();
         Draft = "";
+        DraftStickerId = null;
         SaveDraft();
         Notify();
         try
         {
             string reply = await WaitForReply(model.ReplyAsync(settings,
-                ChatContext.Build(settings, history, text, sentAt, TimeZoneInfo.Local), cancellation.Token), cancellation.Token);
+                ChatContext.Build(settings, history, text, sentAt, TimeZoneInfo.Local, memories, Stickers, stickerId), cancellation.Token), cancellation.Token);
             if (disposed || current != generation) return;
             cancellation.Token.ThrowIfCancellationRequested();
-            if (string.IsNullOrWhiteSpace(reply)) throw new ChatException("这次没有收到回复，请重试。", "未收到有效回复");
+            string replySticker;
+            reply = ChatStickerLibrary.ParseResponse(reply, out replySticker);
+            if (string.IsNullOrWhiteSpace(reply) && replySticker == null) throw new ChatException("这次没有收到可显示的回复，请重试。", "未收到有效回复");
             Reply = reply;
-            history.Add(new ChatTurn { User = text, Assistant = reply, UserTimeUtc = sentAt.ToString("o"),
+            ReplyStickerId = replySticker;
+            SaveTurn(new ChatTurn { User = text, Assistant = reply, UserStickerId = stickerId, AssistantStickerId = replySticker, UserTimeUtc = sentAt.ToString("o"),
                 TimeUtc = utcNow().ToUniversalTime().ToString("o") });
-            try { storage.SaveHistory(history); }
-            catch (IOException) { Notice = "已收到回复，但记录未能保存到磁盘。"; }
-            catch (UnauthorizedAccessException) { Notice = "已收到回复，但记录目录无法写入。"; }
             State = ChatState.Replied;
         }
         catch (OperationCanceledException)
@@ -103,7 +374,7 @@ internal sealed class ChatSession : IDisposable
             State = ChatState.Error;
             Error = "等待回复超时，可以重试或调整聊天设置中的超时时间。";
             ErrorSummary = "等待回复超时";
-            if (string.IsNullOrEmpty(Draft)) Draft = text;
+            RestoreUnansweredInput();
         }
         catch (Exception e)
         {
@@ -111,7 +382,7 @@ internal sealed class ChatSession : IDisposable
             State = ChatState.Error;
             Error = e is ChatException ? e.Message : "这次对话未能完成，请重试或检查聊天设置。";
             ErrorSummary = e is ChatException ? ((ChatException)e).Summary : "暂时无法回复";
-            if (string.IsNullOrEmpty(Draft)) Draft = text;
+            RestoreUnansweredInput();
         }
         finally
         {
@@ -146,24 +417,34 @@ internal sealed class ChatSession : IDisposable
     internal void Stop()
     {
         if (!Busy) return;
+        CancelRequest();
+        State = ChatState.Cancelled;
+        Error = ErrorSummary = "";
+        RestoreUnansweredInput();
+        SaveDraft();
+        Notify();
+    }
+
+    private void CancelRequest()
+    {
         generation++;
         var cancellation = pending;
         pending = null;
         requestClock.Stop();
         if (cancellation != null) cancellation.Cancel();
-        State = ChatState.Cancelled;
-        Error = ErrorSummary = "";
-        if (string.IsNullOrEmpty(Draft)) Draft = LastInput;
-        SaveDraft();
-        Notify();
     }
 
     internal void ClearHistory()
     {
         Stop();
-        storage.SaveHistory(new List<ChatTurn>());
+        storage.RecordClearedTurns(CurrentConversation.Id, history);
         history.Clear();
-        Reply = LastInput = Error = "";
+        historyNeedsSaving = true;
+        try { SaveHistory(); }
+        catch (IOException) { Notice = "记录已从对话中清空，磁盘文件暂时无法更新。"; }
+        catch (UnauthorizedAccessException) { Notice = "记录已从对话中清空，磁盘文件暂时无法更新。"; }
+        Reply = LastInput = Error = ErrorSummary = "";
+        ReplyStickerId = LastInputStickerId = null;
         State = ChatState.Ready;
         Notify();
     }

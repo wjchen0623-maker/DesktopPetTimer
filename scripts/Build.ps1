@@ -5,10 +5,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $projectRoot 'tools\Compile.Common.ps1')
-$asset = Join-Path $projectRoot 'Assets\Pet.png'
-if (!(Test-Path -LiteralPath $asset)) { throw "Missing sprite: $asset" }
 & (Join-Path $projectRoot 'tools\BuildIcon.ps1')
-$icon = Join-Path $projectRoot 'Assets\AppIcon.ico'
+$icon = Join-Path $projectRoot 'Assets\Shared\AppIcon.ico'
 
 $output = if ($PSBoundParameters.ContainsKey('OutputDirectory')) {
     $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)

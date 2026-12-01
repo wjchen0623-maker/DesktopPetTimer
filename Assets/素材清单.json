@@ -1,86 +1,271 @@
 [
   {
-    "File": "AngryEncourage.png",
-    "Bytes": 2192521,
-    "SHA256": "130c3832f8f64b44a7863fb336dd4673262b61f8759c95143bb4c401fea49d3a"
+    "File": "Characters/archivist/Animations/nod/ArchivistNod-body.png",
+    "Bytes": 1388896,
+    "SHA256": "c14418ff5953c3ef0fdc71f5ffad7024edf552a3a35be63a9470f69ba52d8a5e"
   },
   {
-    "File": "AngryEncourageHD.png",
+    "File": "Characters/archivist/Animations/nod/ArchivistNod-head.png",
+    "Bytes": 281539,
+    "SHA256": "5c78715825a3d1a595f86b5e6e642608ee64fd9e17d8e1e9456200b5a6889b4e"
+  },
+  {
+    "File": "Characters/archivist/Portraits/Standard/Archivist.png",
+    "Bytes": 1720512,
+    "SHA256": "0eb0758281befd7274c2acac25e193951288ff08e1159d9a5779b20fab547a77"
+  },
+  {
+    "File": "Characters/archivist/Previews/ArchivistNod.webp",
+    "Bytes": 411868,
+    "SHA256": "5b11a09860ed270beba892cc6d071b30ee5aab9c75342fbb56637df063d1da8c"
+  },
+  {
+    "File": "Characters/firefly/Portraits/Chibi/FireflyChibi2D.png",
+    "Bytes": 1406503,
+    "SHA256": "cfb4bdea6aa54236f29a4ad39c698272082dcae81d81cce0975d69f205173055"
+  },
+  {
+    "File": "Characters/firefly/Portraits/Chibi/FireflyChibiCheer.png",
+    "Bytes": 2144750,
+    "SHA256": "7d37c277a3ac65a3dd78a9a9b9ba0c19ed7d2eed0b6d42a55733a247cdd75e61"
+  },
+  {
+    "File": "Characters/firefly/Portraits/Chibi/FireflyChibiStanding.png",
+    "Bytes": 2116458,
+    "SHA256": "3a9d4bcfffba1e3bf864347363eb9a019336131aace59ce6fd26872ecee97046"
+  },
+  {
+    "File": "Characters/firefly/Portraits/Chibi/FireflyChibiTimer.png",
+    "Bytes": 1553172,
+    "SHA256": "9a338f64a3ae8320d17c76c36f0c38994aa808d55f66ed1ac7a54dc40e34d305"
+  },
+  {
+    "File": "Characters/firefly/Portraits/Standard/FireflyCheckingTime.png",
+    "Bytes": 1705574,
+    "SHA256": "17d9d7ba117084469e5662a304869c7c14b2354ba8b621506639a78a05fe335c"
+  },
+  {
+    "File": "Characters/firefly/Portraits/Standard/FireflySmilingHello.png",
+    "Bytes": 1692905,
+    "SHA256": "a0edbe1daa8569738f46dd66633a35547159f94b928bc6e0fb65d78a4861c0e9"
+  },
+  {
+    "File": "Characters/firefly/Portraits/Standard/FireflyStandard2D.png",
+    "Bytes": 891881,
+    "SHA256": "0d878894058c15f413cf9aa50402546f96f226e01edcaa6996b15743f6decc2c"
+  },
+  {
+    "File": "Characters/firefly/Portraits/Standard/FireflyStandardTimer.png",
+    "Bytes": 755292,
+    "SHA256": "aaea5fa04f26b94508904d564dd6779852649efdd68e2a316a76fd46efa89b0f"
+  },
+  {
+    "File": "Characters/firefly/Portraits/Standard/FireflyStanding.png",
+    "Bytes": 970586,
+    "SHA256": "ccf13330ba4b45ab0da3ab57c002af654b07a05da31a099e177f5477c152d6f4"
+  },
+  {
+    "File": "Characters/firefly/Portraits/Standard/FireflyStandingHandheld.png",
+    "Bytes": 1651701,
+    "SHA256": "8937631792c013acfcaedfa7cf96a6d8b6550d47c8b8e5842d1d1a5bdd81ba77"
+  },
+  {
+    "File": "Characters/firefly/Previews/Firefly2DComparison.png",
+    "Bytes": 401283,
+    "SHA256": "755fdda770e6c22f77d406770c970122995c80050aacbcabcd82a86f5f3d1af5"
+  },
+  {
+    "File": "Characters/firefly/Previews/FireflyChibi2DStudy.png",
+    "Bytes": 277599,
+    "SHA256": "32740a1b2bf5b728ca12203875178f12c0bfae3d6d0bb3b07e22bb4c6e8afb1e"
+  },
+  {
+    "File": "Characters/firefly/Previews/FireflyChibiPosesInApp.png",
+    "Bytes": 369435,
+    "SHA256": "a6deb3440b945a2d90740e69de9fe32f104b34abd19cb6c16319ff266b27ba6d"
+  },
+  {
+    "File": "Characters/firefly/Previews/FireflyStandardPosesInApp.png",
+    "Bytes": 309363,
+    "SHA256": "fcaa38c9eb4d35335c498ff58ae1f26aca2fcc3901c56905219601715c63d200"
+  },
+  {
+    "File": "Characters/firefly/Previews/FireflyStandingHandheldInApp.png",
+    "Bytes": 94475,
+    "SHA256": "b1335f0c89a45eff3e8942c6404795bd7c5e1f6fd14b48ca8f1e94ac681390d3"
+  },
+  {
+    "File": "Characters/firefly/Previews/FireflyStaticPreview.png",
+    "Bytes": 453444,
+    "SHA256": "ac7e359df3c57b8b96de87fd4ab1afa060c9b56355bfd137adf6c73969afd0c3"
+  },
+  {
+    "File": "Characters/firefly/Sources/References/FireflyChibi2DBase.png",
+    "Bytes": 148905,
+    "SHA256": "dedf9824a445ab0f23bd8155e37379268e262e3cbbc05effaa80fd0d72c63ea1"
+  },
+  {
+    "File": "Characters/firefly/Sources/References/FireflyChibiBase.png",
+    "Bytes": 802253,
+    "SHA256": "7eebadeddc3d6e8af7b26642b938bd40e7897297f9a84e3b620777fc0af8b276"
+  },
+  {
+    "File": "Characters/firefly/Sources/References/FireflyStandardBase.png",
+    "Bytes": 557757,
+    "SHA256": "0222f16c92bf69f3d70d732503175442e8e26817487249dbe22eed7e3145ed80"
+  },
+  {
+    "File": "Characters/firefly/Sources/Timer/FireflyTimer.png",
+    "Bytes": 4572,
+    "SHA256": "ea9b01c7adb74b2ce5407ed591df0e0836e926e295abdea292b8cb3894a34cb4"
+  },
+  {
+    "File": "Characters/firefly/Sources/Timer/FireflyTimer2D.png",
+    "Bytes": 1982,
+    "SHA256": "5d319efadb835af008064a44a336c436891e1944a74513167283c620c820e2d3"
+  },
+  {
+    "File": "Characters/sparxie/Animations/encourage/AngryEncourageHD.png",
     "Bytes": 2272371,
     "SHA256": "e98a90c0c3d6a5bfa66bfa275fadacf2a351d5774c6e87c48aa71d1322d275d5"
   },
   {
-    "File": "AngryPoint.png",
-    "Bytes": 2679648,
-    "SHA256": "a6b4d7e7b51b91df44a154ddd94f1bceb4f79abe4a6666252df3515afd6765b3"
-  },
-  {
-    "File": "AngryPointHD.png",
+    "File": "Characters/sparxie/Animations/point/AngryPointHD.png",
     "Bytes": 2121309,
     "SHA256": "577766ca1a456f997437cdeb2ea8a1d38ed3f13b3314065a23577441573fb252"
   },
   {
-    "File": "AngryStomp.png",
-    "Bytes": 2159043,
-    "SHA256": "4370c1d3ddba1ea2fb3d316890accac24b3641e5112c513919af468ce91bb360"
+    "File": "Characters/sparxie/Animations/wave/Wave-body.png",
+    "Bytes": 1841493,
+    "SHA256": "e8a02d0b2a5a2f5fbaf15f4c76c7bfb344fe09b705098468c793af1c8a5e00a4"
   },
   {
-    "File": "AppIcon.png",
-    "Bytes": 2395248,
-    "SHA256": "a51456ad7b90cba278e05d4e0d355a3389ab13d305137f01d7c2de9097219cc2"
+    "File": "Characters/sparxie/Animations/wave/Wave-forearm.png",
+    "Bytes": 47531,
+    "SHA256": "92c48eb1d882d278642e0cdf81a0c0875f6bcffe576bbd66e9aef7dbfd24fe12"
   },
   {
-    "File": "ChibiAngry.png",
+    "File": "Characters/sparxie/Animations/wave/Wave-grip.png",
+    "Bytes": 11803,
+    "SHA256": "f39888fc98746c83926d0e9173ddf2f97cf15cba5427e5e33ee6de07da73cd4b"
+  },
+  {
+    "File": "Characters/sparxie/Animations/wave/Wave-hair.png",
+    "Bytes": 306126,
+    "SHA256": "9caad8a75d1926d30a0ca927db587e0d1309ae8cd97143ecf9102ad278c25f10"
+  },
+  {
+    "File": "Characters/sparxie/Animations/wave/Wave-hand.png",
+    "Bytes": 40269,
+    "SHA256": "5bcc54720d274dc8f9ec1b32e67e9f99cab75bc842b6fa6e5a450e5a2eb524c1"
+  },
+  {
+    "File": "Characters/sparxie/Animations/wave/Wave-smile.png",
+    "Bytes": 36058,
+    "SHA256": "9a41bbcedc9bd1377ab9c0ed752a649cdeffd2f40a3973aa71447cb120a89bd1"
+  },
+  {
+    "File": "Characters/sparxie/Animations/wave/Wave-upper-arm.png",
+    "Bytes": 42687,
+    "SHA256": "21a4a73548330634bfe8739aa9b4d0c1e268159f6eafa2d6b429f74468bf479f"
+  },
+  {
+    "File": "Characters/sparxie/Portraits/Chibi/ChibiAngry.png",
     "Bytes": 1939254,
     "SHA256": "7224e28affa9476fe35f2438b081c1bbb89b2042856d3966ec4209837d12e229"
   },
   {
-    "File": "ChibiHappy.png",
+    "File": "Characters/sparxie/Portraits/Chibi/ChibiHappy.png",
     "Bytes": 1780533,
     "SHA256": "b6b37fc0da1f230a76bc1302cee1db609ab8fab66144b26e7731c40cb94ea84c"
   },
   {
-    "File": "ChibiStanding.png",
+    "File": "Characters/sparxie/Portraits/Chibi/ChibiStanding.png",
     "Bytes": 1644410,
     "SHA256": "7be6fa5106ad83fb1bb8f0a4b1ee3cab584779e9239cc0740953993b82c9c646"
   },
   {
-    "File": "ChibiUneasy.png",
+    "File": "Characters/sparxie/Portraits/Chibi/ChibiUneasy.png",
     "Bytes": 2261621,
     "SHA256": "6a201bf6d08826b8351cdb4d999aadbaeea06404e0d04c85f1c0d67303faa0bb"
   },
   {
-    "File": "Pet.png",
+    "File": "Characters/sparxie/Portraits/Standard/Pet.png",
     "Bytes": 1956990,
     "SHA256": "9ede085e5d0db204b6199a5ed4006582fc13aba6f65ad3c72913f6450d74eff2"
   },
   {
-    "File": "PortraitAngry.png",
+    "File": "Characters/sparxie/Portraits/Standard/PortraitAngry.png",
     "Bytes": 2107580,
     "SHA256": "b0e9c39ca4ca9f0d1f47e76fc8a0498682b9a8a08e2f57aa1b87e580a91e4150"
   },
   {
-    "File": "PortraitHappy.png",
+    "File": "Characters/sparxie/Portraits/Standard/PortraitHappy.png",
     "Bytes": 1985220,
     "SHA256": "286cae0d8c741b532bda9d0f08a21b20ecc6406b4dbed1584f8b39609ce9ca6d"
   },
   {
-    "File": "PortraitUneasy.png",
+    "File": "Characters/sparxie/Portraits/Standard/PortraitUneasy.png",
     "Bytes": 2001550,
     "SHA256": "9dbdb6a4ddb6d3c5c1dc0bb02cefc873efad1667797be1f53c51052f9f5e5bc3"
   },
   {
-    "File": "PortraitWave.png",
+    "File": "Characters/sparxie/Previews/Entrance.png",
+    "Bytes": 150493,
+    "SHA256": "c7d37eb0435101e9ab84d657e7ed88c03d4df7990eb41b24ecd815beecd11de5"
+  },
+  {
+    "File": "Characters/sparxie/Previews/Wave-poses.png",
+    "Bytes": 442606,
+    "SHA256": "54d20ded53e20f5ec0ae592083716918ab099ec0fbb814f74a50209286641077"
+  },
+  {
+    "File": "Characters/sparxie/Previews/Wave.webp",
+    "Bytes": 1451720,
+    "SHA256": "55d3428db98336bfa3788ae194da54cf8cf5c0ff4bb83b9b9e52e0b25ed9e5c8"
+  },
+  {
+    "File": "Characters/sparxie/Sources/References/SparxieSweetDreamReference.jpg",
+    "Bytes": 171524,
+    "SHA256": "46eaec5f21854751f899092ac9a14633184b106608a297f8dba5f5b79ea13c47"
+  },
+  {
+    "File": "Characters/sparxie/Sources/encourage/AngryEncourage.png",
+    "Bytes": 2192521,
+    "SHA256": "130c3832f8f64b44a7863fb336dd4673262b61f8759c95143bb4c401fea49d3a"
+  },
+  {
+    "File": "Characters/sparxie/Sources/point/AngryPoint.png",
+    "Bytes": 2679648,
+    "SHA256": "a6b4d7e7b51b91df44a154ddd94f1bceb4f79abe4a6666252df3515afd6765b3"
+  },
+  {
+    "File": "Characters/sparxie/Sources/stomp/AngryStomp.png",
+    "Bytes": 2159043,
+    "SHA256": "4370c1d3ddba1ea2fb3d316890accac24b3641e5112c513919af468ce91bb360"
+  },
+  {
+    "File": "Characters/sparxie/Sources/wave/PortraitWave.png",
     "Bytes": 1194550,
     "SHA256": "242e0d2ffbebd846dfb3ac7fb921ef24498d2242b7a9c5f2751dba88bd596b89"
   },
   {
-    "File": "PortraitWaveHD.png",
+    "File": "Characters/sparxie/Sources/wave/PortraitWaveHD.png",
     "Bytes": 2018316,
     "SHA256": "74353052db1e393ef1e0bd666e840ff908c0cd2bd0142232f1eb9a81476352ba"
   },
   {
-    "File": "Rabbit.png",
+    "File": "Characters/sparxie/Sources/wave/WaveClean.png",
+    "Bytes": 1978209,
+    "SHA256": "ef32df466801f6127f3585c6179d13ecac3e677653eda65902c81359163e4041"
+  },
+  {
+    "File": "Shared/AppIcon.png",
+    "Bytes": 2395248,
+    "SHA256": "a51456ad7b90cba278e05d4e0d355a3389ab13d305137f01d7c2de9097219cc2"
+  },
+  {
+    "File": "Shared/Rabbit.png",
     "Bytes": 1188948,
     "SHA256": "cb1e4ddf175d46902a80b99e4205c6b0f20f6e430e347fe859da429f57b17fe1"
   }

@@ -48,6 +48,17 @@ internal static class ChatUi
         return button;
     }
 
+    internal static FrameworkElement Sticker(ChatStickerLibrary library, string id, double size)
+    {
+        var item = library.Find(id);
+        var source = library.Image(id);
+        if (source == null) return Hint(item == null ? "表情不可用" : item.Name + " · 图片不可用");
+        var image = new Image { Source = source, Width = size, Height = size, Stretch = Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Left, ToolTip = item.Name };
+        System.Windows.Automation.AutomationProperties.SetName(image, item.Name);
+        return image;
+    }
+
     internal static TextBlock Hint(string text)
     {
         var hint = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 6, 0, 6) };

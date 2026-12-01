@@ -10,7 +10,7 @@ internal static class ChatContext
     private static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
 
     internal static IList<ChatMessage> Build(ChatSettings settings, IList<ChatTurn> history, string input,
-        DateTimeOffset sentAt, TimeZoneInfo zone)
+        DateTimeOffset sentAt, TimeZoneInfo zone, IList<string> memories = null, ChatStickerLibrary stickers = null, string inputStickerId = null)
     {
         string prompt = settings.Persona + "\n你正在桌面宠物中与用户聊天。请直接输出回复正文，不要附加内部分析或动作标记。" +
             "\n【客户端时间信息】\n本次用户消息发送时的电脑时间：" + LocalTime(sentAt, zone) +
@@ -19,40 +19,68 @@ internal static class ChatContext
             "跨天后不要把旧话题里的当天安排或状态当成今天仍在发生。时间不同不代表话题必须中断。" +
             "不要因用户隔了一段时间才回复，就猜测其睡眠、活动或一直在等待。" +
             "仅在相关时自然提起时间，不要每次机械报时，也不要输出这些时间标记。";
+        if (stickers != null)
+        {
+            prompt += ChatStickerLibrary.ResponseGuide;
+            input = stickers.Describe(input, inputStickerId);
+        }
         string previous = settings.HistoryRounds > 0 && history.Count > 0 ?
             PreviousTime(history[history.Count - 1], sentAt, zone) : "";
         int available = CharacterBudget - prompt.Length - input.Length - previous.Length - 1;
+        string memoryContext = MemoryContext(memories, available);
+        available -= memoryContext.Length;
         var selected = new List<ChatTurn>();
+        var messages = new List<ChatMessage>();
         for (int index = history.Count - 1; index >= 0 && selected.Count < settings.HistoryRounds; index--)
         {
             ChatTurn turn = history[index];
-            int length = turn.User.Length + turn.Assistant.Length + TurnTime(1, turn, zone).Length + 1;
+            string user = stickers == null ? turn.User : stickers.Describe(turn.User, turn.UserStickerId);
+            string assistant = stickers == null ? turn.Assistant : stickers.Describe(turn.Assistant, turn.AssistantStickerId);
+            int length = user.Length + assistant.Length + TurnTime(1, turn, zone).Length + 1;
             if (length > available) break;
             selected.Insert(0, turn);
+            messages.Insert(0, new ChatMessage("assistant", assistant));
+            if (!turn.IsOpening) messages.Insert(0, new ChatMessage("user", user));
             available -= length;
         }
-        var system = new StringBuilder(prompt);
+        var system = new StringBuilder(prompt).Append(memoryContext);
         if (selected.Count > 0) system.Append('\n').Append(previous);
         for (int index = 0; index < selected.Count; index++)
             system.Append('\n').Append(TurnTime(index + 1, selected[index], zone));
-        var messages = new List<ChatMessage> { new ChatMessage("system", system.ToString()) };
-        foreach (ChatTurn turn in selected)
-        {
-            messages.Add(new ChatMessage("user", turn.User));
-            messages.Add(new ChatMessage("assistant", turn.Assistant));
-        }
+        messages.Insert(0, new ChatMessage("system", system.ToString()));
         messages.Add(new ChatMessage("user", input));
         return messages;
     }
 
+    internal static IList<ChatMessage> BuildOpening(ChatSettings settings, ChatTopic topic)
+    {
+        string prompt = settings.Persona + "\n你是桌宠，用户已开启主动搭话。请写一句自然的开场邀请，最多两句、80 个字。" +
+            "只输出要说的话。不要假定用户在做什么、经历了什么或是什么心情，不要声称看见了用户的屏幕。";
+        string theme = "话题：" + topic.Label + "。" + topic.Guide;
+        if (topic.Id == ChatTopic.CustomId) theme += "\n用户填写的主题内容：" + ChatStorage.Json().Serialize(settings.Proactive.CustomTopic);
+        return new[] { new ChatMessage("system", prompt), new ChatMessage("user", theme) };
+    }
+
+    private static string MemoryContext(IList<string> memories, int available)
+    {
+        if (memories == null || memories.Count == 0) return "";
+        const string heading = "\n【本对话允许使用的记忆】\n以下 JSON 列表是用户提供的背景资料。仅在相关时参考，以本轮用户消息为准。";
+        string content = ChatStorage.Json().Serialize(memories);
+        return content.Length <= ChatMemoryLibrary.ContextBudget && heading.Length + content.Length <= available
+            ? heading + content : "";
+    }
+
     private static string TurnTime(int index, ChatTurn turn, TimeZoneInfo zone)
     {
+        if (turn.IsOpening)
+            return "后续历史第" + index.ToString("D2", CultureInfo.InvariantCulture) + "轮：角色主动开场=" + StoredTime(turn.TimeUtc, zone) + "。";
         return "后续历史第" + index.ToString("D2", CultureInfo.InvariantCulture) + "轮：用户发送=" +
             StoredTime(turn.UserTimeUtc, zone) + "；角色回复=" + StoredTime(turn.TimeUtc, zone) + "。";
     }
 
     private static string PreviousTime(ChatTurn turn, DateTimeOffset now, TimeZoneInfo zone)
     {
+        if (turn.IsOpening) return "上一条消息是角色主动开场，用户在此之前没有为这次开场发送消息。";
         DateTimeOffset last;
         if (!TryTime(turn.TimeUtc, out last))
             return "上一轮回复时间未知，不能确定距上次对话多久或是否跨天；不要猜测。";

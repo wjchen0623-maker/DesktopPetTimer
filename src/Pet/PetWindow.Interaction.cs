@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -89,6 +88,7 @@ internal sealed partial class PetWindow
         }
         animationSettingsPanel = new IdleAnimationSettingsPanel(idleAnimationEnabled, idleMinimumMinutes, idleMaximumMinutes,
             SetIdleAnimationEnabled, SetIdleAnimationInterval);
+        PopulateActionChoices();
         var dialog = new TimerDialog(deadline.HasValue ? lastDuration : defaultDuration, deadline.HasValue, alwaysOnTop, playSound,
             SetLayer, delegate(bool value) { playSound = value; SavePreferences(); }, OpenAppearance,
             alertEffect, SetEffect, PreviewEffect, scalePercent, SetScalePercent,
@@ -215,7 +215,7 @@ internal sealed partial class PetWindow
             appearanceDialog.Activate();
             return;
         }
-        appearanceDialog = new AppearanceDialog(appearance, SetAppearance)
+        appearanceDialog = new AppearanceDialog(appearance, SetAppearance,characters,startupEntrance,SetStartupEntrance)
         {
             Owner = (Window)settingsDialog ?? this
         };
@@ -233,11 +233,7 @@ internal sealed partial class PetWindow
         if (settingsDialog != null) settingsDialog.Close();
         try
         {
-            if (chat == null)
-            {
-                chat = new ChatController(this, ChatAnchor, Path.Combine(Path.GetDirectoryName(preferencesPath), "Chat"));
-                if (alerting) chat.SetAlertActive(true);
-            }
+            EnsureChatController();
             if (configure) chat.OpenSettings();
             else chat.Open();
         }

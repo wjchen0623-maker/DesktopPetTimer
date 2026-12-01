@@ -17,6 +17,7 @@ internal sealed class PetPoseRenderer
     private readonly Matrix[] inverses;
     private readonly MatrixTransform[] backTransforms, frontTransforms;
     internal bool IsVisible { get; private set; }
+    private PetLayeredDrawing layers;
 
     internal PetPoseRenderer()
     {
@@ -70,12 +71,22 @@ internal sealed class PetPoseRenderer
 
     internal void Show(PetAnimationFrame frame, Image sprite, PetCrossFadeEffect transition)
     {
-        backImage.ImageSource = frame.PreviousImage ?? frame.Image; frontImage.ImageSource = frame.Image;
-        bool blending = frame.PreviousImage != null && frame.PreviousImage != frame.Image;
+        if (frame.Layers != null)
+        {
+            if (layers == null || layers.Rig != frame.Layers) layers = new PetLayeredDrawing(frame.Layers);
+            layers.Show(frame.LayerTime, sprite, transition);
+            IsVisible = true;
+            return;
+        }
+        bool hasPrevious = frame.PreviousImage != null && frame.PreviousImage != frame.Image;
+        bool showPrevious = hasPrevious && frame.Blend <= 0;
+        bool blending = hasPrevious && frame.Blend > 0 && frame.Blend < 1;
+        frontImage.ImageSource = showPrevious ? frame.PreviousImage : frame.Image;
+        backImage.ImageSource = blending ? frame.PreviousImage : null;
         if (blending) { transition.Previous = previousBrush; transition.Amount = frame.Blend; }
         else transition.Reset();
-        MapPoints(frame, frame.ImageScreen, blending, moved);
-        if (blending) MapPoints(frame, frame.PreviousScreen, true, previous);
+        MapPoints(frame, showPrevious, moved);
+        if (blending) MapPoints(frame, true, previous);
         for (int i = 0; i < inverses.Length; i++)
         {
             if (blending) backTransforms[i].Matrix = TriangleMatrix(previous, i);
@@ -87,23 +98,19 @@ internal sealed class PetPoseRenderer
     {
         return Matrix.Multiply(inverses[i], Basis(moved[indices[i * 3]], moved[indices[i * 3 + 1]], moved[indices[i * 3 + 2]]));
     }
-    private void MapPoints(PetAnimationFrame frame, Rect? sourceScreen, bool align, Point[] moved)
+    private void MapPoints(PetAnimationFrame frame, bool usePrevious, Point[] moved)
     {
-        double dx = 0, dy = 0;
-        if (align && sourceScreen.HasValue)
-        {
-            Rect from = frame.Motion.Map(sourceScreen.Value), to = frame.Screen;
-            dx = to.X + to.Width / 2 - from.X - from.Width / 2;
-            dy = to.Y + to.Height / 2 - from.Y - from.Height / 2;
-        }
+        bool isRest = frame.ImageIsRest != usePrevious;
+        double weight = usePrevious ? frame.PoseProgress : 1 - frame.PoseProgress;
         for (int i = 0; i < points.Length; i++)
         {
-            Point p = frame.Motion.Map(new Point(points[i].X / 1024, points[i].Y / 1536));
-            double upper = 1 - PetPoseMotion.Smooth((points[i].Y / 1536 - .52) / .42);
-            moved[i] = new Point((p.X + dx * upper) * 1024, (p.Y + dy * upper) * 1536);
+            Point p = new Point(points[i].X / 1024, points[i].Y / 1536);
+            if (frame.Alignment != null) p = frame.Alignment.Map(p, isRest, weight);
+            p = frame.Motion.Map(p);
+            moved[i] = new Point(p.X * 1024, p.Y * 1536);
         }
     }
-    internal void Hide(Image sprite)
+    internal void Hide()
     {
         IsVisible = false; backImage.ImageSource = frontImage.ImageSource = null;
     }

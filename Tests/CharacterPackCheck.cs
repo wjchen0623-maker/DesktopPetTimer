@@ -1,0 +1,184 @@
+using System;
+using System.Diagnostics;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+internal static class CharacterPackCheck
+{
+    const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    static object Get(object target,string field) { return target.GetType().GetField(field,Flags).GetValue(target); }
+    static object Call(object target,string method,params object[] args)
+    {
+        return target.GetType().GetMethod(method,Flags,null,args.Select(a=>a.GetType()).ToArray(),null).Invoke(target,args);
+    }
+    static void Require(bool ok,string message) { if (!ok) throw new InvalidOperationException(message); }
+    static void Pump(int ms)
+    {
+        var clock = Stopwatch.StartNew();
+        do {
+            var frame = new DispatcherFrame();
+            Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background,new Action(delegate { frame.Continue = false; }));
+            Dispatcher.PushFrame(frame); Thread.Sleep(4);
+        } while (clock.ElapsedMilliseconds < ms);
+    }
+
+    [STAThread] static int Main()
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        try { Run(); app.Shutdown(); return 0; }
+        catch (Exception e) { Console.Error.WriteLine(e); app.Shutdown(); return 1; }
+    }
+
+    static void Run()
+    {
+        string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"characters-test");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder,"reader.petpack"), bad = Path.Combine(folder,"bad.petpack");
+        string prefs = Path.Combine(folder,"settings.txt");
+        File.WriteAllLines(prefs,new[] {"True","False","portrait-original","0","100","False","0","False"});
+        Fixture(path,"书房",false);
+        Fixture(bad,"损坏包",true);
+        string installedFolder = Path.Combine(folder,"Characters");
+        Directory.CreateDirectory(installedFolder);
+        Fixture(Path.Combine(installedFolder,"pack-archivist.petpack"),"青栞",false,"archivist");
+        var pet = new PetWindow(prefs); pet.Show(); Pump(20);
+        var animator = (PetIdleAnimator)Get(pet,"idleAnimator");
+        var lib = (PetCharacterLibrary)Get(pet,"characters");
+        int bundledCount = PetAppearance.All.Length;
+        Require(!animator.IsPlaying && lib.Appearances.Count()==bundledCount &&
+            ((PetAppearance)Get(pet,"appearance")).Id=="portrait-original","Old preferences start in the original standing pose");
+        Require(!lib.Issues.Any() && lib.Find("pack:archivist/archivist").Id=="archivist",
+            "A previously imported role now resolves to the bundled pose without a duplicate or load error");
+        Call(pet,"StartCountdown",TimeSpan.FromMinutes(3));
+        object deadline = Get(pet,"deadline");
+        Gallery(pet,delegate(AppearanceDialog dialog)
+        {
+            var roles = (ComboBox)Get(dialog,"character");
+            var styles = (ComboBox)Get(dialog,"style");
+            var poses = (ComboBox)Get(dialog,"expression");
+            foreach (var role in PetAppearance.All.Select(p => p.Character).Distinct())
+            {
+                Require(roles.Items.Contains(role),"Bundled role appears in the selector: " + role.id);
+                roles.SelectedItem = role;
+                foreach (var look in role.Appearances)
+                {
+                    styles.SelectedItem = look.Style;
+                    poses.SelectedItem = look;
+                    Require(ReferenceEquals(Get(pet,"appearance"),look) && ReferenceEquals(((Image)Get(pet,"sprite")).Source,look.Image) &&
+                        ReferenceEquals(((Image)Get(dialog,"preview")).Source,look.Image),"Show selected bundled pose: " + look.Id);
+                    Require(File.ReadAllLines(prefs)[2] == look.Id && ReferenceEquals(lib.Find(look.Id),look),
+                        "Saved selection resolves to the same bundled pose: " + look.Id);
+                }
+            }
+        });
+        Require(deadline.Equals(Get(pet,"deadline")),"Switching bundled roles preserves the countdown");
+        Gallery(pet,delegate(AppearanceDialog dialog)
+        {
+            Require(dialog.ImportPack(path),"Import through gallery");
+            var installed = (PetAppearance)Get(pet,"appearance");
+            Require(installed.Id=="pack:reader/archivist" && installed.Character.name=="书房","Select installed role immediately");
+            Call(pet,"SetActionIncluded",installed.IdleActions[0],false);
+            Require(!dialog.ImportPack(bad) && ReferenceEquals(Get(pet,"appearance"),installed),"Bad update leaves current role live");
+            Fixture(path,"书房修订",false);
+            Require(dialog.ImportPack(path) && lib.Appearances.Count()==bundledCount+1 && ((PetAppearance)Get(pet,"appearance")).Character.name=="书房修订",
+                "Reimport replaces the matching ID once");
+        });
+        var selected = (PetAppearance)Get(pet,"appearance");
+        Require(deadline.Equals(Get(pet,"deadline")),"Import and update preserve countdown");
+        Require(!animator.PlayNow(),"Reimport preserves a previously excluded action");
+        Require(animator.PlayNow(selected.IdleActions[0].Clip),"Imported rig can play");
+        Pump(250);
+        Require(((PetAnimationFrame)Get(pet,"idleFrame")).Layers != null,"External textures use the layered renderer");
+        animator.Cancel();
+        Require(ReferenceEquals(((Image)Get(pet,"sprite")).Source,selected.Image),"Cancelling restores exact imported still");
+        string generated = Environment.GetEnvironmentVariable("DESKTOP_PET_TEST_PACK");
+        if (!string.IsNullOrEmpty(generated))
+        {
+            Gallery(pet,delegate(AppearanceDialog d)
+            {
+                Require(d.ImportPack(generated),"Source-image generator pack imports");
+                var selector = (ComboBox)Get(d,"expression");
+                Require(selector.Items.Count==2,"Both generated poses appear in the gallery");
+                selector.SelectedIndex=1;
+                Require(!((PetAppearance)Get(pet,"appearance")).SupportsIdleAnimation,"Selecting a static pose updates the pet");
+                selector.SelectedIndex=0;
+                d.UpdateLayout();
+                var bitmap = new RenderTargetBitmap((int)Math.Ceiling(d.ActualWidth),(int)Math.Ceiling(d.ActualHeight),96,96,PixelFormats.Pbgra32);
+                bitmap.Render(d);
+                var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                using (var shot = File.Create(Path.Combine(folder,"gallery.png"))) encoder.Save(shot);
+            });
+            var sample = (PetAppearance)Get(pet,"appearance");
+            Require(sample.Character.Appearances.Length==2 && animator.PlayNow(sample.IdleActions[0].Clip),"Generated role exposes both poses and a playable greeting");
+            Pump(220); animator.Cancel();
+            Call(pet,"SetAppearance",sample.Character.Appearances[1]);
+            Require(!animator.PlayNow() && (bool)Call(pet,"PlayEntrance"),"Static-only pose still supports its character entrance");
+            animator.Cancel(); Call(pet,"SetAppearance",selected);
+        }
+        Call(pet,"SetStartupEntrance",true);
+        pet.Close();
+        File.WriteAllBytes(Path.Combine(folder,"Characters","broken.petpack"),new byte[] {1,2,3});
+        pet = new PetWindow(prefs); pet.Show();
+        animator = (PetIdleAnimator)Get(pet,"idleAnimator");
+        selected = (PetAppearance)Get(pet,"appearance");
+        lib = (PetCharacterLibrary)Get(pet,"characters");
+        Require(selected.Character.name=="书房修订" && lib.Issues.Count()==1 && animator.IsPlaying,"Restart restores selected revision and runs entrance with idle disabled");
+        var sprite = (Image)Get(pet,"sprite"); var screen = (Grid)Get(pet,"screen");
+        var clip = PetIdleClip.Entrance(selected);
+        Call(pet,"ShowIdleFrame",clip.Sample(510));
+        var shift = (TranslateTransform)sprite.RenderTransform;
+        Require(ReferenceEquals(shift,screen.RenderTransform) && Math.Abs(shift.Y - .84*sprite.Height)<.01,"Digits and artwork share the exact entry offset");
+        animator.Cancel();
+        Require(shift.X==0 && shift.Y==0 && ReferenceEquals(sprite.Source,selected.Image) && !animator.PlayNow(),"Disabled selections survive update and restart");
+        Require((bool)Call(pet,"PlayEntrance"),"Entrance can be replayed");
+        Pump(clip.Duration+120);
+        Require(!animator.IsPlaying && shift.Y==0 && ReferenceEquals(sprite.Source,selected.Image),"Natural entrance returns to standing");
+        Call(pet,"StartCountdown",TimeSpan.FromSeconds(1));
+        Require((bool)Call(pet,"PlayEntrance"),"Enter during countdown"); Pump(1220);
+        Require((bool)Get(pet,"alerting") && !animator.IsPlaying && shift.Y==0,"Timer expiry preempts entrance and restores anchors");
+        pet.Close();
+        Console.WriteLine("PASS pack import, update, broken-pack isolation, persistence, scoped action choices, entrance playback, timer priority and exact restoration");
+    }
+
+    static void Gallery(PetWindow pet,Action<AppearanceDialog> run)
+    {
+        Exception error = null;
+        pet.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate
+        {
+            var dialog = (AppearanceDialog)Get(pet,"appearanceDialog");
+            try { run(dialog); } catch (Exception e) { error=e; } finally { dialog.Close(); }
+        }));
+        Call(pet,"OpenAppearance");
+        if (error != null) throw error;
+    }
+
+    static void Fixture(string path,string name,bool invalid,string id = "reader")
+    {
+        using (var file = File.Create(path))
+        using (var zip = new ZipArchive(file,ZipArchiveMode.Create))
+        {
+            string manifest;
+            using (var r = new StreamReader(AppResources.Open("Characters.archivist.pet.json"))) manifest = r.ReadToEnd();
+            var json = new JavaScriptSerializer();
+            var definition = json.Deserialize<Dictionary<string,object>>(manifest);
+            definition["id"] = id;
+            definition["name"] = name;
+            if (invalid) definition["entrance"] = "missing.json";
+            manifest = json.Serialize(definition);
+            using (var w = new StreamWriter(zip.CreateEntry("pet.json").Open())) w.Write(manifest);
+            foreach (string resource in new[]{"Archivist.png","PeekEntrance.json","ArchivistNod.json","ArchivistNod-body.png","ArchivistNod-head.png"})
+                using (var output = zip.CreateEntry(resource,CompressionLevel.NoCompression).Open())
+                using (var input = AppResources.Open(resource)) input.CopyTo(output);
+        }
+    }
+}

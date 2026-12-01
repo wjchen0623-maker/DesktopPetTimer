@@ -41,10 +41,10 @@ internal static class IdleAnimationCheck
         }
         Require(minX < .15 && maxX > .85 && minY < .03 && maxY > .97,
             "Outline must cover both hair edges, head and feet");
-        for (int i = 1; i < PetAppearance.All.Length; i++)
-            Require(PetAppearance.All[i].CardOutline == null &&
-                (PetAppearance.All[i].Id == "portrait-angry" || !PetAppearance.All[i].SupportsIdleAnimation),
-                "Outline remains limited to the original portrait; other action groups stay isolated");
+        foreach (var look in original.Character.Appearances)
+            if (look != original)
+                Require(look.CardOutline == null && (look.Id == "portrait-angry" || !look.SupportsIdleAnimation),
+                    "Sparxie's other poses keep their own action and outline settings");
 
         string prefs = Path.Combine(output, "idle-preferences.txt");
         File.WriteAllLines(prefs, new[] { "False", "False", "portrait-original", "1", "100", "False", "0" });
@@ -63,7 +63,8 @@ internal static class IdleAnimationCheck
         Require(animator.IsPlaying && ((PetPoseRenderer)Get(pet, "poseRenderer")).IsVisible, "Automatic idle trigger plays continuous clip");
         Save(pet, null, "wave-lift.png");
         Pump(280);
-        Require(animator.IsPlaying && Math.Abs(((PetAnimationFrame)Get(pet, "idleFrame")).Motion.Wave) > 0, "Wave advances continuously into raised-hand motion");
+        var lift = (PetAnimationFrame)Get(pet, "idleFrame");
+        Require(animator.IsPlaying && lift.Layers != null && lift.LayerTime > 180, "Wave advances into its articulated lift");
         Save(pet, null, "wave-out.png");
         Pump(320); Save(pet, null, "wave-in.png");
         foreach (int percent in new[] { 20, 70, 120 })

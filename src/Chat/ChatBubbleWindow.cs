@@ -13,7 +13,7 @@ internal sealed class ChatBubbleWindow : Window
     private readonly Func<PetChatAnchor> anchor;
     private readonly Action dismiss, settings, expand;
     private readonly StackPanel content;
-    private readonly TextBlock title;
+    private readonly TextBlock title, conversationTitle;
     private readonly Border normalSurface;
     private readonly ThoughtBubbleView thought;
     private readonly DispatcherTimer animation = new DispatcherTimer();
@@ -54,7 +54,12 @@ internal sealed class ChatBubbleWindow : Window
         DockPanel.SetDock(configure, Dock.Right);
         header.Children.Add(configure);
         title = new TextBlock { Text = ChatSettings.CharacterName, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-        header.Children.Add(title);
+        conversationTitle = new TextBlock { FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 6, 0) };
+        conversationTitle.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        var heading = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        heading.Children.Add(title);
+        heading.Children.Add(conversationTitle);
+        header.Children.Add(heading);
         layout.Children.Add(header);
         content = new StackPanel();
         layout.Children.Add(content);
@@ -65,7 +70,7 @@ internal sealed class ChatBubbleWindow : Window
             CornerRadius = new CornerRadius(20, 20, 20, 5), Padding = new Thickness(16, 12, 16, 14), Margin = new Thickness(8),
             Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 14, ShadowDepth = 2, Opacity = 0.4 }
         };
-        thought = new ThoughtBubbleView(async delegate { await session.SendAsync(session.LastInput); }, dismiss) { Visibility = Visibility.Collapsed };
+        thought = new ThoughtBubbleView(async delegate { await session.RetryAsync(); }, dismiss) { Visibility = Visibility.Collapsed };
         var surfaces = new Grid();
         surfaces.Children.Add(normalSurface); surfaces.Children.Add(thought); Content = surfaces;
         animation.Interval = TimeSpan.FromMilliseconds(250);
@@ -91,6 +96,16 @@ internal sealed class ChatBubbleWindow : Window
 
     internal void Display(ChatBubbleKind kind, bool focus)
     {
+        Render(kind, focus, null, null);
+    }
+
+    internal void DisplayOpening(string text, Action accept)
+    {
+        Render(ChatBubbleKind.Opening, false, text, accept);
+    }
+
+    private void Render(ChatBubbleKind kind, bool focus, string opening, Action acceptOpening)
+    {
         Kind = kind;
         bool cloud = kind == ChatBubbleKind.Thinking || kind == ChatBubbleKind.Error;
         normalSurface.Visibility = cloud ? Visibility.Collapsed : Visibility.Visible;
@@ -104,11 +119,21 @@ internal sealed class ChatBubbleWindow : Window
         if (kind == ChatBubbleKind.Error) thought.ShowFailure(session.ErrorSummary, session.Error);
         content.Children.Clear();
         input = reply = null;
-        remaining = session.Settings.AutoHideSeconds;
+        remaining = kind == ChatBubbleKind.Opening ? 30 : session.Settings.AutoHideSeconds;
         pinned = false;
         title.Text = kind == ChatBubbleKind.Input ? "和" + ChatSettings.CharacterName + "说句话" : kind == ChatBubbleKind.Error ? "这次没能回复" : ChatSettings.CharacterName + "说";
+        if (kind == ChatBubbleKind.Opening) title.Text = ChatSettings.CharacterName + "想聊两句";
+        conversationTitle.Text = session.CurrentConversation.Title;
+        conversationTitle.ToolTip = conversationTitle.Text;
         if (kind == ChatBubbleKind.Input)
         {
+            if (session.History.Count > 0)
+            {
+                content.Children.Add(ChatUi.Hint(ChatSettings.CharacterName + "上次说"));
+                var last = session.History[session.History.Count - 1];
+                AddReply(last.Assistant, 150, last.AssistantStickerId);
+                if (reply != null) reply.Margin = new Thickness(0, 0, 0, 10);
+            }
             input = ChatUi.Input(session.Draft, true, 82);
             System.Windows.Automation.AutomationProperties.SetName(input, "聊天输入");
             input.TextChanged += delegate(object sender, TextChangedEventArgs e)
@@ -119,10 +144,11 @@ internal sealed class ChatBubbleWindow : Window
                 { e.Handled = true; Send(); }
             };
             content.Children.Add(input);
+            content.Children.Add(new ChatStickerPicker(session, false));
             content.Children.Add(ChatUi.Hint(session.State == ChatState.Cancelled ? "已停止。可以修改后再发送。" : "Enter 发送 · Shift+Enter 换行"));
             var actions = new WrapPanel();
             actions.Children.Add(ChatUi.Button("发送", Send, true));
-            actions.Children.Add(ChatUi.Button("聊天记录", expand));
+            actions.Children.Add(ChatUi.Button("对话列表", expand));
             content.Children.Add(actions);
         }
         else if (cloud)
@@ -130,17 +156,27 @@ internal sealed class ChatBubbleWindow : Window
             // Thinking and failure share the cloud. Details are available on
             // hover; only a failed request exposes the retry button.
         }
+        else if (kind == ChatBubbleKind.Opening)
+        {
+            AddReply(opening, 140);
+            var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+            actions.Children.Add(ChatUi.Button("聊两句", acceptOpening, true));
+            actions.Children.Add(ChatUi.Button("稍后", dismiss));
+            content.Children.Add(actions);
+        }
         else
         {
-            reply = ChatUi.ReplyText(session.Reply, 230);
-            content.Children.Add(reply);
+            AddReply(session.Reply, 230, session.ReplyStickerId);
             var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
             actions.Children.Add(ChatUi.Button("继续聊", delegate { Display(ChatBubbleKind.Input, true); }, true));
-            actions.Children.Add(ChatUi.Button("复制", delegate { ChatUi.Copy(session.Reply); }));
+            if (!string.IsNullOrEmpty(session.Reply)) actions.Children.Add(ChatUi.Button("复制", delegate { ChatUi.Copy(session.Reply); }));
             actions.Children.Add(ChatUi.Button("展开", expand));
-            var pin = ChatUi.Button("常驻", delegate { });
-            pin.Click += delegate { pinned = !pinned; pin.Content = pinned ? "取消常驻" : "常驻"; };
-            actions.Children.Add(pin);
+            if (session.Settings.AutoHideSeconds > 0)
+            {
+                var pin = ChatUi.Button("本条常驻", delegate { });
+                pin.Click += delegate { pinned = !pinned; pin.Content = pinned ? "取消常驻" : "本条常驻"; };
+                actions.Children.Add(pin);
+            }
             content.Children.Add(actions);
         }
         if (!string.IsNullOrEmpty(session.Notice)) content.Children.Add(ChatUi.Hint(session.Notice));
@@ -150,7 +186,8 @@ internal sealed class ChatBubbleWindow : Window
         Reposition();
         clock.Restart();
         previousTick = 0;
-        if (kind == ChatBubbleKind.Thinking || (kind == ChatBubbleKind.Reply && session.Settings.AutoHideSeconds > 0)) animation.Start();
+        if (kind == ChatBubbleKind.Thinking || kind == ChatBubbleKind.Opening ||
+            (kind == ChatBubbleKind.Reply && session.Settings.AutoHideSeconds > 0)) animation.Start();
         else animation.Stop();
         if (focus && input != null)
         {
@@ -160,9 +197,20 @@ internal sealed class ChatBubbleWindow : Window
         }
     }
 
+    private void AddReply(string text, double maxHeight, string stickerId = null)
+    {
+        if (!string.IsNullOrEmpty(text))
+        {
+            reply = ChatUi.ReplyText(text, maxHeight);
+            System.Windows.Automation.AutomationProperties.SetName(reply, "火花的回复");
+            content.Children.Add(reply);
+        }
+        if (!string.IsNullOrEmpty(stickerId)) content.Children.Add(ChatUi.Sticker(session.Stickers, stickerId, 82));
+    }
+
     private async void Send()
     {
-        if (input != null) await session.SendAsync(input.Text);
+        if (input != null) await session.SendAsync(input.Text, session.DraftStickerId);
     }
 
     private void OnTick(object sender, EventArgs e)
@@ -172,7 +220,8 @@ internal sealed class ChatBubbleWindow : Window
         double elapsed = now - previousTick;
         previousTick = now;
         if (Kind == ChatBubbleKind.Thinking) thought.Tick(session.WaitElapsed.TotalSeconds);
-        if (Kind != ChatBubbleKind.Reply || session.Settings.AutoHideSeconds == 0 || pinned || IsMouseOver ||
+        bool timed = Kind == ChatBubbleKind.Opening || (Kind == ChatBubbleKind.Reply && session.Settings.AutoHideSeconds > 0);
+        if (!timed || pinned || IsMouseOver ||
             (reply != null && reply.SelectionLength > 0)) return;
         remaining -= elapsed;
         if (remaining <= 0) dismiss();
@@ -181,7 +230,7 @@ internal sealed class ChatBubbleWindow : Window
     internal void Conceal()
     {
         draftSave.Stop();
-        session.SaveDraft();
+        if (Kind != ChatBubbleKind.Opening) session.SaveDraft();
         animation.Stop();
         Hide();
     }

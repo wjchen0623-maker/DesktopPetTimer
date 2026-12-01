@@ -37,7 +37,7 @@ internal static class ThoughtBubbleCheck
             var size = new Size(ThoughtBubbleView.NaturalWidth, ThoughtBubbleView.NaturalHeight);
             CheckBounds(new Rect(ChatPlacement.Position(anchor, size, ChatBubbleKind.Thinking), size), anchor);
         }
-        Console.WriteLine("PASS thinking placement: 8 poses, 11 scales, 9 positions, four work areas including narrow/negative-coordinate monitors");
+        Console.WriteLine("PASS thinking placement: {0} poses, 11 scales, 9 positions, four work areas including narrow/negative-coordinate monitors", PetAppearance.All.Length);
     }
     static void CheckUi()
     {

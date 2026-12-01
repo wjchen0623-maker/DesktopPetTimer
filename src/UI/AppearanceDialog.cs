@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -7,15 +8,22 @@ using System.Windows.Media;
 internal sealed class AppearanceDialog : Window
 {
     private readonly ComboBox style;
+    private readonly ComboBox character;
     private readonly ComboBox expression;
     private readonly Image preview;
     private readonly Grid screen;
     private readonly TextBlock digits;
     private readonly Action<PetAppearance> apply;
+    private readonly PetCharacterLibrary library;
+    private readonly TextBlock packageStatus;
+    private bool populating;
+    private IEnumerable<PetAppearance> Looks { get { return library == null ? PetAppearance.All : library.Appearances; } }
 
-    internal AppearanceDialog(PetAppearance current, Action<PetAppearance> apply)
+    internal AppearanceDialog(PetAppearance current, Action<PetAppearance> apply, PetCharacterLibrary library = null,
+        bool startup = false, Func<bool,bool> setStartup = null)
     {
         this.apply = apply;
+        this.library = library;
         Title = "形象与表情";
         Width = 400;
         SizeToContent = SizeToContent.Height;
@@ -23,9 +31,25 @@ internal sealed class AppearanceDialog : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
         var form = new StackPanel { Margin = new Thickness(22, 18, 22, 22) };
-        DialogTheme.Apply(this, form);
+        DialogTheme.Apply(this,form);
+        form.Children.Add(new TextBlock { Text = "角色" });
+        var row = new DockPanel { Margin = new Thickness(0,5,0,10) };
+        if (library != null)
+        {
+            var import = new Button { Content = "导入角色包…", Margin = new Thickness(8,0,0,0) };
+            import.Click += delegate
+            {
+                var picker = new Microsoft.Win32.OpenFileDialog { Filter = "桌宠角色包 (*.petpack)|*.petpack" };
+                if (picker.ShowDialog(this) == true) ImportPack(picker.FileName);
+            };
+            DockPanel.SetDock(import,Dock.Right);
+            row.Children.Add(import);
+        }
+        character = new ComboBox { DisplayMemberPath = "name" };
+        row.Children.Add(character);
+        form.Children.Add(row);
         form.Children.Add(new TextBlock { Text = "人物风格" });
-        style = new ComboBox { ItemsSource = new[] { "立绘", "Q 版" }, SelectedItem = current.Style, Margin = new Thickness(0, 5, 0, 12) };
+        style = new ComboBox { Margin = new Thickness(0, 5, 0, 12) };
         form.Children.Add(style);
         form.Children.Add(new TextBlock { Text = "表情与姿势" });
         expression = new ComboBox { DisplayMemberPath = "DisplayLabel", Margin = new Thickness(0, 5, 0, 8) };
@@ -63,30 +87,81 @@ internal sealed class AppearanceDialog : Window
             Foreground = (Brush)FindResource("Muted"),
             Margin = new Thickness(0, 6, 0, 12)
         });
+        packageStatus = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        if (library != null && library.Issues.Any()) Status("有角色包未加载：" + string.Join("；",library.Issues));
+        form.Children.Add(packageStatus);
+        if (setStartup != null)
+        {
+            var entry = new CheckBox { Content = "启动时播放当前角色的入场动作", IsChecked = startup, Margin = new Thickness(0,0,0,12) };
+            entry.Click += delegate
+            {
+                bool requested = entry.IsChecked == true;
+                if (!setStartup(requested)) { entry.IsChecked = !requested; Status("入场设置未能保存。"); }
+            };
+            form.Children.Add(entry);
+        }
         var done = new Button { Content = "完成", IsCancel = true };
         done.SetResourceReference(StyleProperty, "PrimaryButton");
         form.Children.Add(done);
-        Populate(current.Label);
+        Populate(current);
         expression.SelectionChanged += delegate { ApplySelection(); };
+        character.SelectionChanged += delegate
+        {
+            var pack = character.SelectedItem as PetCharacterPack;
+            if (!populating && pack != null) Select(pack.Appearances[0]);
+        };
         style.SelectionChanged += delegate
         {
-            var selected = expression.SelectedItem as PetAppearance;
-            Populate(selected == null ? null : selected.Label);
+            if (populating || style.SelectedItem == null) return;
+            var options = ((PetCharacterPack)character.SelectedItem).Appearances.Where(a => a.Style == (string)style.SelectedItem);
+            var old = expression.SelectedItem as PetAppearance;
+            Select(options.FirstOrDefault(a => old != null && a.Label == old.Label) ?? options.First());
         };
         ShowPreview(current);
     }
 
-    private void Populate(string label)
+    private void Populate(PetAppearance look)
     {
-        var options = PetAppearance.All.Where(item => item.Style == (string)style.SelectedItem).ToArray();
-        expression.ItemsSource = options;
-        expression.SelectedItem = options.FirstOrDefault(item => item.Label == label) ?? options[0];
+        populating = true;
+        try
+        {
+            character.ItemsSource = Looks.Select(a => a.Character).Distinct().ToArray();
+            character.SelectedItem = look.Character;
+            style.ItemsSource = look.Character.Appearances.Select(a => a.Style).Distinct().ToArray();
+            style.SelectedItem = look.Style;
+            expression.ItemsSource = look.Character.Appearances.Where(a => a.Style == look.Style).ToArray();
+            expression.SelectedItem = look;
+        }
+        finally { populating = false; }
+    }
+    private void Select(PetAppearance look) { Populate(look); ApplySelection(); }
+    private void Status(string text)
+    {
+        packageStatus.Text = text;
+        packageStatus.Visibility = Visibility.Visible;
+    }
+    internal bool ImportPack(string path)
+    {
+        try
+        {
+            var old = expression.SelectedItem as PetAppearance;
+            var pack = library.Import(path);
+            Select(pack.Appearances.FirstOrDefault(p => old != null && p.Id == old.Id) ?? pack.Appearances[0]);
+            Status("已载入「" + pack.name + "」。");
+            return true;
+        }
+        catch (Exception e)
+        {
+            if (!PetCharacterLibrary.IsPackError(e)) throw;
+            Status("导入失败：" + e.Message);
+            return false;
+        }
     }
 
     private void ApplySelection()
     {
         var selected = expression.SelectedItem as PetAppearance;
-        if (selected == null) return;
+        if (selected == null || populating) return;
         ShowPreview(selected);
         apply(selected);
     }

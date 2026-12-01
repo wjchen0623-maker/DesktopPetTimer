@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -15,24 +17,41 @@ internal sealed partial class PetWindow
     private Forms.ToolStripMenuItem trayIdle, trayActions;
     private readonly Random idleRandom = new Random();
     private PetIdleAction lastIdleAction;
+    private readonly HashSet<string> disabledIdleActions = new HashSet<string>(StringComparer.Ordinal);
     private PetAppearance idleMenuAppearance;
     private PetAnimationFrame idleFrame;
     private PetActionCueWindow actionCue;
     private PetPoseRenderer poseRenderer;
+    private bool startupEntrance;
+    private MenuItem entryItem;
+    private Forms.ToolStripMenuItem trayEntry;
+    private readonly System.Windows.Media.TranslateTransform entryShift = new System.Windows.Media.TranslateTransform();
 
     private void InitializeIdleAnimation()
     {
         if (idleAnimator != null) return;
         idleAnimator = new PetIdleAnimator(CanPlayIdleAnimation, SelectIdleClip, ShowIdleFrame, RestoreIdlePose);
         idleAnimator.Configure(idleAnimationEnabled, idleMinimumMinutes, idleMaximumMinutes);
+        if (startupEntrance) PlayEntrance();
     }
 
     private void ShowIdleFrame(PetAnimationFrame frame)
     {
         idleFrame = frame;
-        PetAppearance.ArrangeImage(frame.Image, frame.Screen, sprite, screen, digits, 280, 420, 10, false);
-        if (poseRenderer == null) poseRenderer = new PetPoseRenderer();
-        poseRenderer.Show(frame, sprite, transition);
+        if (frame.EntryOffset.HasValue)
+        {
+            if (art.Clip == null) art.Clip = new System.Windows.Media.RectangleGeometry(
+                new Rect(Canvas.GetLeft(sprite),Canvas.GetTop(sprite),sprite.Width,sprite.Height));
+            entryShift.X = frame.EntryOffset.Value.X * sprite.Width;
+            entryShift.Y = frame.EntryOffset.Value.Y * sprite.Height;
+        }
+        else if (frame.IsRest) ShowStandingArt();
+        else
+        {
+            PetAppearance.ArrangeImage(frame.Image, frame.Screen, sprite, screen, digits, 280, 420, 10, false);
+            if (poseRenderer == null) poseRenderer = new PetPoseRenderer();
+            poseRenderer.Show(frame, sprite, transition);
+        }
         if (string.IsNullOrEmpty(frame.Caption) && !frame.Anger) { CloseActionCue(); return; }
         if (actionCue == null)
         {
@@ -50,9 +69,16 @@ internal sealed partial class PetWindow
     {
         CloseActionCue();
         idleFrame = null;
+        ShowStandingArt();
+    }
+
+    private void ShowStandingArt()
+    {
+        art.Clip = null;
+        entryShift.X = entryShift.Y = 0;
         transition.Reset();
         appearance.Arrange(sprite, screen, digits, 280, 420, 10);
-        if (poseRenderer != null) poseRenderer.Hide(sprite);
+        if (poseRenderer != null) poseRenderer.Hide();
     }
 
     private void CloseActionCue()
@@ -65,15 +91,24 @@ internal sealed partial class PetWindow
 
     private PetIdleClip SelectIdleClip()
     {
-        var action = PetIdleAction.Pick(appearance.IdleActions, idleRandom, lastIdleAction);
+        var eligible = appearance.IdleActions.Where(item => !disabledIdleActions.Contains(item.Id)).ToArray();
+        var action = PetIdleAction.Pick(eligible, idleRandom, lastIdleAction);
         if (action == null) return null;
         lastIdleAction = action;
         return action.Clip;
     }
 
+    private bool SetActionIncluded(PetIdleAction action, bool included)
+    {
+        bool changed = included ? disabledIdleActions.Remove(action.Id) : disabledIdleActions.Add(action.Id);
+        if (!changed || SavePreferences()) return true;
+        if (included) disabledIdleActions.Add(action.Id); else disabledIdleActions.Remove(action.Id);
+        return false;
+    }
+
     private bool CanPlayIdleAnimation()
     {
-        if (!appearance.SupportsIdleAnimation || !IsVisible || !IsEnabled || WindowState == WindowState.Minimized ||
+        if (!IsVisible || !IsEnabled || WindowState == WindowState.Minimized ||
             alerting || previewing || pressPoint.HasValue || singleClick.IsEnabled ||
             sprite.ContextMenu.IsOpen || tray.ContextMenuStrip.Visible) return false;
         // Includes timer settings, character gallery and chat/settings windows.
@@ -84,6 +119,30 @@ internal sealed partial class PetWindow
     private void CancelIdleAnimation()
     {
         if (idleAnimator != null) idleAnimator.Cancel();
+    }
+
+    private bool PlayEntrance()
+    {
+        if (idleAnimator == null || appearance.Character.Entry == null || !CanPlayIdleAnimation()) return false;
+        return idleAnimator.PlayNow(PetIdleClip.Entrance(appearance));
+    }
+
+    private void QueueEntrance()
+    {
+        var requested = appearance;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
+        {
+            if (appearance == requested) PlayEntrance();
+        }));
+    }
+
+    private bool SetStartupEntrance(bool value)
+    {
+        bool previous = startupEntrance;
+        startupEntrance = value;
+        if (SavePreferences()) return true;
+        startupEntrance = previous;
+        return false;
     }
 
     private void PreviewIdleAction(PetIdleAction action)
@@ -130,6 +189,8 @@ internal sealed partial class PetWindow
         if (animationSettingsPanel != null) animationSettingsPanel.SetEnabledState(idleAnimationEnabled);
         if (idleMenuAppearance == appearance) return;
         idleMenuAppearance = appearance;
+        entryItem.IsEnabled = trayEntry.Enabled = appearance.Character.Entry != null;
+        if (animationSettingsPanel != null) PopulateActionChoices();
         actionsItem.Items.Clear();
         while (trayActions.DropDownItems.Count > 0)
         {
@@ -150,5 +211,10 @@ internal sealed partial class PetWindow
             trayItem.ForeColor = trayActions.Owner.ForeColor;
             trayActions.DropDownItems.Add(trayItem);
         }
+    }
+
+    private void PopulateActionChoices()
+    {
+        animationSettingsPanel.SetActions(appearance, action => !disabledIdleActions.Contains(action.Id), SetActionIncluded);
     }
 }

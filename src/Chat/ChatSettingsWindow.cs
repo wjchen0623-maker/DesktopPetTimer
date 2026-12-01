@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -13,6 +14,9 @@ internal sealed class ChatSettingsWindow : Window
     private readonly ComboBox mode, availableModels;
     private readonly TextBlock status;
     private readonly Button fetch, test;
+    private readonly CheckBox proactiveEnabled;
+    private readonly Dictionary<string, CheckBox> proactiveTopics = new Dictionary<string, CheckBox>();
+    private readonly TextBox proactiveInterval, proactiveLimit, quietStart, quietEnd, customTopic;
     private readonly IChatModelClient modelClient;
     private readonly Action<ChatSettings> save;
     private CancellationTokenSource operation;
@@ -62,10 +66,53 @@ internal sealed class ChatSettingsWindow : Window
         body.Children.Add(mode);
         var numbers = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = new Thickness(0, 10, 0, 0) };
         rounds = AddNumber(numbers, "携带历史（轮）", settings.HistoryRounds);
-        hideSeconds = AddNumber(numbers, "气泡停留（秒）", settings.AutoHideSeconds);
+        hideSeconds = AddNumber(numbers, "回复停留（秒）", settings.AutoHideSeconds);
         timeout = AddNumber(numbers, "请求超时（秒）", settings.TimeoutSeconds);
+        rounds.ToolTip = "每次发给模型的近期对话，可填 0–20 轮。";
+        timeout.ToolTip = "等待模型回复的最长时间，可填 10–180 秒。";
         body.Children.Add(numbers);
-        body.Children.Add(ChatUi.Hint("历史 0–20 轮；气泡 0–600 秒，0 表示常驻；超时 10–180 秒。\n鼠标停留或选中文字时，回复气泡暂停自动收起。"));
+        var replyDisplay = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
+        var keepReply = ChatUi.Button("一直显示", delegate { hideSeconds.Text = "0"; });
+        keepReply.VerticalAlignment = VerticalAlignment.Center;
+        keepReply.ToolTip = "把回复停留时间设为 0，保存后生效";
+        DockPanel.SetDock(keepReply, Dock.Right);
+        replyDisplay.Children.Add(keepReply);
+        replyDisplay.Children.Add(ChatUi.Hint("回复填 0 一直显示，填 1–600 秒自动收起。\n鼠标停留或选中文字时暂停计时。"));
+        body.Children.Add(replyDisplay);
+        var proactiveOptions = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 8) };
+        var proactiveOptionsButton = ChatUi.Button("展开话题与主动搭话", delegate
+        {
+            proactiveOptions.Visibility = proactiveOptions.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        });
+        proactiveOptions.IsVisibleChanged += delegate
+        {
+            proactiveOptionsButton.Content = proactiveOptions.Visibility == Visibility.Visible ? "收起话题与主动搭话" : "展开话题与主动搭话";
+        };
+        proactiveOptionsButton.HorizontalAlignment = HorizontalAlignment.Left;
+        proactiveOptionsButton.Margin = new Thickness(0, 8, 0, 6);
+        body.Children.Add(proactiveOptionsButton);
+        body.Children.Add(proactiveOptions);
+        var proactive = settings.Proactive;
+        proactiveEnabled = new CheckBox { Content = "开启桌宠主动搭话", IsChecked = proactive.Enabled, Margin = new Thickness(0, 4, 0, 2) };
+        proactiveOptions.Children.Add(proactiveEnabled);
+        proactiveOptions.Children.Add(ChatUi.Hint("开启后，空闲时会发起模型请求，可能消耗 API 额度。失败及取消的尝试也计入每日请求上限。"));
+        var frequency = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 5, 0, 6) };
+        proactiveInterval = AddNumber(frequency, "空闲间隔（分）", proactive.IntervalMinutes);
+        proactiveLimit = AddNumber(frequency, "每天最多请求（次）", proactive.DailyLimit);
+        quietStart = AddNumber(frequency, "免打扰开始（时）", proactive.QuietStartHour);
+        quietEnd = AddNumber(frequency, "免打扰结束（时）", proactive.QuietEndHour);
+        proactiveOptions.Children.Add(frequency);
+        proactiveOptions.Children.Add(ChatUi.Hint("免打扰按电脑本地时间计算。开始和结束设为同一小时可关闭免打扰。"));
+        var topics = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
+        foreach (var topic in ChatTopic.All)
+        {
+            var choice = new CheckBox { Content = topic.Label, IsChecked = proactive.Topics.Contains(topic.Id), Margin = new Thickness(0, 4, 6, 4) };
+            proactiveTopics.Add(topic.Id, choice);
+            topics.Children.Add(choice);
+        }
+        proactiveOptions.Children.Add(topics);
+        customTopic = AddField(proactiveOptions, "自定义话题内容", proactive.CustomTopic, 38);
+        customTopic.MaxLength = ChatTopic.CustomLimit;
         body.Children.Add(ChatUi.Hint("本次输入、人设、近期记录及电脑时间/时区会发送到配置的接口。聊天记录保存在本机，密钥由当前 Windows 用户加密保存。"));
         status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) };
         status.SetResourceReference(TextBlock.ForegroundProperty, "Error");
@@ -106,9 +153,21 @@ internal sealed class ChatSettingsWindow : Window
             !int.TryParse(string.IsNullOrWhiteSpace(hideSeconds.Text) ? "0" : hideSeconds.Text, out hide) ||
             !int.TryParse(timeout.Text, out seconds)) throw new ChatException("历史轮数、停留时间和超时需要填写整数。");
         var settings = new ChatSettings { ServiceUrl = address.Text.Trim(), ApiKey = key.Password.Trim(), Model = modelName.Text.Trim(),
-            Persona = persona.Text.Trim(), HistoryRounds = history, AutoHideSeconds = hide, TimeoutSeconds = seconds, FullWindow = mode.SelectedIndex == 1 };
+            Persona = persona.Text.Trim(), HistoryRounds = history, AutoHideSeconds = hide, TimeoutSeconds = seconds, FullWindow = mode.SelectedIndex == 1,
+            Proactive = ReadProactive() };
         settings.Validate(false);
         return settings;
+    }
+
+    private ChatProactiveSettings ReadProactive()
+    {
+        int interval, limit, start, end;
+        if (!int.TryParse(proactiveInterval.Text, out interval) || !int.TryParse(proactiveLimit.Text, out limit) ||
+            !int.TryParse(quietStart.Text, out start) || !int.TryParse(quietEnd.Text, out end))
+            throw new ChatException("请用整数填写主动搭话间隔、每日上限和免打扰时段。");
+        return new ChatProactiveSettings { Enabled = proactiveEnabled.IsChecked == true, IntervalMinutes = interval, DailyLimit = limit,
+            QuietStartHour = start, QuietEndHour = end, CustomTopic = customTopic.Text.Trim(),
+            Topics = proactiveTopics.Where(item => item.Value.IsChecked == true).Select(item => item.Key).ToArray() };
     }
 
     private async void RunConnection(bool conversation)

@@ -1,0 +1,19 @@
+{
+  "version": 1, "id": "sparxie", "name": "火花", "entrance": "PeekEntrance.json",
+  "poses": [
+    { "id": "portrait-original", "style": "立绘", "label": "原始表情 · 双手捧着", "image": "Pet.png", "screen": [0.3714,0.2929,0.2571,0.0548], "head": [0.5,0.15], "outline": true,
+      "actions": [{ "id": "portrait-original-wave", "label": "微笑挥手", "rig": "Wave.json" }] },
+    { "id": "portrait-happy", "style": "立绘", "label": "开心 · 举过头顶", "image": "PortraitHappy.png", "screen": [0.3564,0.0293,0.2852,0.0586], "head": [0.5,0.27], "idleMotion": "bounce" },
+    { "id": "portrait-angry", "style": "立绘", "label": "生气 · 叉腰悬挂", "image": "PortraitAngry.png", "screen": [0.3789,0.3034,0.2422,0.0508], "head": [0.5,0.15], "idleMotion": "shake",
+      "actions": [
+        { "id": "portrait-angry-stomp", "label": "生气跺脚", "builtin": "stomp" },
+        { "id": "portrait-angry-point", "label": "指人质问 · 别摸鱼", "builtin": "point" },
+        { "id": "portrait-angry-encourage", "label": "俯身鼓劲 · 打起精神", "builtin": "encourage" }
+      ] },
+    { "id": "portrait-uneasy", "style": "立绘", "label": "不安 · 抱臂斜挎", "image": "PortraitUneasy.png", "screen": [0.3730,0.4160,0.2412,0.0508], "head": [0.5,0.15], "idleMotion": "sway" },
+    { "id": "chibi-original", "style": "Q 版", "label": "原始表情 · 双手捧着", "image": "ChibiStanding.png", "screen": [0.410,0.452,0.181,0.057], "head": [0.5,0.27] },
+    { "id": "chibi-happy", "style": "Q 版", "label": "开心 · 举过头顶", "image": "ChibiHappy.png", "screen": [0.2868,0.0438,0.4283,0.0943], "head": [0.5,0.34], "idleMotion": "bounce" },
+    { "id": "chibi-angry", "style": "Q 版", "label": "生气 · 叉腰悬挂", "image": "ChibiAngry.png", "screen": [0.3988,0.4872,0.2039,0.0642], "head": [0.5,0.27], "idleMotion": "shake" },
+    { "id": "chibi-uneasy", "style": "Q 版", "label": "不安 · 抱臂斜挎", "image": "ChibiUneasy.png", "screen": [0.3545,0.5033,0.2930,0.0553], "head": [0.5,0.27], "idleMotion": "sway" }
+  ]
+}

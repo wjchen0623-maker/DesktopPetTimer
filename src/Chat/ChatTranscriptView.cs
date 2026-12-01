@@ -8,7 +8,7 @@ internal sealed class ChatTranscriptView : StackPanel
     private int renderedCount = -1;
     private ChatTurn lastRendered;
     private StackPanel pending;
-    private string pendingText;
+    private string pendingText, pendingSticker;
 
     internal bool Refresh(ChatSession session)
     {
@@ -25,25 +25,26 @@ internal sealed class ChatTranscriptView : StackPanel
             {
                 if (renderedCount == 0) Children.Clear();
                 else if (count > 100) Children.RemoveAt(0);
-                AddTurn(last);
+                AddTurn(session.Stickers, last);
             }
             else
             {
                 Children.Clear();
                 if (count == 0) Children.Add(ChatUi.Hint("聊天记录会出现在这里。可以从一句问候开始。"));
-                for (int i = Math.Max(0, count - 100); i < count; i++) AddTurn(history[i]);
+                for (int i = Math.Max(0, count - 100); i < count; i++) AddTurn(session.Stickers, history[i]);
             }
             renderedCount = count;
             lastRendered = last;
         }
         if (session.Busy)
         {
-            if (pending == null || pendingText != session.LastInput)
+            if (pending == null || pendingText != session.LastInput || pendingSticker != session.LastInputStickerId)
             {
                 RemovePending();
                 pending = new StackPanel();
                 pendingText = session.LastInput;
-                AddMessage(pending, "我", pendingText);
+                pendingSticker = session.LastInputStickerId;
+                AddMessage(pending, session.Stickers, "我", pendingText, pendingSticker);
                 Children.Add(pending);
                 changed = true;
             }
@@ -55,22 +56,25 @@ internal sealed class ChatTranscriptView : StackPanel
     private void RemovePending()
     {
         if (pending != null) Children.Remove(pending);
-        pending = null; pendingText = null;
+        pending = null; pendingText = pendingSticker = null;
     }
 
-    private void AddTurn(ChatTurn turn)
+    private void AddTurn(ChatStickerLibrary library, ChatTurn turn)
     {
         var panel = new StackPanel();
-        AddMessage(panel, "我", turn.User);
-        AddMessage(panel, ChatSettings.CharacterName, turn.Assistant);
+        if (turn.ConflictedFromId != null) panel.Children.Add(ChatUi.Hint("同步冲突副本"));
+        if (!turn.IsOpening) AddMessage(panel, library, "我", turn.User, turn.UserStickerId);
+        AddMessage(panel, library, turn.IsOpening ? ChatSettings.CharacterName + " · 主动搭话" : ChatSettings.CharacterName,
+            turn.Assistant, turn.AssistantStickerId);
         Children.Add(panel);
     }
 
-    private static void AddMessage(Panel panel, string name, string text)
+    private static void AddMessage(Panel panel, ChatStickerLibrary library, string name, string text, string stickerId)
     {
         var label = new TextBlock { Text = name, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 3) };
         label.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
         panel.Children.Add(label);
-        panel.Children.Add(ChatUi.ReplyText(text, double.PositiveInfinity));
+        if (!string.IsNullOrEmpty(text)) panel.Children.Add(ChatUi.ReplyText(text, double.PositiveInfinity));
+        if (!string.IsNullOrEmpty(stickerId)) panel.Children.Add(ChatUi.Sticker(library, stickerId, 82));
     }
 }

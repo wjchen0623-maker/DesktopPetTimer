@@ -60,7 +60,7 @@ internal static class ScalingCheck
                     Require(deadline.Equals(Get(pet, "deadline")), "Scaling must preserve active deadline");
                 }
             }
-            Console.WriteLine("PASS all 8 appearances at all 11 sizes: uniform artwork/timer scaling, hit testing, anchors and active countdown");
+            Console.WriteLine("PASS all {0} appearances at all 11 sizes: uniform artwork/timer scaling, hit testing, anchors and active countdown", PetAppearance.All.Length);
 
             var dialog = new TimerDialog(TimeSpan.FromHours(3), true, false, false,
                 delegate { }, delegate { }, delegate { }, AlertEffect.Cards, delegate { }, delegate { },

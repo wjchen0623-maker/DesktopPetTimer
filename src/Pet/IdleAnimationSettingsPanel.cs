@@ -10,6 +10,8 @@ internal sealed class IdleAnimationSettingsPanel : StackPanel
     private readonly ToggleButton enabledToggle;
     private readonly TextBox minimum, maximum;
     private readonly TextBlock status;
+    private readonly StackPanel choices = new StackPanel();
+    private readonly Expander actionGroup = new Expander { Header = "参与自动播放的动作", Margin = new Thickness(0, 5, 0, 0) };
     private readonly Func<bool, bool> changeEnabled;
     private readonly Func<int, int, bool> saveInterval;
     private bool enabled;
@@ -50,6 +52,25 @@ internal sealed class IdleAnimationSettingsPanel : StackPanel
         save.Click += delegate { SaveInterval(); };
         status = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0) };
         Children.Add(status);
+        actionGroup.Content = choices;
+        Children.Add(actionGroup);
+    }
+
+    internal void SetActions(PetAppearance appearance, Func<PetIdleAction,bool> included, Func<PetIdleAction,bool,bool> save)
+    {
+        choices.Children.Clear();
+        actionGroup.Visibility = appearance.SupportsIdleAnimation ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var action in appearance.IdleActions)
+        {
+            var selected = action;
+            var check = new CheckBox { Content = selected.Label, IsChecked = included(selected), Margin = new Thickness(8,3,0,2) };
+            check.Click += delegate
+            {
+                if (save(selected, check.IsChecked == true)) status.Visibility = Visibility.Collapsed;
+                else { check.IsChecked = included(selected); ShowStatus("动作选择未能保存。", true); }
+            };
+            choices.Children.Add(check);
+        }
     }
 
     internal void SetEnabledState(bool value)

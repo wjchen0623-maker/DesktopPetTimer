@@ -8,7 +8,7 @@ internal sealed class PetChatAnchor
     internal bool Topmost;
 }
 
-internal enum ChatBubbleKind { Input, Thinking, Reply, Error }
+internal enum ChatBubbleKind { Input, Thinking, Reply, Error, Opening }
 
 internal static class ChatPlacement
 {

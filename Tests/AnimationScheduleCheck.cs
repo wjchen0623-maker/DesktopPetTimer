@@ -43,6 +43,20 @@ internal static class AnimationScheduleCheck
         var minimum = (TextBox)Get(panel, "minimum"); var maximum = (TextBox)Get(panel, "maximum");
         var status = (TextBlock)Get(panel, "status");
         Require(toggle.IsChecked == true && minimum.Text == "10" && maximum.Text == "60", "Visible defaults and animation switch");
+        var picks = ((StackPanel)Get(panel,"choices")).Children.OfType<CheckBox>().ToArray();
+        Require(picks.Length == 3 && picks.All(box => box.IsChecked == true), "Legacy users start with the complete action group");
+        foreach (var box in picks) typeof(ToggleButton).GetMethod("OnClick",Flags).Invoke(box,null);
+        var select = typeof(PetWindow).GetMethod("SelectIdleClip",Flags);
+        Require(select.Invoke(pet,null) == null, "An empty selection cannot auto-play");
+        typeof(ToggleButton).GetMethod("OnClick",Flags).Invoke(picks[1],null);
+        Require(ReferenceEquals(select.Invoke(pet,null),PetAppearance.Find("portrait-angry").IdleActions[1].Clip),
+            "The scheduler only uses the selected action");
+        var reopened = new PetWindow(prefs);
+        Require(ReferenceEquals(select.Invoke(reopened,null),PetAppearance.Find("portrait-angry").IdleActions[1].Clip),
+            "Per-action selection survives restart");
+        reopened.Close();
+        foreach (var box in picks.Where(box => box.IsChecked == false))
+            typeof(ToggleButton).GetMethod("OnClick",Flags).Invoke(box,null);
         panel.BringIntoView(); Pump(30); Save(dialog, "animation-settings.png");
         typeof(ToggleButton).GetMethod("OnClick", Flags).Invoke(toggle, null);
         Require(!timer.IsEnabled && !animator.Enabled && toggle.IsChecked == false &&

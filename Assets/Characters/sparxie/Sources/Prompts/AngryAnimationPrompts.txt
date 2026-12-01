@@ -1,10 +1,10 @@
 2026-11-24 生气动作组素材
 
-生成方式：内置 imagegen；透明 PNG；参考 Assets/PortraitAngry.png。
+生成方式：内置 imagegen；透明 PNG；参考 Assets/Characters/sparxie/Portraits/Standard/PortraitAngry.png。
 所选图集（项目内保存并嵌入运行程序）：
-- Assets/AngryStomp.png：1774 × 887，三帧；生气跺脚。
-- Assets/AngryPoint.png：1536 × 1024，三帧；指人质问。
-- Assets/AngryEncourage.png：1774 × 887，三帧；俯身鼓劲。
+- Assets/Characters/sparxie/Sources/stomp/AngryStomp.png：1774 × 887，三帧；生气跺脚。
+- Assets/Characters/sparxie/Sources/point/AngryPoint.png：1536 × 1024，三帧；指人质问。
+- Assets/Characters/sparxie/Sources/encourage/AngryEncourage.png：1774 × 887，三帧；俯身鼓劲。
 
 各图集独立分三列。Pet/PetIdleClip.cs 保存逐帧计时器黑屏坐标和头部锚点，起止使用原始生气立绘。
 台词与怒气符号由 WPF 在指定帧显示，没有写进素材，不调用模型、不写入聊天记录。

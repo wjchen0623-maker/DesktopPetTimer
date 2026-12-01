@@ -27,6 +27,7 @@ internal sealed partial class PetWindow : Window
     private readonly Image glowSprite;
     private readonly PetCrossFadeEffect transition = new PetCrossFadeEffect();
     private readonly Grid screen;
+    private readonly Canvas art;
     private readonly TranslateTransform motion = new TranslateTransform();
     private readonly Forms.NotifyIcon tray;
     private readonly System.Drawing.Icon appIcon;
@@ -35,6 +36,7 @@ internal sealed partial class PetWindow : Window
     private readonly Forms.ToolStripMenuItem trayTop;
     private readonly Forms.ToolStripMenuItem trayBottom;
     private readonly string preferencesPath;
+    private readonly PetCharacterLibrary characters;
     private DateTimeOffset? deadline;
     private TimeSpan lastDuration = TimeSpan.Zero;
     private TimeSpan defaultDuration = TimeSpan.Zero;
@@ -109,6 +111,7 @@ internal sealed partial class PetWindow : Window
     internal PetWindow(string preferencesPath)
     {
         this.preferencesPath = preferencesPath;
+        characters = new PetCharacterLibrary(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(preferencesPath)),"Characters"));
         LoadPreferences();
         Title = "甜梦计时";
         using (Stream stream = AppResources.Open("AppIcon.ico"))
@@ -128,7 +131,7 @@ internal sealed partial class PetWindow : Window
         Top = SystemParameters.WorkArea.Bottom - Height - 16;
         UseLayoutRounding = true;
 
-        var art = new Canvas { Width = PetScale.BaseWidth, Height = PetScale.BaseHeight, RenderTransform = motion };
+        art = new Canvas { Width = PetScale.BaseWidth, Height = PetScale.BaseHeight, RenderTransform = motion };
         sprite = new Image { Stretch = Stretch.Fill };
         glow = new DropShadowEffect { Color = Colors.HotPink, ShadowDepth = 0, BlurRadius = 18, Opacity = 0 };
         glowSprite = new Image { Stretch = Stretch.Fill, Effect = glow, IsHitTestVisible = false, Visibility = Visibility.Hidden };
@@ -156,7 +159,8 @@ internal sealed partial class PetWindow : Window
         appearance.Arrange(sprite, screen, digits, 280, 420, 10);
         ApplyMotion();
         // Keep artwork, digits, glow and expression motion in one coordinate system.
-        Content = new Viewbox { Stretch = Stretch.Uniform, Child = art };
+        Content = new Viewbox { Stretch = Stretch.Uniform, Child = art, ClipToBounds = true };
+        sprite.RenderTransform = screen.RenderTransform = entryShift;
 
         sprite.Cursor = Cursors.Hand;
         sprite.MouseLeftButtonDown += BeginPress;
@@ -198,6 +202,9 @@ internal sealed partial class PetWindow : Window
         menu.Items.Add(new Separator { Style = (Style)menu.FindResource("PetMenuSeparator") });
         menu.Items.Add(gallery);
         menu.Items.Add(actionsItem);
+        entryItem = new MenuItem { Header = "预览角色入场" };
+        entryItem.Click += delegate { QueueEntrance(); };
+        menu.Items.Add(entryItem);
         menu.Items.Add(idleItem);
         menu.Items.Add(topItem);
         menu.Items.Add(bottomItem);
@@ -220,6 +227,8 @@ internal sealed partial class PetWindow : Window
         trayActions.DropDown.Font = trayMenu.Font;
         trayIdle = new Forms.ToolStripMenuItem("空闲时随机动作", null, delegate { SetIdleAnimationEnabled(!idleAnimationEnabled); });
         trayMenu.Items.Add(trayActions);
+        trayEntry = new Forms.ToolStripMenuItem("预览角色入场",null,delegate { QueueEntrance(); });
+        trayMenu.Items.Add(trayEntry);
         trayMenu.Items.Add(trayIdle);
         trayTop = new Forms.ToolStripMenuItem("始终置顶", null, delegate { SetLayer(true); });
         trayBottom = new Forms.ToolStripMenuItem("保持底层", null, delegate { SetLayer(false); });
@@ -248,6 +257,7 @@ internal sealed partial class PetWindow : Window
             source.AddHook(HandleWheelMessage);
         };
         Loaded += delegate { ApplyLayer(true); InitializeIdleAnimation(); };
+        Loaded += delegate { RestoreProactiveChat(); };
         StateChanged += delegate { if (WindowState != WindowState.Normal) CancelIdleAnimation(); };
         // Keep single-click settings responsive instead of waiting the full Windows double-click interval.
         singleClick.Interval = TimeSpan.FromMilliseconds(Math.Min(SingleClickDelayMilliseconds, Forms.SystemInformation.DoubleClickTime));
@@ -297,9 +307,9 @@ internal sealed partial class PetWindow : Window
     {
         motion.BeginAnimation(TranslateTransform.XProperty, null);
         motion.BeginAnimation(TranslateTransform.YProperty, null);
-        if (appearance.Id.EndsWith("-original")) return;
-        bool happy = appearance.Id.EndsWith("-happy");
-        bool angry = appearance.Id.EndsWith("-angry");
+        if (appearance.IdleMotion == null) return;
+        bool happy = appearance.IdleMotion == "bounce";
+        bool angry = appearance.IdleMotion == "shake";
         var animation = new DoubleAnimation
         {
             From = happy ? 0 : -1.5,

@@ -10,8 +10,9 @@ PetAppearance.IdleActions：每张具体静图的只读动作列表，按立绘 
 src/Pet/PetIdleAction.cs：从当前立绘的列表中抽取动作，多动作时排除上一动作；空列表直接返回空，不借用其他形象。
 src/Pet/PetOutline.cs：按透明度提取、缓存立绘外轮廓，按周长均匀采样发射点与方向；目前仅原始立绘启用。动画帧内不扫描图片。
 src/Pet/PetIdleClip.cs：高清关键姿势和时间轴，包含计时器区域、头部锚点、运动参数、预设台词和怒气状态；Sample 按真实时间连续插值，起止复用所属静图。高清纹理按需缓存，旧图集不再参与运行。
-src/Pet/PetPoseMotion.cs：关节/身体/发梢的轻量运动映射与平滑插值；计时器与头部位置采用相同映射。
-src/Pet/PetPoseRenderer.cs：复用二维三角网格与变换对象绘制高清纹理；仅更新顶点对应的仿射变换，不逐帧解码或创建位图。姿势切换时对齐计时器再进行短过渡，完成/取消后释放纹理引用并恢复原图。
+src/Pet/PetPoseMotion.cs：关节、身体和发梢的运动映射；关键点之间保持速度连续，计时器与头部位置采用相同映射。
+src/Pet/PetPoseAlignment.cs：按两张立绘的脸、计时器边缘、裙摆和膝盖位置校准过渡网格，脚底一带保持固定。
+src/Pet/PetPoseRenderer.cs：复用二维三角网格与变换对象绘制高清纹理；仅更新顶点对应的仿射变换，不逐帧解码或创建位图。两张立绘对齐到同一中间姿势后混合，返回站姿时恢复原图并释放动作纹理引用。
 src/Pet/PetCrossFadeEffect.cs / PetCrossFade.hlsl：一次性插值预乘颜色和透明度，避免两层同时降低透明度造成过渡中点约 25% 的覆盖度损失。效果对象始终挂在人物上，静止时原样输出，避免动作前后更换渲染管线；提醒光晕由独立、不可点击的底图承载。
 src/Pet/PetIdleAnimator.cs：独立播放调度；空闲时一个计时器按保存的分钟范围随机抽取秒数等待（默认 10–60 分钟，允许 1–1440 分钟）；播放期间订阅 WPF Rendering，最多每秒采样 60 次，按经过时间跳过错过的帧，结束/取消/释放后解除订阅。配置改变重新等待；普通 Cancel 在没有动作播放时保留现有等待，避免用户操作不断延后触发。关闭/释放始终停止等待，过期回调也检查 enabled。
 src/Pet/PetActionCueWindow.cs：短台词和漫画怒气符号的非交互装饰窗口，随角色移动、缩放和层级变化，不抢焦点，不进入任务栏。台词字号对小尺寸角色设可读下限；怒气符号按角色等比缩放。窗口关闭时解除事件订阅和动画。
@@ -34,7 +35,7 @@ src/Chat/ChatContext.cs：统一组织人设、近期消息、电脑当前时间
 src/Infrastructure/AppResources.cs：统一加载、缓存 XAML 主题和冻结图片。
 src/Infrastructure/OwnedWindowLayers.cs：同步整个附属窗口树。先统一 WPF/原生置顶状态，再按父子顺序把窗口放到所属窗口上方；取消置顶不能替代实际退到底层。用于主动层级切换、到时/预览及结束后的恢复，聊天重新显示后再次同步；包括计时框、形象选择及嵌套聊天设置。不改变窗口可见性、坐标、焦点或输入内容，不在计时刷新时重复调用。
 src/UI/AlertEffectsWindow.cs：独立特效窗口；粒子用渲染位移更新，避免逐帧重排布局。
-Assets/：完整原图、图标和素材来源说明。所有原始 PNG 均保留。
+Assets/Characters/<角色ID>/：按角色保存立绘、逐动作图层、制作源件和预览。Assets/Shared/ 存放跨角色共用资源。目录说明见 Assets/Characters/README.md。
 Tests/：验证源码；不存放生成的测试 EXE。
 tools/Compile.Common.ps1：唯一编译资源/引用/源码清单和受限构建目录清理。
 tools/Compile.Shader.ps1：调用 Windows 的 d3dcompiler_47.dll 编译 PS 2.0 混合着色器，336 字节结果嵌入 EXE；运行时无编译步骤、无新增安装依赖。该着色器兼容 WPF 软件渲染。
