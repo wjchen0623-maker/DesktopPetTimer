@@ -1,0 +1,19 @@
+流萤桌宠二维适配
+当前普通版为重新绘制的双手捧表站姿。生成时参照流萤旧版原画的角色特征、游戏内默认服装和火花桌宠的手部与计时器构图，完整提示词见 ../Prompts/FireflyStandingHandheld.txt。桌宠计时数字使用角色目录 pet.json 中 standing-timer 的坐标。
+
+早期掌上投屏方案
+普通版据《崩坏：星穹铁道》「天外卫星通信」流萤全身原画加工，沿用现有透明底稿。适度提亮中间色，清理边缘的低透明度残色，保留角色的头发、服饰、伸手姿势和掌中装置。将掌中装置与上方新增的横向计时器用小面积绿色投影连接。
+官方发布 https://www.bilibili.com/opus/923445658299400193
+
+Q 版取米哈游「叽米的会客室」系列中流萤款的商品展示原画，使用坐姿全身，保留默认服装。去除亚克力外框、支架与商品背景，按透明输出排版。膝前表盘沿用普通版的线色、薄荷青亮面、青绿色硬边阴影和金色小扣。手指在原来的位置覆盖表框顶部。
+官方商品页 https://www.mihoyogift.com/goods/20281008531643624865860
+流萤单款商品原图的转存 https://hoyoversemerch.com/wp-content/uploads/2025/01/owlbert-reception-room-acrylic-stand-firefly-honkai-star-rail-merch.webp
+
+内置 ImageGen 用于辅助提取 Q 版的技术蒙版。成品人物色层取自官方已有插画。
+蒙版提示词
+Segmentation matte only, on the exact same canvas as the input. Fill the visible full-body seated anime figure in constant fully opaque pure white, with exact original silhouette, position and zoom. Include the white-gray hair, green leaf clip, dark blue ribbons, cloak and sleeves, the visible fingers, bent stockings and both complete shoes. Use the dark outline of the printed illustration itself as the foreground boundary. All gray product mockup background, the pale acrylic border that follows around the shape, and the clear mounting bracket behind the character must be fully transparent. Any small spaces between locks and limbs that expose the acrylic should be transparent. Do not outline, recolor, move, reconstruct or redraw the character, and do not add any glow or shadows. This is a technical alpha channel mask to apply to original pixels.
+
+计时器是独立道具，成品两图的数字区留空。预览示意值为 25:00。现有两个姿态在 pet.json 中采用原有姿态 ID，并绑定本版的数字区和头部参考点。
+
+动作接续
+继续使用「看表确认」和「到点提醒」的触发设计。当前普通版让目光落向身体正前方的手持表，用托住底边的手和扶住侧框的手保持接触。Q 版从坐姿开始，视线从表盘上方下移，手指随表框轻抬，双膝和鞋底作为坐姿基准。两版均从各自静态帧起止。

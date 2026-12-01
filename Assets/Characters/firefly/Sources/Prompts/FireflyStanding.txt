@@ -1,0 +1,10 @@
+Source
+Honkai: Star Rail, "Extraterrestrial Satellite Communication" Firefly
+Official post: https://www.bilibili.com/opus/923445658299400193
+Official image: https://i0.hdslb.com/bfs/new_dyn/3c704f7c1c780746cbd1176ec8dd3f9b1340190821.jpg
+
+Built-in ImageGen mask prompt
+Background extraction, segmentation mask only. Edit the supplied official art crop strictly as a technical mask, with output matching the input composition and canvas aspect, never redraw the art or change its framing. Keep one foreground subject: the silver-haired human figure with a dark cropped jacket and pale mint layered skirt, every strand belonging to her hair, her attached long flowing ribbons and clothing, both stockings and shoes, both arms, and the compact gold-and-dark object she holds in her open hand at the left. Render her visible silhouette as a completely opaque flat solid white area. All other parts of the image must be completely transparent, including the giant robot behind her, the decorated environment, gold slashes, distant particles, and the cyan crystalline/glowing extensions separate from the small hand object. A gold slash overlapping and inside the silhouette counts as opaque foreground so the existing stocking is continuous. Pay attention to the transparent holes between hair locks and between the arm/ribbons/body and the triangular gap between legs. Do not move or scale the subject. Technical alpha mask only, no colored artwork, no new foreground details, outline, border, or typography.
+
+Output
+The final PNG uses the original illustration's color pixels. Adjustments to the matte restore the mint sleeve facing, the mechanical parts around the handheld object, and a hair ornament tip, and exclude the background inside a clothing loop. Light streaks crossing the figure remain in the original pixels.

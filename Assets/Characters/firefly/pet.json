@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "id": "firefly",
+  "name": "流萤",
+  "poses": [
+    {
+      "id": "standing-timer",
+      "style": "立绘",
+      "label": "自然站姿 · 双手捧表",
+      "image": "FireflyStandingHandheld.png",
+      "screen": [
+        0.39453125,
+        0.287109375,
+        0.19921875,
+        0.0390625
+      ],
+      "head": [
+        0.482421875,
+        0.09375
+      ]
+    },
+    {
+      "id": "firefly-check-time",
+      "style": "立绘",
+      "label": "低头看表",
+      "image": "FireflyCheckingTime.png",
+      "screen": [
+        0.3994140625,
+        0.24609375,
+        0.19921875,
+        0.0390625
+      ],
+      "head": [
+        0.4833984375,
+        0.134765625
+      ]
+    },
+    {
+      "id": "firefly-wave-hello",
+      "style": "立绘",
+      "label": "微笑招呼",
+      "image": "FireflySmilingHello.png",
+      "screen": [
+        0.40234375,
+        0.2884114583333333,
+        0.197265625,
+        0.038411458333333336
+      ],
+      "head": [
+        0.4765625,
+        0.09505208333333333
+      ]
+    },
+    {
+      "id": "firefly-chibi-standing",
+      "style": "Q 版",
+      "label": "双手捧表",
+      "image": "FireflyChibiStanding.png",
+      "screen": [
+        0.34375,
+        0.48828125,
+        0.310546875,
+        0.055338541666666664
+      ],
+      "head": [
+        0.4931640625,
+        0.21158854166666666
+      ]
+    },
+    {
+      "id": "firefly-chibi-cheer",
+      "style": "Q 版",
+      "label": "握拳打气",
+      "image": "FireflyChibiCheer.png",
+      "screen": [
+        0.34375,
+        0.48828125,
+        0.310546875,
+        0.055338541666666664
+      ],
+      "head": [
+        0.494140625,
+        0.2265625
+      ]
+    },
+    {
+      "id": "chibi-timer",
+      "style": "Q 版",
+      "label": "纸片风 · 坐姿计时",
+      "image": "FireflyChibi2D.png",
+      "screen": [
+        0.4139173,
+        0.7712513,
+        0.2948134,
+        0.0440943
+      ],
+      "head": [
+        0.5536766,
+        0.3410633
+      ]
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+流萤桌宠立绘来源与制作记录
+
+普通版采用《崩坏：星穹铁道》默认服装的游戏内正面帧，来源为 BWIKI 的第二段站立动图，取第 0 帧。首发伸手立绘继续作为服装和萤火配色参考。原帧有 GIF 色彩颗粒，对其作了轻度降噪。右脚尖缺失的边缘使用同一官方角色帧中另一只靴子的像素镜像补齐。
+官网  https://sr.mihoyo.com/main?nav=character
+BWIKI 角色页  https://wiki.biligame.com/sr/%E6%B5%81%E8%90%A4
+游戏画面的站立动图  https://patchwiki.biligame.com/images/sr/5/51/aix3947led67zq7iyp4sycz2q96nxed.gif
+官方首发立绘  https://www.bilibili.com/opus/923445658299400193
+
+Q 版采用 Good Smile Company 的「黏土人 流萤」官方商品照片。保留实物摄影质感，取双手捧蛋糕的全身正面照，裁掉背景和支架。手的位置沿用照片，原蛋糕盘的位置由新计时器覆盖。预览保留双手在表框边缘的遮挡关系。
+商品页  https://www.goodsmile.com/en/product/1141831/Nendoroid%2BFirefly
+商品照片  https://www.goodsmile.com/gsc-webrevo-sdk-storage-prd/product/image/1141831/ztHbsKYW0UJhC65qd1FSNfTwyAQX8e49.jpg
+
+合成
+内置 ImageGen 仅用来辅助制作两张透明蒙版，随后用实际原图像素合成。表盘为本次新增的道具图层。成品上的屏幕留空，预览图用 25:00 示意数字位置。
+
+普通版蒙版提示词
+Technical alpha mask only for the existing screenshot, not a generated character picture. On the same exact canvas and with pixel-aligned framing, fill the entire visible human figure solid white with full opacity and make everything else fully transparent. Use the source figure, position, scale, silhouette and limb outlines exactly, including hair, headpiece, separated arms and fingers, trailing coat panels, original legs and both boots as far as visible in the source. The gaps inside and outside between the limbs, the background scenery and the projected shadow are transparent. Keep only the actually visible boot area above the horizontal artificial gray border; do not extend or guess missing pixels. No glow, no shadows, no background. Output only a constant white shape used as a segmentation matte.
+
+Q 版蒙版提示词
+Technical alpha mask only for the existing product photo, not a redraw. At exactly the same position, scale, and framing as the uploaded portrait photo, fill the visible figure with solid white, opaque, and make the space outside and through the gaps fully transparent. Keep exact contours including hair, leaf hairclip, costume, gloved sleeves and fingers, pastry and tray held in the hands, and both shoes. Remove the gray background, clear acrylic base and rear support peg from all visible areas, especially from between the legs and behind the shoes. The shoe soles are foreground, the clear platform below them is background. No glow, no shadow, no extra objects, no shift. Return just the pixel-aligned segmentation mask.
