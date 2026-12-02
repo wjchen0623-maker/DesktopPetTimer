@@ -302,11 +302,12 @@ internal sealed partial class PetWindow : Window
         if (AlertRaised) StartVisuals();
         SavePreferences();
         if (characterChanged) RebindChatAfterAppearance();
-        if (chat != null || thoughtPreview != null)
+        if (chat != null || thoughtPreview != null || reminderBubble != null || reminderPreview != null)
         {
             UpdateLayout();
             if (chat != null) chat.RefreshPlacement();
             if (thoughtPreview != null) thoughtPreview.RefreshPlacement();
+            PositionBubbleWindow(reminderBubble ?? reminderPreview);
         }
     }
 

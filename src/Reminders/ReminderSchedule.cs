@@ -14,6 +14,7 @@ internal sealed class ReminderOccurrence
     internal long ReminderSlotTicks;
     /// <summary>本次消费掉的完成询问槽位（UTC ticks）；0 表示没有。</summary>
     internal long AskSlotTicks;
+    internal bool AsksPreparation;
     internal string Heading;
     internal string Message;
     internal string Detail;
@@ -189,6 +190,7 @@ internal static class ReminderSchedule
             case ReminderOccurrenceKind.Ask:
                 if (evt.AskTiming == ReminderAskTiming.BeforeStart && now < ToUtc(evt.LocalStart, zone))
                 {
+                    occurrence.AsksPreparation = true;
                     occurrence.Heading = "开始前询问";
                     occurrence.Message = string.Format("{0} 开始的「{1}」，准备好了吗？", evt.LocalStart.ToString("M/d H:mm"), evt.Title);
                     occurrence.Detail = DescribeTiming(evt, now, zone);

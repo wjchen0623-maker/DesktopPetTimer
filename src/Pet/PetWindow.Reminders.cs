@@ -15,6 +15,7 @@ internal sealed partial class PetWindow
     private ReminderDialog reminderDialog;
     private ReminderBubbleWindow reminderPreview;
     private bool reminderPreviewing;
+    private ReminderOccurrence previewOccurrence;
     private ReminderOccurrence reminderOccurrence;
     private bool reminderShowing;
 
@@ -71,7 +72,7 @@ internal sealed partial class PetWindow
         StartReminderVisuals();
         if (reminderBubble == null)
         {
-            var bubble = new ReminderBubbleWindow(occurrence.Heading, occurrence.Message, occurrence.Detail,
+            var bubble = new ReminderBubbleWindow(occurrence.Heading, ReminderMessage(occurrence), occurrence.Detail,
                 AcknowledgeReminder, CompleteReminder, SnoozeReminder) { Owner = this, Topmost = true };
             bubble.Closed += delegate { if (reminderBubble == bubble) { reminderBubble = null; EndReminder(); } };
             bubble.SizeChanged += delegate { PositionBubbleWindow(bubble); };
@@ -79,10 +80,24 @@ internal sealed partial class PetWindow
             PositionBubbleWindow(bubble);
             bubble.Show();
         }
-        else reminderBubble.SetText(occurrence.Heading, occurrence.Message, occurrence.Detail);
+        else RefreshReminderText();
         ApplyLayer(true);
         ReminderSchedule.MarkShown(occurrence.Event, occurrence, now);
         if (!PersistReminders()) reminderBubble.ShowSaveError(reminderStore.SaveError);
+    }
+
+    private string ReminderMessage(ReminderOccurrence occurrence)
+    {
+        var voice = appearance.Character.reminderVoice;
+        return voice == null ? occurrence.Message : voice.Message(occurrence);
+    }
+
+    private void RefreshReminderText()
+    {
+        if (reminderBubble != null && reminderOccurrence != null)
+            reminderBubble.SetText(reminderOccurrence.Heading, ReminderMessage(reminderOccurrence), reminderOccurrence.Detail);
+        if (reminderPreview != null && previewOccurrence != null)
+            reminderPreview.SetText("日程提醒（预览）", ReminderMessage(previewOccurrence), "开发预览，不写入日程。");
     }
 
     /// <summary>把提醒气泡放到角色头顶上方；顶部放不下时改到身体下方。</summary>
@@ -111,7 +126,9 @@ internal sealed partial class PetWindow
         reminderPreviewing = true;
         RestoreForAlert();
         StartReminderVisuals();
-        var bubble = new ReminderBubbleWindow("日程提醒（预览）", "15:00 要做的整理实验记录完成了吗？",
+        var sample = new ReminderEvent { Title = "整理实验记录", LocalStart = DateTime.Today.AddHours(15), LocalEnd = DateTime.Today.AddHours(16) };
+        previewOccurrence = ReminderSchedule.Build(sample, ReminderOccurrenceKind.Reminder, DateTimeOffset.Now, 0, 0, DateTimeOffset.Now, TimeZoneInfo.Local);
+        var bubble = new ReminderBubbleWindow("日程提醒（预览）", ReminderMessage(previewOccurrence),
             "开发预览：不会保存，也不会真正提醒。", CloseReminderPreview, CloseReminderPreview, CloseReminderPreview)
         { Owner = this, Topmost = true };
         bubble.Closed += delegate { if (reminderPreview == bubble) { reminderPreview = null; CloseReminderPreview(); } };
@@ -127,6 +144,7 @@ internal sealed partial class PetWindow
         if (!reminderPreviewing && reminderPreview == null) return;
         ReminderBubbleWindow bubble = reminderPreview;
         reminderPreview = null;
+        previewOccurrence = null;
         reminderPreviewing = false;
         if (bubble != null) bubble.Close();
         StopReminderVisuals();
@@ -266,7 +284,10 @@ internal sealed partial class PetWindow
 
     internal ReminderChatHint ReminderHint(bool upcoming, bool historical)
     {
-        return reminderStore == null ? null : reminderStore.FindChatHint(reminderEvents, DateTimeOffset.Now, TimeZoneInfo.Local, upcoming, historical);
+        var hint = reminderStore == null ? null : reminderStore.FindChatHint(reminderEvents, DateTimeOffset.Now, TimeZoneInfo.Local, upcoming, historical);
+        var voice = appearance.Character.reminderVoice;
+        if (hint != null && voice != null) hint.Greeting = voice.Greeting(hint);
+        return hint;
     }
 
     internal bool ClaimReminderHint(ReminderChatHint hint)
@@ -319,7 +340,7 @@ internal sealed partial class PetWindow
             {
                 reminderOccurrence = ReminderSchedule.Build(evt, reminderOccurrence.Kind, reminderOccurrence.Due,
                     reminderOccurrence.ReminderSlotTicks, reminderOccurrence.AskSlotTicks, DateTimeOffset.UtcNow, TimeZoneInfo.Local);
-                reminderBubble.SetText(reminderOccurrence.Heading, reminderOccurrence.Message, reminderOccurrence.Detail);
+                RefreshReminderText();
             }
             else EndReminder();
         }

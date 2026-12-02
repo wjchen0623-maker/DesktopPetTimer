@@ -72,8 +72,7 @@ internal sealed partial class PetWindow
             chat.Dispose();
             chat = null;
         }
-        UpdateLayout();
-        PositionBubbleWindow(reminderBubble ?? reminderPreview);
+        RefreshReminderText();
         RestoreProactiveChat();
     }
 

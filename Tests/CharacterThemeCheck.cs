@@ -84,16 +84,35 @@ internal static class CharacterThemeCheck
         Require(seen.Count >= 4, "四款内置主题使用不同的主色");
         var library = (PetCharacterLibrary)typeof(PetWindow).GetField("characters",Member).GetValue(pet);
         string file = Path.Combine(folder,"sample.petpack");
-        WritePack(file,System.Drawing.Color.FromArgb(40,180,130));
+        DateTime eventStart = DateTime.Now.AddMinutes(10);
+        var evt = new ReminderEvent { Title = "导入角色测试{start}", LocalStart = eventStart, LocalEnd = eventStart.AddHours(1),
+            LocalRemindAt = DateTime.Now, Level = ReminderLevel.AtTime };
+        string failure;
+        Require(pet.SaveReminder(evt, out failure), failure);
+        typeof(PetWindow).GetMethod("CheckReminders",Member).Invoke(pet,null);
+        var card = (ReminderBubbleWindow)typeof(PetWindow).GetField("reminderBubble",Member).GetValue(pet);
+        Require(card != null && evt.LastFiredUtcTicks > 0, "正常日程入口产生提醒");
+        long fired = evt.LastFiredUtcTicks;
+        WritePack(file,System.Drawing.Color.FromArgb(40,180,130),true);
         var sample = library.Import(file);
         switchPose.Invoke(pet,new object[]{sample.Appearances[0]});
         var mint = CharacterTheme.Current.Style;
+        Pump();
+        Require(Visuals(card).OfType<TextBlock>().Any(t => t.Text == "样本通知·" + evt.Title) && card.Icon == mint.Portrait, "导入角色即时接管已展示的日程卡");
+        var hint = pet.ReminderHint(true,false);
+        Require(hint != null && hint.Greeting == "样本邀约·" + evt.Title && pet.ClaimReminderHint(hint), "新角色使用自身日程开场");
+        var chatRole = (ChatCharacter)typeof(PetWindow).GetMethod("DescribeChatCharacter",BindingFlags.Static|BindingFlags.NonPublic)
+            .Invoke(null,new object[]{sample});
+        Require(chatRole.BundledPersona == "样本性格", "同一导入角色提供模型人设");
         Require(mint.Accent.G > mint.Accent.R + 45 && mint.Caption == "桌宠计时","无主题包自动取色");
         WritePack(file,System.Drawing.Color.FromArgb(110,110,110));
         var revision = library.Import(file);
         switchPose.Invoke(pet,new object[]{revision.Appearances[0]});
         Pump();
         var gray = CharacterTheme.Current.Style;
+        Require(Visuals(card).OfType<TextBlock>().Any(t => t.Text.Contains(evt.Title) && !t.Text.Contains("样本通知")) &&
+            card.Icon == gray.Portrait && evt.LastFiredUtcTicks == fired && pet.ReminderHint(true,false) == null,
+            "未配置台词自动回退，原提醒与邀请进度共用");
         Require(gray.Accent != mint.Accent && gray.Portrait != mint.Portrait && timer.Icon == gray.Portrait &&
             Math.Abs(gray.Accent.R-gray.Accent.B) <= 25,"同 ID 更新与灰阶回退");
         Console.WriteLine("PASS 无主题角色包、灰阶角色、同 ID 更新、既有控件实时刷新");
@@ -121,13 +140,15 @@ internal static class CharacterThemeCheck
         }
     }
 
-    static void WritePack(string path, System.Drawing.Color color)
+    static void WritePack(string path, System.Drawing.Color color, bool voice = false)
     {
         using (var file = File.Create(path))
         using (var archive = new ZipArchive(file,ZipArchiveMode.Create))
         {
             using (var writer = new StreamWriter(archive.CreateEntry("pet.json").Open()))
-                writer.Write("{\"version\":1,\"id\":\"sample\",\"name\":\"取色样本\",\"poses\":[{\"id\":\"standing\",\"style\":\"立绘\",\"label\":\"站姿\",\"image\":\"Art.png\",\"screen\":[0.4,0.4,0.2,0.1],\"head\":[0.5,0.2]}]}");
+                writer.Write("{\"version\":1,\"id\":\"sample\",\"name\":\"取色样本\",\"chatPersona\":\"样本性格\"," +
+                    (voice ? "\"reminderVoice\":{\"reminder\":\"样本通知·{title}\",\"upcoming\":\"样本邀约·{title}\"}," : "") +
+                    "\"poses\":[{\"id\":\"standing\",\"style\":\"立绘\",\"label\":\"站姿\",\"image\":\"Art.png\",\"screen\":[0.4,0.4,0.2,0.1],\"head\":[0.5,0.2]}]}");
             using (var bitmap = new System.Drawing.Bitmap(1024,1536))
             using (var graphics = System.Drawing.Graphics.FromImage(bitmap))
             using (var brush = new System.Drawing.SolidBrush(color))
