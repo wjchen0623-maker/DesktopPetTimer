@@ -37,8 +37,8 @@ internal static class ReminderSchedule
     internal static DateTimeOffset ToUtc(DateTime local, TimeZoneInfo zone)
     {
         DateTime value = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
-        if (zone.IsInvalidTime(value)) value = value.AddHours(1);
-        return new DateTimeOffset(value, zone.GetUtcOffset(value));
+        while (zone.IsInvalidTime(value)) value = value.AddHours(1);
+        return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(value, zone));
     }
 
     /// <summary>第二、三档的全部重复提醒点；第一档只有本地提醒时刻一个点。</summary>
@@ -51,18 +51,24 @@ internal static class ReminderSchedule
             slots.Add(ToUtc(evt.LocalRemindAt, zone));
             return slots;
         }
-        DateTime first = evt.LocalStart.AddMinutes(-Math.Max(0, evt.LeadMinutes));
-        DateTime end = evt.LocalEnd > evt.LocalStart ? evt.LocalEnd : evt.LocalStart.AddMinutes(1);
+        DateTime first = FirstReminder(evt);
+        long endTicks = evt.LocalEnd > evt.LocalStart ? evt.LocalEnd.Ticks : evt.LocalStart.Ticks + TimeSpan.TicksPerMinute;
         int repeat = Math.Max(ReminderEvent.MinRepeatMinutes, evt.RepeatMinutes);
         for (int index = 0; index < MaxSlotsPerEvent; index++)
         {
             long minutes = (long)index * repeat;
-            if (minutes >= (end - first).TotalMinutes && index > 0) break;
-            DateTime slot = first.AddMinutes(minutes);
+            long ticks = first.Ticks + minutes * TimeSpan.TicksPerMinute;
+            if (ticks >= endTicks || ticks > DateTime.MaxValue.Ticks) break;
+            DateTime slot = new DateTime(ticks);
             slots.Add(ToUtc(slot, zone));
         }
-        if (slots.Count == 0) slots.Add(ToUtc(first, zone));
         return slots;
+    }
+
+    private static DateTime FirstReminder(ReminderEvent evt)
+    {
+        if (evt.Level == ReminderLevel.AtTime) return evt.LocalRemindAt;
+        return new DateTime(Math.Max(0, evt.LocalStart.Ticks - Math.Max(0, evt.LeadMinutes) * TimeSpan.TicksPerMinute));
     }
 
     /// <summary>第三档的完成询问点；其他档位返回 null。</summary>
@@ -81,7 +87,7 @@ internal static class ReminderSchedule
         if (events == null) return due;
         foreach (ReminderEvent evt in events.Where(item => item != null).OrderBy(item => item.LocalStart))
         {
-            if (evt == null || evt.Status != ReminderStatus.Pending) continue;
+            if (evt.Status != ReminderStatus.Pending) continue;
 
             DateTimeOffset? ask = AskSlot(evt, zone);
             bool askDue = ask.HasValue && ask.Value.UtcTicks > evt.LastAskUtcTicks &&
@@ -93,7 +99,7 @@ internal static class ReminderSchedule
             long latestSlot = 0;
             if (!evt.Muted)
             {
-                DateTime first = evt.Level == ReminderLevel.AtTime ? evt.LocalRemindAt : evt.LocalStart.AddMinutes(-evt.LeadMinutes);
+                DateTime first = FirstReminder(evt);
                 DateTime last = evt.Level == ReminderLevel.AtTime ? first : evt.LocalEnd;
                 if (ToUtc(first, zone) <= now && now - ToUtc(last, zone) <= StaleAfter)
                 {
@@ -183,8 +189,8 @@ internal static class ReminderSchedule
         if (evt == null || evt.Status != ReminderStatus.Pending || evt.Muted) return null;
         DateTimeOffset start = ToUtc(evt.LocalStart, zone);
         DateTimeOffset end = ToUtc(evt.LocalEnd, zone);
-        DateTimeOffset latest = end > start ? end : start.AddMinutes(30);
-        if (now < start.AddMinutes(-30) || now > latest) return null;
+        if (start - now > TimeSpan.FromMinutes(30) ||
+            (end > start ? now > end : now - start > TimeSpan.FromMinutes(30))) return null;
 
         DateTime localNow = TimeZoneInfo.ConvertTime(now, zone).DateTime;
         string greeting;

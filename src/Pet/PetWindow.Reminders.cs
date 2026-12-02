@@ -234,6 +234,7 @@ internal sealed partial class PetWindow
         if (next == null) return "暂无待办日程";
         double minutes = (next.LocalStart - now).TotalMinutes;
         string when = next.LocalStart.ToString("M/d H:mm", CultureInfo.CurrentCulture);
+        if (minutes >= 1440) return string.Format("下一条：{0:yyyy/M/d H:mm} {1}", next.LocalStart, next.Title);
         if (minutes > 1.5) return string.Format("下一条：{0} {1}（还有约 {2} 分钟）", when, next.Title, (int)Math.Round(minutes));
         if (now < next.LocalEnd) return string.Format("下一条：{0} {1}（进行中）", when, next.Title);
         return string.Format("下一条：{0} {1}", when, next.Title);

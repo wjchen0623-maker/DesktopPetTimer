@@ -244,7 +244,6 @@ internal sealed class ReminderStore
             if (string.IsNullOrWhiteSpace(Id)) return null;
             if (string.IsNullOrWhiteSpace(Title) || end < start || (end - start).TotalDays > ReminderEvent.MaxDurationDays ||
                 Lead < 0 || Lead > ReminderEvent.MaxLeadMinutes || Repeat < 0 || Repeat > ReminderEvent.MaxRepeatMinutes ||
-                start < DateTime.MinValue.AddDays(3) || start > DateTime.MaxValue.AddDays(-2) ||
                 Snooze < 0 || Snooze > DateTime.MaxValue.Ticks) return null;
             var evt = new ReminderEvent
             {

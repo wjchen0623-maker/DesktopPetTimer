@@ -297,6 +297,11 @@ internal static class ReminderCheck
             string notes = Path.Combine(store.DaysDirectory, "notes.txt");
             File.WriteAllText(notes, "keep");
             Require(store.TrySave(new ReminderEvent[0]) && File.Exists(notes), "清空日程仅删除日期镜像");
+            var last = new DateTime(9999, 12, 31, 23, 59, 0);
+            var distant = EventAt(last, last, ReminderLevel.Repeat);
+            Require(store.TrySave(new[] { distant }) && store.Load().Single().LocalStart == last, "远期日程重启仍可读取");
+            Require(ReminderSchedule.ReminderSlots(distant, Zone).Count > 0 &&
+                ReminderSchedule.BuildChatHint(distant, At(2, 14, 0), Zone) == null, "日历末日的调度与提示无溢出");
             Console.WriteLine("PASS 按天 txt 镜像：排序、档位、状态与清理");
         }
         finally
