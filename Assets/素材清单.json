@@ -125,6 +125,31 @@
     "SHA256": "5d319efadb835af008064a44a336c436891e1944a74513167283c620c820e2d3"
   },
   {
+    "File": "Characters/sparkle/Portraits/Standard/SparkleStandingTimer.png",
+    "Bytes": 1048026,
+    "SHA256": "76bdf85ed66bf2e5318a53900e5068fc00fe35d827aa081a2e8654b80d6fb2e0"
+  },
+  {
+    "File": "Characters/sparkle/Previews/SparkleStandingInApp.png",
+    "Bytes": 240011,
+    "SHA256": "86c23807fbb518378a3987ea92f51efec8432d2ca0625c5954d6c8c56aa10bd9"
+  },
+  {
+    "File": "Characters/sparkle/Sources/References/SparkleOfficialFrontCrop.png",
+    "Bytes": 1173708,
+    "SHA256": "c85ca0c807cb3b32230e2057424209cd6eb61f9662cfd8cf99cc80867b35c520"
+  },
+  {
+    "File": "Characters/sparkle/Sources/Static/SparkleCleanStandee.png",
+    "Bytes": 1121131,
+    "SHA256": "de7ba786d32172a821462e0dc5d679adc3c1b300e4f6723ed3310e89b843a821"
+  },
+  {
+    "File": "Characters/sparkle/Sources/Timer/SparkleTimerLayer.png",
+    "Bytes": 18569,
+    "SHA256": "d134afcb73c0b3ed5afc646f6defd249bc972cd7c4f54303cf36b306f9c37132"
+  },
+  {
     "File": "Characters/sparxie/Animations/encourage/AngryEncourageHD.png",
     "Bytes": 2272371,
     "SHA256": "e98a90c0c3d6a5bfa66bfa275fadacf2a351d5774c6e87c48aa71d1322d275d5"

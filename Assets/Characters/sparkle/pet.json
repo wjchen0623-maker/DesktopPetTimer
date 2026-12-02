@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "id": "sparkle",
+  "name": "花火",
+  "poses": [
+    {
+      "id": "sparkle-standing-timer",
+      "style": "立绘",
+      "label": "正面站姿 · 腰挂倒数牌",
+      "image": "SparkleStandingTimer.png",
+      "screen": [0.361328125, 0.4459635416666667, 0.23828125, 0.040364583333333336],
+      "head": [0.47265625, 0.10286458333333333]
+    }
+  ]
+}
