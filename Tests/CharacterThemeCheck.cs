@@ -49,9 +49,9 @@ internal static class CharacterThemeCheck
             var style = CharacterTheme.Current.Style;
             Require(hours.Text == "7" && timer.IsVisible && ReferenceEquals(timer.Icon,style.Portrait), "计时输入和已打开窗口的头像");
             Require(ReferenceEquals(reminder.Icon,style.Portrait) && ReferenceEquals(cloudEdge, existing) && existing.Color == style.Accent, "已打开的日程卡和思考云换色");
-            Require(Visuals(timer).OfType<Image>().Any(i => i.Source == style.Portrait) &&
-                Visuals(menu).OfType<Image>().Any(i => i.Source == style.Portrait) &&
-                Visuals(menu).OfType<TextBlock>().Any(t => t.Text == pack.name), "真实菜单和标题栏显示当前角色");
+            CheckPortraitPosition(timer, style.Portrait, timer.Title);
+            CheckPortraitPosition(menu, style.Portrait, pack.name);
+            CheckPortraitPosition(reminder, style.Portrait, "日程提醒");
             var header = Visuals(timer).OfType<Border>().Single(b => b.Background == style.Header);
             Require(Visuals(menu).OfType<Border>().Any(b => b.Background == header.Background), "菜单和窗口使用相同纹样");
             seen.Add(existing.Color);
@@ -106,6 +106,17 @@ internal static class CharacterThemeCheck
                 { bitmap.Save(png,System.Drawing.Imaging.ImageFormat.Png); png.Position=0; png.CopyTo(output); }
             }
         }
+    }
+
+    static void CheckPortraitPosition(FrameworkElement view, ImageSource portrait, string title)
+    {
+        var icon = Visuals(view).OfType<Image>().Single(i => i.Source == portrait);
+        var label = Visuals(view).OfType<TextBlock>().First(t => t.Text == title);
+        Point iconStart = icon.TranslatePoint(new Point(), view);
+        Point labelStart = label.TranslatePoint(new Point(), view);
+        Require(icon.IsVisible && icon.ActualWidth > 0 && iconStart.X + icon.ActualWidth <= labelStart.X &&
+            iconStart.Y < labelStart.Y + label.ActualHeight && labelStart.Y < iconStart.Y + icon.ActualHeight,
+            title + "的角色头像与标题同排，位于标题左侧");
     }
 
     static IEnumerable<DependencyObject> Visuals(DependencyObject root)

@@ -212,7 +212,7 @@
               <Border DockPanel.Dock="Top" Background="{DynamicResource CharacterHeader}" CornerRadius="11,11,0,0"
                       BorderBrush="{DynamicResource Outline}" BorderThickness="0,0,0,1" Padding="15,11">
                 <DockPanel>
-                  <Image DockPanel.Dock="Right" Width="34" Height="34" Source="{DynamicResource CharacterPortrait}" RenderOptions.BitmapScalingMode="HighQuality"/>
+                  <Image DockPanel.Dock="Left" Width="34" Height="34" Margin="0,0,8,0" Source="{DynamicResource CharacterPortrait}" RenderOptions.BitmapScalingMode="HighQuality"/>
                   <StackPanel>
                     <TextBlock Text="{DynamicResource CharacterName}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Text="{DynamicResource CharacterCaption}" Foreground="{DynamicResource Muted}" FontSize="11" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>

@@ -50,9 +50,7 @@ internal sealed class ChatBubbleWindow : Window
         close.ToolTip = "收起气泡，保留聊天记录";
         DockPanel.SetDock(close, Dock.Right);
         header.Children.Add(close);
-        var icon = DialogTheme.Portrait(24);
-        DockPanel.SetDock(icon, Dock.Right);
-        header.Children.Add(icon);
+        header.Children.Add(DialogTheme.Portrait(24));
         var configure = ChatUi.Button("设置", settings);
         DockPanel.SetDock(configure, Dock.Right);
         header.Children.Add(configure);

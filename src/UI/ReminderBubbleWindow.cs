@@ -37,9 +37,7 @@ internal sealed class ReminderBubbleWindow : Window
             Foreground = (Brush)FindResource("Accent"),
         };
         var header = new DockPanel();
-        var icon = DialogTheme.Portrait(24);
-        DockPanel.SetDock(icon, Dock.Right);
-        header.Children.Add(icon);
+        header.Children.Add(DialogTheme.Portrait(24));
         header.Children.Add(headingText);
         content.Children.Add(header);
         messageText = new TextBlock

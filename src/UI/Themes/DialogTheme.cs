@@ -8,7 +8,8 @@ internal static class DialogTheme
 {
     internal static Image Portrait(int size)
     {
-        var icon = new Image { Width = size, Height = size, Margin = new Thickness(6, 0, 8, 0) };
+        var icon = new Image { Width = size, Height = size, Margin = new Thickness(0, 0, 8, 0) };
+        DockPanel.SetDock(icon, Dock.Left);
         icon.SetResourceReference(Image.SourceProperty, "CharacterPortrait");
         icon.SetResourceReference(FrameworkElement.ToolTipProperty, "CharacterName");
         RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
@@ -68,9 +69,7 @@ internal static class DialogTheme
         close.Click += delegate { window.Close(); };
         DockPanel.SetDock(close, Dock.Right);
         heading.Children.Add(close);
-        var icon = Portrait(compact ? 28 : 34);
-        DockPanel.SetDock(icon, Dock.Right);
-        heading.Children.Add(icon);
+        heading.Children.Add(Portrait(compact ? 28 : 34));
         heading.Children.Add(new TextBlock { Text = window.Title, FontSize = compact ? 16 : 18, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         header.Child = heading;
         header.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
