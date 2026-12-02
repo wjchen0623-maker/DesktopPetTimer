@@ -59,9 +59,10 @@ internal static class DialogCheck
         advanced.IsExpanded = true; Pump(100);
         Check(dialog.ActualHeight > compactHeight && Input(dialog, "hours").Text == "3", "expanding settings preserves entered duration");
         var effects = Descendants(dialog).OfType<ComboBox>().Last();
+        Check(Descendants(dialog).OfType<ComboBox>().All(c => HasIndicator(c, false)), "timer selectors show the shared closed indicator");
         effects.IsDropDownOpen = true;
         Pump(100);
-        Check(effects.IsDropDownOpen && effects.Items.Count == 4, "themed effect picker opens");
+        Check(effects.IsDropDownOpen && effects.Items.Count == 4 && HasIndicator(effects, true), "themed effect picker opens and turns the indicator upward");
         effects.IsDropDownOpen = false;
         dialog.Close();
 
@@ -91,9 +92,16 @@ internal static class DialogCheck
         appearance.Show();
         Pump(100);
         Check(Descendants(appearance).OfType<TextBlock>().Any(text => text.Text == "原始表情 · 双手捧着"), "themed appearance picker displays human-readable label");
+        Check(Descendants(appearance).OfType<ComboBox>().All(c => HasIndicator(c, false)), "character, style and expression selectors share the indicator");
         Render(appearance, "themed-appearance.png");
         appearance.Close();
         app.Shutdown();
+    }
+    private static bool HasIndicator(ComboBox selector, bool open)
+    {
+        var arrow = Descendants(selector).OfType<System.Windows.Shapes.Path>().Single(p => p.Name == "Arrow");
+        return arrow.IsVisible && arrow.Fill == selector.FindResource(open ? "Accent" : "DisclosureTint") &&
+            (arrow.RenderTransform.Value.M22 < 0) == open;
     }
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {

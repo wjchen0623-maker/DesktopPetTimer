@@ -108,7 +108,24 @@ internal static class IdleAnimationCheck
         Call(pet, "SetAppearance", original);
         Call(pet, "OpenSettings", false);
         Require(!animator.PlayNow(), "Settings prevent idle animation");
-        ((Window)Get(pet, "settingsDialog")).Close(); Pump(10);
+        var settings = (TimerDialog)Get(pet, "settingsDialog");
+        var minutes = (TextBox)Get(settings, "minutes"); minutes.Text = "17";
+        CheckPreviewWithWindow(pet, animator, settings);
+        Require(minutes.Text == "17" && deadline.Equals(Get(pet, "deadline")), "Preview preserves timer input and deadline");
+        settings.Close();
+        Call(pet, "OpenChat", false); Pump(40);
+        var chat = (ChatController)Get(pet, "chat");
+        var bubble = (ChatBubbleWindow)Get(chat, "bubble");
+        ((TextBox)Get(bubble, "input")).Text = "预览时保留草稿";
+        CheckPreviewWithWindow(pet, animator, bubble);
+        Call(chat, "SwitchToFull"); Pump(40);
+        CheckPreviewWithWindow(pet, animator, (Window)Get(chat, "full"));
+        chat.OpenSettings(); Pump(40);
+        var chatSettings = (Window)Get(chat, "settings");
+        CheckPreviewWithWindow(pet, animator, chatSettings);
+        chatSettings.Close();
+        Require(((ChatSession)Get(chat, "session")).Draft == "预览时保留草稿", "Preview preserves chat draft in both modes");
+        Call(chat, "Dismiss"); Pump(20);
         Call(pet, "SetIdleAnimationEnabled", false);
         Require(!timer.IsEnabled && animator.PlayNow(), "Manual preview still works with automatic animation disabled");
         animator.Cancel();
@@ -211,6 +228,26 @@ internal static class IdleAnimationCheck
         ((MenuItem)actions.Items[0]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(25);
         Require(animator.IsPlaying, "WPF menu previews selected matching action"); animator.Cancel();
         Console.WriteLine("PASS multi-action selection, pose isolation, lazy loading, themed submenus and stale preview rejection");
+    }
+
+    static void CheckPreviewWithWindow(PetWindow pet, PetIdleAnimator animator, Window editor)
+    {
+        Pump(100);
+        var anchor = (PetChatAnchor)typeof(PetWindow).GetMethod("ChatAnchor", Flags).Invoke(pet, null);
+        Require(!anchor.Body.IntersectsWith(new Rect(editor.Left, editor.Top, editor.ActualWidth, editor.ActualHeight)),
+            editor.Title + " initially leaves the artwork visible");
+        var menu = ((Image)Get(pet, "sprite")).ContextMenu;
+        var actions = (MenuItem)Get(pet, "actionsItem");
+        menu.IsOpen = true; Pump(30);
+        ((MenuItem)actions.Items[0]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Pump(260);
+        var frame = (PetAnimationFrame)Get(pet, "idleFrame");
+        Require(animator.IsPlaying && frame != null && frame.LayerTime > 0 && ((PetPoseRenderer)Get(pet, "poseRenderer")).IsVisible,
+            string.Format("Preview in {0}: playing={1}, frame time={2}", editor.Title, animator.IsPlaying, frame == null ? -1 : frame.LayerTime));
+        Require(editor.IsVisible, "Preview leaves " + editor.Title + " open");
+        menu.IsOpen = false; Pump(30);
+        animator.Cancel();
+        Require(!animator.PlayNow(), "Automatic idle playback still waits while " + editor.Title + " is open");
     }
 
     static object Get(object target, string name) { return target.GetType().GetField(name, Flags).GetValue(target); }

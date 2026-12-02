@@ -76,6 +76,7 @@ internal sealed class ChatController : IDisposable
             settings = null;
             if (visible && !alertActive) Present(false, true);
         };
+        PetDialogPlacement.Place(settings, anchor());
         settings.Show();
         settings.Activate();
     }
@@ -98,6 +99,7 @@ internal sealed class ChatController : IDisposable
                 full = new ChatWindow(session, OpenSettings, SwitchToBubble, characters == null ? null : characters(), selectCharacter)
                     { Owner = pet, Topmost = anchor().Topmost };
                 full.Closed += delegate { full = null; if (useFull) visible = false; };
+                PetDialogPlacement.Place(full, anchor());
                 full.Show();
             }
             else if (!full.IsVisible) full.Show();

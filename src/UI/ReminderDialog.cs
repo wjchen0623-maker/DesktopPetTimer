@@ -69,7 +69,6 @@ internal sealed partial class ReminderDialog : Window
         var root = new StackPanel { Margin = new Thickness(16, 12, 16, 16) };
         DialogTheme.Apply(this, root);
         Resources["EmptyInputHint"] = "";
-        Resources["ComboBoxIndicator"] = FindResource("ReminderComboBoxIndicator");
 
         AddEventList(root, visibleCount, saveVisibleCount);
 
@@ -118,7 +117,8 @@ internal sealed partial class ReminderDialog : Window
         dateText = new ReminderDateTimeInput(true, "事件日期", numberFontSize);
         DockPanel.SetDock(dateText, Dock.Left);
         dateInputs.Children.Add(dateText);
-        var pick = new Button { Content = "▾", Width = 34, Height = 34, Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(0), ToolTip = "打开日历选择日期" };
+        var pick = new Button { Width = 34, Height = 34, Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(0), ToolTip = "打开日历选择日期" };
+        pick.SetResourceReference(ContentControl.ContentTemplateProperty, "DisclosureIndicator");
         System.Windows.Automation.AutomationProperties.SetName(pick, "打开日历");
         pick.Click += delegate { OpenCalendar(); };
         dateInputs.Children.Add(pick);
@@ -209,6 +209,7 @@ internal sealed partial class ReminderDialog : Window
         form.Children.Add(askRow);
 
         BuildDatePopup();
+        pick.SetBinding(ContentControl.ContentProperty, new System.Windows.Data.Binding("IsOpen") { Source = datePopup });
 
         error = new TextBlock
         {

@@ -289,7 +289,7 @@ internal sealed class TimerDialog : Window
         var expandButton = new Button { ToolTip = "人物大小、形象、提示音、特效和动画设置" };
         expandButton.SetResourceReference(StyleProperty, "SettingsExpandButton");
         System.Windows.Automation.AutomationProperties.SetName(expandButton, "展开或收起更多设置");
-        Action updateExpandedLabel = delegate { expandButton.Content = advanced.IsExpanded ? "收起更多设置  ▴" : "展开更多设置  ▾"; };
+        Action updateExpandedLabel = delegate { expandButton.Content = advanced.IsExpanded ? "收起更多设置" : "展开更多设置"; };
         updateExpandedLabel();
         expandButton.Click += delegate { advanced.IsExpanded = !advanced.IsExpanded; };
         advanced.Expanded += delegate { updateExpandedLabel(); };

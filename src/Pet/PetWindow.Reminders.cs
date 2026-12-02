@@ -222,8 +222,7 @@ internal sealed partial class PetWindow
         };
         reminderDialog = dialog;
         dialog.SetHistoryError(reminderStore.HistoryError);
-        dialog.WindowStartupLocation = WindowStartupLocation.Manual;
-        PositionNearPet(dialog);
+        PetDialogPlacement.Place(dialog, ChatAnchor());
         AttachFollowPlacement(dialog);
         dialog.Closed += delegate
         {

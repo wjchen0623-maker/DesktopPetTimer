@@ -106,10 +106,10 @@ internal sealed partial class PetWindow
 
     private bool CanPlayIdleAnimation()
     {
-        if (!IsVisible || !IsEnabled || WindowState == WindowState.Minimized ||
-            AlertRaised || pressPoint.HasValue || singleClick.IsEnabled ||
-            (!previewingMotion && sprite.ContextMenu.IsOpen)) return false;
-        // Includes timer settings, character gallery and chat/settings windows.
+        if (!IsVisible || WindowState == WindowState.Minimized || AlertRaised ||
+            pressPoint.HasValue || singleClick.IsEnabled) return false;
+        if (previewingMotion) return true;
+        if (!IsEnabled || sprite.ContextMenu.IsOpen) return false;
         foreach (Window window in OwnedWindows) if (window != actionCue && window.IsVisible) return false;
         return true;
     }
@@ -136,7 +136,7 @@ internal sealed partial class PetWindow
         CloseThoughtPreview();
         CloseReminderPreview();
         CancelIdleAnimation();
-        // Keep the menu exception for this playback only, including its render ticks.
+        // Render ticks use the same permission as the explicit preview that started this clip.
         previewingMotion = true;
         if (idleAnimator.PlayNow(clip)) return true;
         previewingMotion = false;
