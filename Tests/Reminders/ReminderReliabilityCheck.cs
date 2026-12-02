@@ -21,12 +21,19 @@ internal static class ReminderReliabilityCheck
     private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
 
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         try
         {
-            Run();
+            if (args.Length == 0)
+            {
+                Run();
+                RunRestartProcess(1);
+                RunRestartProcess(2);
+                Console.WriteLine("PASS Windows 恢复与校时消息、独立进程冷启动、离线补发和已读去重");
+            }
+            else CheckRestartPhase(int.Parse(args[0]));
             app.Shutdown();
             Console.WriteLine("All reminder reliability checks passed.");
             return 0;
@@ -37,6 +44,58 @@ internal static class ReminderReliabilityCheck
             app.Shutdown();
             return 1;
         }
+    }
+
+    private static void RunRestartProcess(int phase)
+    {
+        var info = new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "--isolated-desktop " + phase)
+            { UseShellExecute = false, CreateNoWindow = true };
+        using (var child = Process.Start(info))
+        {
+            Require(child.WaitForExit(30000) && child.ExitCode == 0, "独立桌面进程阶段 " + phase);
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+
+    private static void CheckRestartPhase(int phase)
+    {
+        string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "restart-profile");
+        Directory.CreateDirectory(root);
+        var pet = OpenPet(Path.Combine(root, "prefs.txt"));
+        try
+        {
+            ((DispatcherTimer)Get(pet, "reminderTimer")).Stop();
+            if (phase == 1)
+            {
+                var hwnd = new WindowInteropHelper(pet).Handle;
+                foreach (var signal in new[] { 0x0218, 0x001e })
+                {
+                    var evt = AddDueEvent(pet, "时钟信号 " + signal);
+                    Require(Get(pet, "reminderBubble") == null, "发信号前没有气泡");
+                    SendMessage(hwnd, signal, new IntPtr(signal == 0x0218 ? 18 : 0), IntPtr.Zero);
+                    Pump(150);
+                    var shown = (ReminderOccurrence)Get(pet, "reminderOccurrence");
+                    Require(shown != null && shown.Event == evt, "暂停轮询后由原生消息触发提醒");
+                    Call(pet, "AcknowledgeReminder");
+                    Pump(120);
+                }
+                AddDueEvent(pet, "离线待提醒");
+                Require((bool)typeof(PetWindow).GetMethod("PersistReminders", Flags).Invoke(pet, null), "进程退出前提交");
+            }
+            else
+            {
+                var shown = (ReminderOccurrence)Get(pet, "reminderOccurrence");
+                Require(shown != null && shown.Event.Title == "离线待提醒", "全新进程启动时补发");
+                var events = (List<ReminderEvent>)Get(pet, "reminderEvents");
+                Require(events.Count(e => e.Muted) == 2, "全新进程保留两次回应");
+                Call(pet, "AcknowledgeReminder");
+                Pump(120);
+                Require(Get(pet, "reminderBubble") == null, "已收到的事件均未重复");
+            }
+        }
+        finally { pet.Close(); }
     }
 
     private static void Run()

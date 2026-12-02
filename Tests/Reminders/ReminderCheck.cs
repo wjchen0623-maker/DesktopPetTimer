@@ -28,6 +28,7 @@ internal static class ReminderCheck
             AskAtStart();
             AskBeforeStart();
             QuietHours();
+            ClockChanges();
             RestartDoesNotRepeat();
             StoreRoundTrip();
             ArchiveHistory();
@@ -104,6 +105,21 @@ internal static class ReminderCheck
         MarkAll(evt, due, At(2, 13, 30));
         Require(ReminderSchedule.Evaluate(list, At(2, 14, 0), Zone).Count == 0, "收到：停止本轮后续追提醒");
         Console.WriteLine("PASS 第二档按提前量与间隔提醒，收到后停止追提醒");
+    }
+
+    private static void ClockChanges()
+    {
+        var evt = EventAt(Local(2, 15, 0), Local(2, 16, 0), ReminderLevel.Repeat);
+        var afterJump = At(2, 14, 32);
+        var latest = ReminderSchedule.Evaluate(new[] { evt }, afterJump, Zone).Single();
+        Require(latest.Due == At(2, 14, 30), "向前校时只取最近提醒");
+        ReminderSchedule.MarkShown(evt, latest, afterJump);
+        Require(ReminderSchedule.Evaluate(new[] { evt }, At(2, 14, 0), Zone).Count == 0 &&
+            ReminderSchedule.Evaluate(new[] { evt }, afterJump, Zone).Count == 0, "时钟回拨再前进不会重复提醒");
+        var eastern = TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time");
+        Require(ReminderSchedule.ToUtc(new DateTime(2026,3,8,2,15,0), eastern).UtcDateTime.Hour == 7 &&
+            ReminderSchedule.ToUtc(new DateTime(2026,11,1,1,15,0), eastern).UtcDateTime.Hour == 6,
+            "夏令时缺口顺延，重复时段采用标准时间");
     }
 
     private static void QuietHours()

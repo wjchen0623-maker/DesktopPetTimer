@@ -220,12 +220,17 @@ internal static class ReminderDialogCheck
             Pump(40);
             Enter(dialog);
             Require(!level.IsDropDownOpen && events.Count == 0, "下拉框的回车确认选项");
+            ((ComboBox)Get(dialog, "ask")).SelectedIndex = 2;
+            ((TextBox)Get(dialog, "askLead")).Text = "35";
+            ((CheckBox)Get(dialog, "important")).IsChecked = true;
+            ((CheckBox)Get(dialog, "modelGreeting")).IsChecked = true;
             title.Focus();
             Enter(dialog);
             Require(events.Count == 1, "标题框回车后只保存一条事件");
             ReminderEvent saved = events[0];
             Require(saved.Title == "整理实验记录", "标题保存正确");
-            Require(saved.Level == ReminderLevel.RepeatWithAsk, "档位保存正确");
+            Require(saved.Level == ReminderLevel.RepeatWithAsk && saved.AskTiming == ReminderAskTiming.BeforeStart &&
+                saved.AskLeadMinutes == 35 && saved.Important && saved.AllowModelGreeting, "单独询问时机、重要性与模型许可保存正确");
             Require(saved.LocalStart == chosen.AddHours(15) && saved.LocalEnd == chosen.AddHours(16),
                 "任意日期与时段保存正确");
             Require(saved.LeadMinutes == 7 * 1440 && saved.RepeatMinutes == 2 * 1440, "天间隔与提前量均以分钟持久化");
@@ -287,6 +292,7 @@ internal static class ReminderDialogCheck
             Render(bubble, "reminder-bubble.png");
             bubble.Close();
             dialog.Close();
+            CheckQuietEditor(pet, folder);
         }
         finally
         {
@@ -297,6 +303,34 @@ internal static class ReminderDialogCheck
 
     [DllImport("user32.dll")]
     private static extern bool PostMessage(IntPtr window, uint message, IntPtr key, IntPtr flags);
+
+    private static void CheckQuietEditor(PetWindow pet, string folder)
+    {
+        Invoke(pet, "OpenReminders");
+        var live = (ReminderDialog)Get(pet, "reminderDialog");
+        Exception failure = null;
+        live.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate {
+            Window editor = null;
+            try
+            {
+                editor = live.OwnedWindows.Cast<Window>().Single(w => w.Title == "日程免打扰");
+                editor.UpdateLayout();
+                Descendants(editor).OfType<CheckBox>().Single().IsChecked = true;
+                var inputs = Descendants(editor).OfType<ReminderDateTimeInput>().ToArray();
+                inputs[0].Text = "21:35";
+                inputs[1].Text = "07:10";
+                Click(editor, "保存设置");
+            }
+            catch (Exception e) { failure = e; }
+            finally { if (editor != null && editor.IsVisible) editor.Close(); }
+        }));
+        Click(live, "免打扰");
+        if (failure != null) throw failure;
+        var store = new ReminderStore(folder);
+        store.Load();
+        Require(store.QuietHours.Enabled && store.QuietHours.StartMinute == 1295 && store.QuietHours.EndMinute == 430, "真实设置入口保存分钟级跨日时段");
+        live.Close();
+    }
 
     private static void Enter(Window dialog)
     {

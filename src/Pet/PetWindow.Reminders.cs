@@ -11,6 +11,7 @@ internal sealed partial class PetWindow
     private ReminderStore reminderStore;
     private List<ReminderEvent> reminderEvents = new List<ReminderEvent>();
     private DispatcherTimer reminderTimer;
+    private DispatcherOperation clockRecheck;
     private ReminderBubbleWindow reminderBubble;
     private ReminderDialog reminderDialog;
     private ReminderBubbleWindow reminderPreview;
@@ -23,7 +24,9 @@ internal sealed partial class PetWindow
 
     private void InitializeReminders()
     {
+        if (reminderStore != null) return;
         reminderStore = new ReminderStore(ReminderFolder);
+        if (source != null) source.AddHook(ReminderClockMessage);
         try
         {
             reminderEvents = reminderStore.Load();
@@ -38,6 +41,24 @@ internal sealed partial class PetWindow
         reminderTimer.Start();
         // 启动时补上关机或休眠期间错过的提醒：每条约只弹最近一条。
         CheckReminders();
+    }
+
+    private IntPtr ReminderClockMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int timeChanged = 0x001E, powerBroadcast = 0x0218;
+        const int resumeCritical = 6, resumeSuspend = 7, resumeAutomatic = 18;
+        long reason = wParam.ToInt64();
+        bool resumed = message == powerBroadcast && (reason == resumeAutomatic || reason == resumeSuspend || reason == resumeCritical);
+        if ((message == timeChanged || resumed) && clockRecheck == null)
+        {
+            clockRecheck = Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate {
+                clockRecheck = null;
+                TimeZoneInfo.ClearCachedData();
+                CheckReminders();
+                if (reminderDialog != null) reminderDialog.RefreshList();
+            }));
+        }
+        return IntPtr.Zero;
     }
 
     /// <summary>到点检查：一次只展示一张卡片，其余排队，确认后再继续。</summary>
@@ -218,6 +239,8 @@ internal sealed partial class PetWindow
     private void CloseReminders()
     {
         CloseReminderPreview();
+        if (source != null && !source.IsDisposed) source.RemoveHook(ReminderClockMessage);
+        if (clockRecheck != null) { clockRecheck.Abort(); clockRecheck = null; }
         if (reminderTimer != null) { reminderTimer.Stop(); reminderTimer = null; }
         reminderStore = null;
         ReminderBubbleWindow bubble = reminderBubble;
