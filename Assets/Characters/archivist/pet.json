@@ -1,5 +1,6 @@
 {
   "alertEffects": "ArchivistAlerts.json",
+  "thoughtBubble": "ThoughtBubble.json",
   "version": 1, "id": "archivist", "name": "青栞", "entrance": "PeekEntrance.json",
   "theme": { "accent": "#9FB77C", "trim": "#D9C3A1", "pattern": "ruled", "caption": "档案手记" },
   "poses": [

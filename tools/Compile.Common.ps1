@@ -29,6 +29,13 @@ function Get-PetCompileInputs {
             throw "A bundled character needs a v1 manifest, a name and at least one pose: $manifest"
         }
         $files.Add("Characters.$($role.Name).pet.json", $manifest)
+        if ($null -ne $pack.thoughtBubble) {
+            if ($pack.thoughtBubble -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\.json$' -or $pack.thoughtBubble -ieq 'pet.json') {
+                throw "Invalid thought bubble filename in $manifest"
+            }
+            $thoughtArt = Get-Item -LiteralPath (Join-Path $role.FullName "UI/$($pack.thoughtBubble)") -ErrorAction Stop
+            $files.Add("Characters.$($role.Name).$($pack.thoughtBubble)", $thoughtArt.FullName)
+        }
         $personaPath = Join-Path $role.FullName 'Persona.md'
         if (Test-Path -LiteralPath $personaPath -PathType Leaf) {
             [string]$persona = Get-Content -LiteralPath $personaPath -Raw -Encoding UTF8

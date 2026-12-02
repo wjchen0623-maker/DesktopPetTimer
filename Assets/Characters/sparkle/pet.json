@@ -1,5 +1,6 @@
 {
   "alertEffects": "SparkleAlerts.json",
+  "thoughtBubble": "ThoughtBubble.json",
   "version": 1,
   "id": "sparkle",
   "name": "花火",

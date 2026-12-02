@@ -20,6 +20,10 @@ internal sealed class ThoughtBubbleView : Viewbox
         Shape("M39,102 C18,104 8,91 15,77 C2,63 11,45 29,43 C24,25 45,13 61,24 C70,6 92,5 108,18 C126,4 149,12 155,26 C177,16 197,29 193,48 C212,50 217,74 201,84 C202,104 182,112 166,102 C151,117 130,111 119,105 C101,117 80,113 70,104 C56,115 43,111 39,102 Z")
     };
     private readonly Path cloud;
+    private readonly Path crest, inlay, badge, linework;
+    private Geometry[] outlines = clouds;
+    private static readonly DependencyProperty ArtProperty = DependencyProperty.Register(
+        "Art", typeof(PetThoughtArt), typeof(ThoughtBubbleView), new PropertyMetadata(null, ArtChanged));
     private readonly Grid textArea;
     private readonly TextBlock caption, dots, hint;
     private readonly Button retry;
@@ -38,20 +42,17 @@ internal sealed class ThoughtBubbleView : Viewbox
         Child = ornament;
         Brush edge = CharacterTheme.Current.Brush("Accent");
         Brush fill = CharacterTheme.Current.Brush("BubbleFill");
-        // Ears sit behind the cloud; the extra top inset keeps all three cloud
-        // variants, their decoration and the close target inside the window.
-        // Broad, tangent-continuous curves soften both outer tips and inner ears.
-        AddEar(ornament, "M51,44 C48,32 46,20 48,11 C49,6.5 52,6.5 56,8.5 C66,13.5 74,24 78,36 Z",
-            "M55,34 C53,27 52,20 53,16 C53.5,13.5 55,13.5 57,14.5 C63,18 68,24 71,31 Z", fill, edge);
-        AddEar(ornament, "M165,44 C168,32 170,20 168,11 C167,6.5 164,6.5 160,8.5 C150,13.5 142,24 138,36 Z",
-            "M161,34 C163,27 164,20 163,16 C162.5,13.5 161,13.5 159,14.5 C153,18 148,24 145,31 Z", fill, edge);
-        var star = new Path { Data = Shape("M58,16 L59.8,19.4 L63.5,20 L60.8,22.6 L61.4,26.3 L58,24.5 L54.6,26.3 L55.2,22.6 L52.5,20 L56.2,19.4 Z"),
-            Fill = CharacterTheme.Current.Brush("DisclosureTint"), IsHitTestVisible = false };
-        ornament.Children.Add(star);
+        crest = new Path { Fill = fill, Stroke = edge, StrokeThickness = 1.4, IsHitTestVisible = false };
+        inlay = new Path { Fill = edge, Opacity = .36, IsHitTestVisible = false };
+        badge = new Path { Fill = CharacterTheme.Current.Brush("DisclosureTint"), IsHitTestVisible = false };
+        ornament.Children.Add(crest); ornament.Children.Add(inlay);
         ornament.Children.Add(canvas); Canvas.SetTop(canvas, 16);
         cloud = new Path { Data = clouds[0], Fill = fill, Stroke = edge, StrokeThickness = 1.4,
             Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 7, ShadowDepth = 1, Opacity = .28 } };
         canvas.Children.Add(cloud);
+        linework = new Path { Stroke = edge, StrokeThickness = 1.1, Opacity = .67, IsHitTestVisible = false };
+        canvas.Children.Add(linework);
+        ornament.Children.Add(badge);
         near = new Ellipse { Width = 15, Height = 10, Fill = fill, Stroke = edge, StrokeThickness = 1.2, IsHitTestVisible = false };
         far = new Ellipse { Width = 7, Height = 5, Fill = fill, Stroke = edge, StrokeThickness = 1, IsHitTestVisible = false };
         canvas.Children.Add(near); canvas.Children.Add(far);
@@ -69,11 +70,26 @@ internal sealed class ThoughtBubbleView : Viewbox
         hint = new TextBlock { Width = 152, Height = 20, FontSize = 10.5, TextAlignment = TextAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis, Foreground = CharacterTheme.Current.Brush("Muted") };
         Canvas.SetLeft(hint, 32); Canvas.SetTop(hint, 80); canvas.Children.Add(hint);
-        retry = AddButton(canvas, "重试", retryHint, 145, 43, 77, retryRequest);
+        retry = AddButton(canvas, "重试", retryHint, 139, 43, 74, retryRequest);
         retry.Visibility = Visibility.Collapsed;
         var close = AddButton(ornament, "×", "收起气泡", 146, 24, 9, dismiss);
         close.SetResourceReference(FrameworkElement.StyleProperty, "ThoughtEarClose");
+        CharacterTheme.Current.Attach(Resources);
+        SetResourceReference(ArtProperty, "CharacterThoughtArt");
         PointTail(NaturalWidth / 2);
+    }
+
+    private static void ArtChanged(DependencyObject sender, DependencyPropertyChangedEventArgs e)
+    {
+        var view = (ThoughtBubbleView)sender;
+        var art = (PetThoughtArt)e.NewValue;
+        if (art == null) return;
+        view.outlines = art.Outlines ?? clouds;
+        view.cloud.Data = view.outlines[Math.Max(0, view.lastShape)];
+        view.crest.Data = art.Crest;
+        view.inlay.Data = art.Inlay;
+        view.badge.Data = art.Badge;
+        view.linework.Data = art.Lines;
     }
 
     internal void BeginThought(int shapeIndex = -1, int captionIndex = -1)
@@ -88,7 +104,7 @@ internal sealed class ThoughtBubbleView : Viewbox
         System.Windows.Automation.AutomationProperties.SetHelpText(this, "");
         lastCaption = captionIndex < 0 ? Next(Captions.Count, lastCaption) : captionIndex;
         lastShape = shapeIndex < 0 ? Next(ShapeCount, lastShape) : shapeIndex;
-        caption.Text = Captions[lastCaption]; cloud.Data = clouds[lastShape];
+        caption.Text = Captions[lastCaption]; cloud.Data = outlines[lastShape];
         System.Windows.Automation.AutomationProperties.SetName(this, "正在思考：" + caption.Text);
         dotCount = 0; dots.Text = "· · ·";
     }
@@ -117,6 +133,7 @@ internal sealed class ThoughtBubbleView : Viewbox
     }
     private void ArrangeText(bool footer)
     {
+        linework.Visibility = footer ? Visibility.Hidden : Visibility.Visible;
         textArea.Height = footer ? 68 : 92;
         Canvas.SetTop(textArea, footer ? 18 : 14);
     }
@@ -132,11 +149,6 @@ internal sealed class ThoughtBubbleView : Viewbox
         return previous >= 0 && next >= previous ? next + 1 : next;
     }
     private static Geometry Shape(string data) { Geometry value = Geometry.Parse(data); value.Freeze(); return value; }
-    private static void AddEar(Canvas canvas, string outline, string inner, Brush fill, Brush edge)
-    {
-        canvas.Children.Add(new Path { Data = Shape(outline), Fill = fill, Stroke = edge, StrokeThickness = 1.4, IsHitTestVisible = false });
-        canvas.Children.Add(new Path { Data = Shape(inner), Fill = edge, Opacity = .25, IsHitTestVisible = false });
-    }
     private static Button AddButton(Canvas canvas, string text, string hint, double left, double width, double top, Action action)
     {
         var button = ChatUi.Button(text, action);

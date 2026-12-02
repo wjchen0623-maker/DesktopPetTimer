@@ -98,6 +98,7 @@ internal sealed class CharacterTheme
         tokens["CharacterPortrait"] = style.Portrait;
         tokens["CharacterName"] = style.Name;
         tokens["CharacterCaption"] = style.Caption;
+        tokens["CharacterThoughtArt"] = pack.ThoughtArt;
         Style = style;
         active = pack;
     }

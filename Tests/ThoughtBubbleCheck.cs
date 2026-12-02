@@ -55,6 +55,8 @@ internal static class ThoughtBubbleCheck
         var bubble = (ChatBubbleWindow)Get(controller, "bubble");
         var thought = (ThoughtBubbleView)Get(bubble, "thought");
         Task request = session.SendAsync("这轮先等一下。"); Pump(40);
+        Require(ReferenceEquals(((System.Windows.Shapes.Path)Get(thought, "crest")).Data,
+            ((PetAppearance)Get(pet, "appearance")).Character.ThoughtArt.Crest), "The pending chat uses its character's thought skin");
         Require(bubble.Kind == ChatBubbleKind.Thinking && thought.IsVisible && !((Border)Get(bubble, "normalSurface")).IsVisible, "Cloud replaces rectangular surface");
         Require(!Find(thought).OfType<Button>().Any(b => (string)b.Content == "停止" || (string)b.Content == "设置") &&
             Find(thought).OfType<Button>().Count(b => b.IsVisible) == 1, "Thinking cloud contains only the close control");

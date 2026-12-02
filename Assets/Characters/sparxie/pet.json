@@ -1,5 +1,6 @@
 {
   "alertEffects": "SparxieAlerts.json",
+  "thoughtBubble": "ThoughtBubble.json",
   "version": 1, "id": "sparxie", "name": "火花", "entrance": "PeekEntrance.json",
   "theme": { "accent": "#DA5274", "trim": "#EDACBD", "pattern": "plaid", "caption": "甜梦电波" },
   "poses": [

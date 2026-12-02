@@ -88,6 +88,8 @@ internal static class CharacterPackCheck
             var installed = (PetAppearance)Get(pet,"appearance");
             Require(installed.Character.AlertEffects.Length == 1 && installed.Character.AlertEffects[0].id == "soft-glow",
                 "An older pack has its own neutral reminder");
+            Require(installed.Character.ThoughtArt.Badge == null && installed.Character.ThoughtArt.Outlines == null,
+                "A pack without a thought skin uses the default cloud");
             Require(installed.Id=="pack:reader/archivist" && installed.Character.name=="书房","Select installed role immediately");
             var chatRoles = (IList<ChatCharacter>)Call(pet, "AvailableChatCharacters");
             Require(chatRoles.Any(role => role.Id == "reader" && role.Name == "书房"), "An imported role is available in the chat picker");
@@ -96,6 +98,7 @@ internal static class CharacterPackCheck
             Fixture(path,"书房修订",false);
             Require(dialog.ImportPack(path) && lib.Appearances.Count()==bundledCount+1 && ((PetAppearance)Get(pet,"appearance")).Character.name=="书房修订",
                 "Reimport replaces the matching ID once");
+            Require(((PetAppearance)Get(pet,"appearance")).Character.ThoughtArt.Outlines.Length == 3, "An installed pack can supply its own thought shapes");
             chatRoles = (IList<ChatCharacter>)Call(pet, "AvailableChatCharacters");
             Require(chatRoles.Count(role => role.Id == "reader") == 1 && chatRoles.Any(role => role.Id == "reader" && role.Name == "书房修订"),
                 "Updating a role updates its chat label while keeping its key");
@@ -255,10 +258,17 @@ internal static class CharacterPackCheck
             var definition = json.Deserialize<Dictionary<string,object>>(manifest);
             definition["id"] = id;
             definition["name"] = name;
-            if (!includeAlerts) definition.Remove("alertEffects");
+            if (!includeAlerts)
+            {
+                definition.Remove("alertEffects");
+                definition.Remove("thoughtBubble");
+            }
             if (invalid) definition["entrance"] = "missing.json";
             manifest = json.Serialize(definition);
             using (var w = new StreamWriter(zip.CreateEntry("pet.json").Open())) w.Write(manifest);
+            if (includeAlerts)
+                using (var output = zip.CreateEntry("ThoughtBubble.json").Open())
+                using (var input = AppResources.Open("Characters.archivist.ThoughtBubble.json")) input.CopyTo(output);
             foreach (string resource in new[]{"Archivist.png","PeekEntrance.json","ArchivistAlerts.json","ArchivistNod.json","ArchivistNod-body.png","ArchivistNod-head.png"})
             {
                 if (!includeAlerts && resource == "ArchivistAlerts.json") continue;

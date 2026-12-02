@@ -116,7 +116,33 @@ internal static class ThoughtPreviewCheck
         {
             Call(pet, "SetScalePercent", scale); Pump(30); CheckPosition(pet, preview);
         }
+        thought = (ThoughtBubbleView)Get(preview, "thought");
+        var cloud = (System.Windows.Shapes.Path)Get(thought, "cloud");
+        var crest = (System.Windows.Shapes.Path)Get(thought, "crest");
+        var roleCrests = new HashSet<string>();
+        foreach (var role in PetAppearance.All.Select(p => p.Character).Distinct())
+        {
+            preview.Display(ThoughtPreviewState.Slow, 1, 2);
+            Call(pet, "SetAppearance", role.Appearances[0]); Pump(30);
+            Require(ReferenceEquals(crest.Data, role.ThoughtArt.Crest), "换角色后框饰同步：" + role.id + " actual=" + crest.Data + " expected=" + role.ThoughtArt.Crest);
+            Require(preview.State == ThoughtPreviewState.Slow && thought.ShapeIndex == 1 && thought.Caption == "这次有点慢…",
+                "换角色后保留慢响应状态和所选轮廓：" + role.id + " / " + preview.State + " / " + thought.ShapeIndex + " / " + thought.Caption);
+            if (new[] { "sparxie", "firefly", "archivist", "sparkle" }.Contains(role.id)) roleCrests.Add(crest.Data.ToString());
+            var bodies = new HashSet<string>();
+            for (int shape = 0; shape < ThoughtBubbleView.ShapeCount; shape++)
+            {
+                preview.Display(ThoughtPreviewState.ConnectionFailure, shape, 0);
+                if (role.ThoughtArt.Outlines != null) Require(ReferenceEquals(cloud.Data, role.ThoughtArt.Outlines[shape]), "角色独立轮廓：" + role.id);
+                bodies.Add(cloud.Data.ToString());
+                CheckPosition(pet, preview);
+            }
+            Require(bodies.Count == ThoughtBubbleView.ShapeCount && ((Button)Get(thought, "retry")).IsVisible, "三款轮廓和重试可见：" + role.id);
+            Click(thought, "重试");
+            Require(preview.State == ThoughtPreviewState.Thinking && ReferenceEquals(crest.Data, role.ThoughtArt.Crest), "重试保留当前角色样式：" + role.id);
+        }
+        Require(roleCrests.Count == 4, "四个内置角色有四种不同的框饰");
         Call(pet, "SetAppearance", PetAppearance.All[5]); Pump(40); CheckPosition(pet, preview);
+        preview.Display(ThoughtPreviewState.Slow);
         Rect work = ((PetChatAnchor)Call(pet, "ChatAnchor")).WorkArea;
         pet.Left = work.Left; pet.Top = work.Top; Pump(40); CheckPosition(pet, preview);
         close.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);

@@ -1,5 +1,6 @@
 {
   "alertEffects": "FireflyAlerts.json",
+  "thoughtBubble": "ThoughtBubble.json",
   "version": 1,
   "id": "firefly",
   "name": "流萤",

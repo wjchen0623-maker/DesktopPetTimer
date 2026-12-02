@@ -24,7 +24,8 @@ def pack(manifest, destination):
     # v1 archives stay flat. Both the earlier flat authoring projects and
     # the runtime sections of modular character projects can supply assets.
     candidates = defaultdict(list)
-    sections = [root.iterdir(), (root/"Portraits").rglob("*"), (root/"Animations").rglob("*")]
+    sections = [root.iterdir(), (root/"Portraits").rglob("*"), (root/"Animations").rglob("*"),
+                (root/"UI").glob("*.json")]
     for section in sections:
         for path in section:
             if path.suffix.lower() in {".png",".json"} and path.is_file():
@@ -52,6 +53,8 @@ def pack(manifest, destination):
 
     if definition.get("version") != 1:
         raise ValueError("请使用 version 1 的角色清单")
+    if definition.get("thoughtBubble"):
+        asset(definition["thoughtBubble"])
     for pose in definition["poses"]:
         asset(pose["image"])
         for action in pose.get("actions", []):

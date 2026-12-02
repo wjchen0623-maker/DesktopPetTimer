@@ -56,7 +56,7 @@ internal sealed partial class PetWindow
         for (int shape = 0; shape < ThoughtBubbleView.ShapeCount; shape++)
         {
             int selectedShape = shape;
-            var group = PetMenuPlacement.Group(this, "云朵 " + (shape + 1));
+            var group = PetMenuPlacement.Group(this, "轮廓 " + (shape + 1));
             for (int caption = 0; caption < ThoughtBubbleView.Captions.Count; caption++)
             {
                 int selectedCaption = caption;

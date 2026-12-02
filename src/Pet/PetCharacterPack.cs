@@ -35,7 +35,9 @@ internal sealed class PetCharacterPack
     public string chatPersona { get; set; }
     public string entrance { get; set; }
     public string alertEffects { get; set; }
+    public string thoughtBubble { get; set; }
     internal PetAlertEffect[] AlertEffects { get; private set; }
+    internal PetThoughtArt ThoughtArt { get; private set; }
     public Pose[] poses { get; set; }
     internal PetAppearance[] Appearances { get; private set; }
     internal PetEntryMotion Entry { get; private set; }
@@ -50,6 +52,7 @@ internal sealed class PetCharacterPack
         PetPackAssets.Require(pack.poses != null && pack.poses.Length > 0 && pack.poses.Length <= 32, "请提供 1 至 32 个姿态。");
         pack.Assets = assets;
         pack.AlertEffects = PetAlertEffect.Load(pack);
+        pack.ThoughtArt = PetThoughtArt.Load(pack);
         if (pack.entrance != null)
         {
             pack.Entry = assets.Json<PetEntryMotion>(pack.entrance);
