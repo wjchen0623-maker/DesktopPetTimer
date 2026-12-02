@@ -125,9 +125,19 @@
     "SHA256": "5d319efadb835af008064a44a336c436891e1944a74513167283c620c820e2d3"
   },
   {
+    "File": "Characters/sparkle/Portraits/Standard/SparkleHandheldStanding.png",
+    "Bytes": 1015469,
+    "SHA256": "a5dac3953663c0b981f30cb6807ab803e005f8203cba13efa5ae63640c95fced"
+  },
+  {
     "File": "Characters/sparkle/Portraits/Standard/SparkleStandingTimer.png",
     "Bytes": 1048026,
     "SHA256": "76bdf85ed66bf2e5318a53900e5068fc00fe35d827aa081a2e8654b80d6fb2e0"
+  },
+  {
+    "File": "Characters/sparkle/Previews/SparkleHandheldStandingInApp.png",
+    "Bytes": 234973,
+    "SHA256": "bc99099178b0ac8c09807cc30dddce28fa035b66a823124669ebb80c75310205"
   },
   {
     "File": "Characters/sparkle/Previews/SparkleStandingInApp.png",
