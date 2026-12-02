@@ -161,7 +161,7 @@ internal static class ReminderReliabilityCheck
             Call(pet, "CompleteReminder");
             Pump(150);
             Require(snooze.Status == ReminderStatus.Done, "已完成写入事件状态");
-            Require(new ReminderStore(root).Load().Any(item => item.Id == snooze.Id && item.Status == ReminderStatus.Done),
+            Require(new ReminderStore(root).ReadHistory().Any(item => item.Event.Id == snooze.Id && item.Outcome == "已完成"),
                 "已完成状态落盘");
             Call(pet, "CheckReminders");
             Pump(150);

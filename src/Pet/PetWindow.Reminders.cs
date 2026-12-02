@@ -44,7 +44,16 @@ internal sealed partial class PetWindow
 
     private void CheckRemindersAt(DateTimeOffset now)
     {
-        if (reminderStore == null || alerting || pressPoint.HasValue) return;
+        if (reminderStore == null) return;
+        int before = reminderEvents.Count;
+        reminderStore.ArchiveEnded(reminderEvents, reminderOccurrence == null ? null : reminderOccurrence.Event, now, TimeZoneInfo.Local);
+        if (reminderDialog != null)
+        {
+            reminderDialog.RefreshIfExpired(now);
+            reminderDialog.SetHistoryError(reminderStore.HistoryError);
+        }
+        if (settingsDialog != null && before != reminderEvents.Count) settingsDialog.RefreshReminderSummary();
+        if (alerting || pressPoint.HasValue) return;
         // 等待回应时仍检查当前事件的下一次追提醒或完成询问。其他事件在回应后重新取最新到期点。
         var candidates = reminderOccurrence == null ? reminderEvents : new List<ReminderEvent> { reminderOccurrence.Event };
         var due = ReminderSchedule.Evaluate(candidates, now, TimeZoneInfo.Local);
@@ -209,6 +218,7 @@ internal sealed partial class PetWindow
             Topmost = Topmost
         };
         reminderDialog = dialog;
+        dialog.SetHistoryError(reminderStore.HistoryError);
         dialog.WindowStartupLocation = WindowStartupLocation.Manual;
         PositionNearPet(dialog);
         AttachFollowPlacement(dialog);
@@ -228,8 +238,7 @@ internal sealed partial class PetWindow
         ReminderEvent next = null;
         foreach (ReminderEvent evt in reminderEvents)
         {
-            if (evt == null || evt.Status != ReminderStatus.Pending) continue;
-            if (evt.LocalEnd < now) continue;
+            if (evt == null || !evt.IsCurrent(now, TimeZoneInfo.Local)) continue;
             if (next == null || evt.LocalStart < next.LocalStart) next = evt;
         }
         if (next == null) return "暂无待办日程";

@@ -259,6 +259,15 @@ internal static class ReminderDialogCheck
             var side = (Window)Get(dialog, "allWindow");
             Require(side.IsVisible && side.Owner == dialog && ((StackPanel)Get(dialog, "allRows")).Children.Count == 5,
                 "侧框完整展示五项");
+            var events = (List<ReminderEvent>)Get(pet, "reminderEvents");
+            var expiring = events[0];
+            expiring.LocalEnd = DateTime.Now.AddSeconds(1);
+            dialog.RefreshList();
+            Pump(1200);
+            Require(!Descendants(list).OfType<TextBlock>().Any(t => t.Text == expiring.Title) &&
+                !Descendants(side).OfType<TextBlock>().Any(t => t.Text == expiring.Title), "打开的主列表和侧框均自动收起到期事件");
+            expiring.LocalEnd = expiring.LocalStart.AddHours(1);
+            dialog.RefreshList();
             Render(dialog, "reminder-list.png");
             Render(side, "reminder-all.png");
             side.Close();

@@ -14,6 +14,21 @@ internal sealed partial class ReminderDialog
     private Button overflowButton;
     private ComboBox countPicker;
     private Window allWindow;
+    private TextBlock historyError;
+    private DateTimeOffset nextEnd = DateTimeOffset.MaxValue;
+    private readonly System.Windows.Threading.DispatcherTimer expiryTimer = new System.Windows.Threading.DispatcherTimer();
+
+    internal void SetHistoryError(string message)
+    {
+        historyError.Text = message == null ? "" : "日程历史暂未保存，将自动重试。" + message;
+        historyError.Visibility = message == null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    internal void RefreshIfExpired(DateTimeOffset now)
+    {
+        if (now >= nextEnd) RefreshListAt(now);
+    }
+
 
     private void AddEventList(Panel root, int count, Func<int, bool> saveCount)
     {
@@ -45,6 +60,11 @@ internal sealed partial class ReminderDialog
         header.Children.Add(new TextBlock { Text = "近期日程", FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center });
         root.Children.Add(header);
+        historyError = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12,
+            Foreground = (Brush)FindResource("Error"), Visibility = Visibility.Collapsed };
+        root.Children.Add(historyError);
+        expiryTimer.Tick += delegate { RefreshList(); };
+        Closed += delegate { expiryTimer.Stop(); };
         listPanel = new StackPanel();
         root.Children.Add(listPanel);
         overflowButton = new Button { HorizontalAlignment = HorizontalAlignment.Left, FontSize = 12,
@@ -55,9 +75,26 @@ internal sealed partial class ReminderDialog
         SizeChanged += delegate { PositionAllEvents(); };
     }
 
-    internal void RefreshList()
+    internal void RefreshList() { RefreshListAt(DateTimeOffset.Now); }
+
+    private void RefreshListAt(DateTimeOffset now)
     {
-        var upcoming = events.OrderBy(item => item.LocalStart).ToList();
+        var upcoming = events.Where(item => item.IsCurrent(now, TimeZoneInfo.Local)).OrderBy(item => item.LocalStart).ToList();
+        expiryTimer.Stop();
+        nextEnd = upcoming.Select(item => ReminderSchedule.ToUtc(item.LocalEnd, TimeZoneInfo.Local))
+            .DefaultIfEmpty(DateTimeOffset.MaxValue).Min();
+        if (upcoming.Count > 0)
+        {
+            expiryTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1, Math.Min(TimeSpan.FromDays(1).TotalMilliseconds, (nextEnd - now).TotalMilliseconds)));
+            expiryTimer.Start();
+        }
+        if (editingId != null && !upcoming.Any(item => item.Id == editingId))
+        {
+            editingId = null;
+            cancelEdit.Visibility = Visibility.Collapsed;
+            editorHeading.Text = "新建事件";
+            ShowError("原日程已移出近期列表。调整时间后可以另存为新日程。");
+        }
         listPanel.Children.Clear();
         foreach (var evt in upcoming.Take(visibleLimit)) listPanel.Children.Add(BuildRow(evt));
         if (upcoming.Count == 0)

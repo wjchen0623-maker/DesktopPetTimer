@@ -155,7 +155,7 @@ internal static class ReminderWindowCheck
             string storePath = pet.ReminderStorePath;
             Require(File.Exists(storePath), "提醒进度写入本地文件");
             string text = File.ReadAllText(storePath);
-            Require(text.Contains(evt.Id), "文件包含事件 ID");
+            Require(!text.Contains(evt.Id) && new ReminderStore(folder).ReadHistory().Any(item => item.Event.Id == evt.Id && item.Outcome == "已完成"), "完成日程从活动文件转入历史");
         }
         finally
         {

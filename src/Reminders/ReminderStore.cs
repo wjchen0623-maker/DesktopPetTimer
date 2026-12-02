@@ -10,7 +10,7 @@ using System.Web.Script.Serialization;
 /// 日程与提醒进度单独持久化，和 preferences.txt、聊天记录分开。
 /// 写入采用“临时文件 + 替换”，读到损坏内容时隔离为 .bad 文件并返回空列表。
 /// </summary>
-internal sealed class ReminderStore
+internal sealed partial class ReminderStore
 {
     internal const int MaxEvents = 200;
     private const string TimeFormat = "yyyy-MM-dd HH:mm";
@@ -59,6 +59,11 @@ internal sealed class ReminderStore
 
     internal bool TrySave(IEnumerable<ReminderEvent> events)
     {
+        return WithWriteLock(delegate { return SaveLocked(events); });
+    }
+
+    private bool WithWriteLock(Func<bool> write)
+    {
         try
         {
             Directory.CreateDirectory(directory);
@@ -69,7 +74,7 @@ internal sealed class ReminderStore
             {
                 string current = File.Exists(file) ? File.ReadAllText(file, Encoding.UTF8) : null;
                 if (current != loadedJson) { SaveError = "其他实例已修改日程，请重新打开桌宠后再试。"; return false; }
-                return SaveLocked(events);
+                return write();
             }
         }
         catch (IOException error) { SaveError = error.Message; }
@@ -84,15 +89,20 @@ internal sealed class ReminderStore
             foreach (ReminderEvent evt in events.Where(item => item != null).Take(MaxEvents))
                 document.Events.Add(ReminderRecord.FromEvent(evt));
         string json = Json().Serialize(document);
-        string temporary = file + ".tmp";
-        File.WriteAllText(temporary, json, new UTF8Encoding(false));
-        if (File.Exists(file)) File.Replace(temporary, file, null);
-        else File.Move(temporary, file);
+        WriteAtomic(file, json);
         loadedJson = json;
         try { RefreshMirrors(events); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
         return true;
+    }
+
+    private static void WriteAtomic(string path, string json)
+    {
+        string temporary = path + ".tmp";
+        File.WriteAllText(temporary, json, new UTF8Encoding(false));
+        if (File.Exists(path)) File.Replace(temporary, path, null);
+        else File.Move(temporary, path);
     }
 
     /// <summary>按天生成只读的 .txt 镜像，方便用户按天查看；权威数据仍是 events.json。</summary>

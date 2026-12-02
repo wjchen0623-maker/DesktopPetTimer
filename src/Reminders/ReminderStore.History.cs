@@ -1,0 +1,93 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Web.Script.Serialization;
+
+internal sealed partial class ReminderStore
+{
+    internal sealed class HistoryEntry
+    {
+        public ReminderRecord Event { get; set; }
+        public long ArchivedUtcTicks { get; set; }
+        public string Outcome { get; set; }
+    }
+
+    internal sealed class HistoryDocument
+    {
+        public int Version { get; set; }
+        public List<HistoryEntry> Events { get; set; }
+    }
+
+    private readonly Dictionary<string, long> archivedProgress = new Dictionary<string, long>();
+    internal string HistoryPath { get { return Path.Combine(directory, "history.json"); } }
+    internal string HistoryError { get; private set; }
+
+    // 供本地历史读取。原始时段、是否收到与用户明确标记的完成状态均保留。
+    internal List<HistoryEntry> ReadHistory()
+    {
+        string json;
+        try { json = File.ReadAllText(HistoryPath, Encoding.UTF8); }
+        catch (FileNotFoundException) { return new List<HistoryEntry>(); }
+        catch (DirectoryNotFoundException) { return new List<HistoryEntry>(); }
+        var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+        try
+        {
+            var doc = serializer.Deserialize<HistoryDocument>(json);
+            if (doc == null || doc.Version != 1 || doc.Events == null ||
+                doc.Events.Any(entry => entry == null || entry.Event == null || string.IsNullOrEmpty(entry.Event.Id)) ||
+                doc.Events.Select(entry => entry.Event.Id).Distinct().Count() != doc.Events.Count)
+                throw new IOException("日程历史格式无法识别。");
+            return doc.Events;
+        }
+        catch (ArgumentException e) { throw new IOException("日程历史解析失败。", e); }
+        catch (InvalidOperationException e) { throw new IOException("日程历史解析失败。", e); }
+    }
+
+    // 在同一写锁内先更新历史，再精简活动文件。中断后可按稳定 ID 重试。
+    internal bool ArchiveEnded(List<ReminderEvent> events, ReminderEvent showing, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        var ended = events.Where(evt => !evt.IsCurrent(now, zone)).ToList();
+        if (ended.Count == 0) { HistoryError = null; return true; }
+        var due = new HashSet<ReminderEvent>(ReminderSchedule.Evaluate(ended, now, zone).Select(item => item.Event));
+        var retired = new HashSet<ReminderEvent>();
+        var changed = new List<ReminderEvent>();
+        foreach (var evt in ended)
+        {
+            long version;
+            if (!archivedProgress.TryGetValue(evt.Id, out version) || version != evt.UpdatedUtcTicks) changed.Add(evt);
+            bool laterAlert = evt.Status == ReminderStatus.Pending && (evt.SnoozeUntilUtcTicks > now.UtcTicks ||
+                (!evt.Muted && evt.Level == ReminderLevel.AtTime && ReminderSchedule.ToUtc(evt.LocalRemindAt, zone) > now));
+            if (evt != showing && !laterAlert && !due.Contains(evt)) retired.Add(evt);
+        }
+        if (changed.Count == 0 && retired.Count == 0) return true;
+        foreach (var evt in retired) if (!changed.Contains(evt)) changed.Add(evt);
+        bool saved = WithWriteLock(delegate
+        {
+            if (changed.Count != 0)
+            {
+                var history = new Dictionary<string, HistoryEntry>();
+                foreach (var old in ReadHistory()) history[old.Event.Id] = old;
+                foreach (var evt in changed)
+                {
+                    HistoryEntry entry;
+                    if (!history.TryGetValue(evt.Id, out entry))
+                        history[evt.Id] = entry = new HistoryEntry { ArchivedUtcTicks = now.UtcTicks };
+                    entry.Event = ReminderRecord.FromEvent(evt);
+                    entry.Outcome = evt.Status == ReminderStatus.Done ? "已完成" :
+                        evt.Status == ReminderStatus.Cancelled ? "已取消" : "完成情况未确认";
+                }
+                var doc = new HistoryDocument { Version = 1, Events = history.Values.OrderBy(entry => entry.ArchivedUtcTicks).ToList() };
+                WriteAtomic(HistoryPath, new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(doc));
+            }
+            return retired.Count == 0 || SaveLocked(events.Where(evt => !retired.Contains(evt)).ToList());
+        });
+        HistoryError = saved ? null : SaveError;
+        if (!saved) return false;
+        foreach (var evt in changed) archivedProgress[evt.Id] = evt.UpdatedUtcTicks;
+        foreach (var evt in retired) archivedProgress.Remove(evt.Id);
+        events.RemoveAll(retired.Contains);
+        return true;
+    }
+}

@@ -92,6 +92,11 @@ internal sealed class ReminderEvent
         Status = ReminderStatus.Pending;
     }
 
+    internal bool IsCurrent(DateTimeOffset now, TimeZoneInfo zone)
+    {
+        return Status == ReminderStatus.Pending && ReminderSchedule.ToUtc(LocalEnd, zone) > now;
+    }
+
     internal bool HasSameSchedule(ReminderEvent other)
     {
         if (LocalStart != other.LocalStart || LocalEnd != other.LocalEnd || Level != other.Level) return false;

@@ -27,6 +27,7 @@ internal static class ReminderCheck
             AskAtStart();
             RestartDoesNotRepeat();
             StoreRoundTrip();
+            ArchiveHistory();
             DayMirror();
             ChatHint();
             ValidationRules();
@@ -230,6 +231,51 @@ internal static class ReminderCheck
         Require(ReminderSchedule.Evaluate(events, nearStart, Zone).Single().Due == nearStart.AddMinutes(-4),
             "长期重复在事件当天仍补发最近的槽位");
         Console.WriteLine("PASS 跨午夜提醒连续，提醒点数量受上限保护");
+    }
+
+    private static void ArchiveHistory()
+    {
+        string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "archive-" + Guid.NewGuid().ToString("N"));
+        var store = new ReminderStore(folder);
+        var now = At(2, 16, 0);
+        var asked = EventAt(Local(2, 15, 0), Local(2, 16, 0), ReminderLevel.RepeatWithAsk);
+        ReminderSchedule.Acknowledge(asked, now.AddMinutes(-10));
+        var old = EventAt(Local(2, 12, 0).AddDays(-2), Local(2, 13, 0).AddDays(-2), ReminderLevel.Repeat);
+        var future = EventAt(Local(3, 14, 0), Local(3, 15, 0), ReminderLevel.AtTime);
+        var events = new List<ReminderEvent> { asked, old, future };
+        Require(store.TrySave(events), "保存历史检查样例");
+        try
+        {
+            File.WriteAllText(store.HistoryPath, "{broken");
+            Require(!store.ArchiveEnded(events, null, now, Zone) && events.Count == 3 &&
+                new ReminderStore(folder).Load().Count == 3 && File.ReadAllText(store.HistoryPath) == "{broken",
+                "历史损坏时保留原历史和全部活动数据");
+            File.Delete(store.HistoryPath);
+            Require(store.ArchiveEnded(events, null, now, Zone), "归档可重试");
+            var history = store.ReadHistory();
+            Require(history.Count == 2 && history.All(entry => entry.Outcome == "完成情况未确认") &&
+                history.Single(entry => entry.Event.Id == asked.Id).Event.Muted, "已收到和未回应均保留真实状态");
+            Require(events.Count == 2 && !asked.IsCurrent(now, Zone) && future.IsCurrent(now, Zone), "已结束任务移出近期列表");
+            var ask = ReminderSchedule.Evaluate(events, now, Zone).Single();
+            Require(ask.Kind == ReminderOccurrenceKind.Ask && ask.Event == asked, "归档保留结束时询问");
+            ReminderSchedule.MarkShown(asked, ask, now);
+            ReminderSchedule.Snooze(asked, now, 10);
+            Require(store.TrySave(events) && store.ArchiveEnded(events, null, now, Zone), "已归档事件可稍后");
+            store = new ReminderStore(folder);
+            events = store.Load();
+            var snooze = ReminderSchedule.Evaluate(events, now.AddMinutes(10), Zone).Single();
+            Require(snooze.Kind == ReminderOccurrenceKind.Snooze, "重启后保留已结束事件的稍后提醒");
+            ReminderSchedule.Complete(snooze.Event, now.AddMinutes(10));
+            Require(store.TrySave(events) && store.ArchiveEnded(events, null, now.AddMinutes(10), Zone), "存入实际完成结果");
+            Require(store.ReadHistory().Count == 2 && store.ReadHistory().Single(e => e.Event.Id == asked.Id).Outcome == "已完成" &&
+                events.Count == 1 && events[0].Id == future.Id, "历史按 ID 更新，待办释放空间");
+            // 模拟历史已落盘、活动文件尚未移除记录时被中断。
+            events.Add(old);
+            Require(store.TrySave(events) && store.ArchiveEnded(events, null, now, Zone) && store.ReadHistory().Count == 2,
+                "中断与重试不会重复归档");
+            Console.WriteLine("PASS 历史归档、写入失败保全、重启去重、完成与未知区分，结束询问和稍后均保留");
+        }
+        finally { Directory.Delete(folder, true); }
     }
 
     private static void StoreRoundTrip()
