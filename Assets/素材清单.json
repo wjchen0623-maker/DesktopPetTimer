@@ -130,6 +130,11 @@
     "SHA256": "90d31c7f70abc605252a215b2e6d3c8bdcffc2254036466efd0bb7ccf1aa2690"
   },
   {
+    "File": "Characters/sparkle/Portraits/Standard/SparkleFeignInnocence.png",
+    "Bytes": 1469988,
+    "SHA256": "657d5a60b470a2624d2e2fe54f12eec0d660373f457997c79127f40f4e5afbf4"
+  },
+  {
     "File": "Characters/sparkle/Portraits/Standard/SparkleGameplayTone.png",
     "Bytes": 1344820,
     "SHA256": "52a00101be293256fed620451000bbc998a92d50d155f2d2c9fa849bdd490e25"
@@ -138,6 +143,16 @@
     "File": "Characters/sparkle/Portraits/Standard/SparkleHandheldStanding.png",
     "Bytes": 1015469,
     "SHA256": "a5dac3953663c0b981f30cb6807ab803e005f8203cba13efa5ae63640c95fced"
+  },
+  {
+    "File": "Characters/sparkle/Portraits/Standard/SparkleMockAngry.png",
+    "Bytes": 1520724,
+    "SHA256": "806c9e59dc3bb8183d9b2a54f41d1b8fe2859fcdb50d1888b0eb9e1c8478a8fd"
+  },
+  {
+    "File": "Characters/sparkle/Portraits/Standard/SparkleShowOff.png",
+    "Bytes": 1385753,
+    "SHA256": "f1d87166ffc6f6349641a148c2473838c4969f78fa1de72fe2fa0aff07f50e21"
   },
   {
     "File": "Characters/sparkle/Portraits/Standard/SparkleStandingTimer.png",
@@ -158,6 +173,11 @@
     "File": "Characters/sparkle/Previews/SparkleHandheldStandingInApp.png",
     "Bytes": 234973,
     "SHA256": "bc99099178b0ac8c09807cc30dddce28fa035b66a823124669ebb80c75310205"
+  },
+  {
+    "File": "Characters/sparkle/Previews/SparkleStandardPosesInApp.png",
+    "Bytes": 531860,
+    "SHA256": "be1773b2723a88e76b32b88d02f225656d7333fceba4476342c8437698a6be3b"
   },
   {
     "File": "Characters/sparkle/Previews/SparkleStandingInApp.png",
