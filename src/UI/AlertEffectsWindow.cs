@@ -41,8 +41,9 @@ internal sealed class AlertEffectsWindow : Window
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr window, int index);
     [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr window, int index, int value);
 
-    internal AlertEffectsWindow(Window pet, Func<Rect> petBounds, PetAlertEffect effect, Func<double> petScale = null, PetOutline outline = null)
+    internal AlertEffectsWindow(Window pet, Func<Rect> petBounds, PetAlertEffect effect, Func<double> petScale, PetOutline outline)
     {
+        if (effect.motion == "cards" && outline == null) throw new ArgumentNullException("outline");
         this.pet = pet;
         this.petBounds = petBounds;
         this.petScale = petScale;
@@ -153,7 +154,6 @@ internal sealed class AlertEffectsWindow : Window
                     x = p.X + p.Vx * landing;
                 }
             }
-            else if (effect.motion == "cards") { if (outline == null) y += 28 * age * age; }
             else if (effect.motion == "orbit")
             {
                 double angle = p.Phase + age * OrbitSpeed;
@@ -169,9 +169,10 @@ internal sealed class AlertEffectsWindow : Window
                 x = p.X + p.Vx * spread;
                 y = p.Y + p.Vy * spread + 16 * t * t;
             }
-            else x += (effect.motion == "rise" ? 11 : 23) * Math.Sin(p.Phase + age * 2.4);
+            else if (effect.motion == "rise" || effect.motion == "fall")
+                x += (effect.motion == "rise" ? 11 : 23) * Math.Sin(p.Phase + age * 2.4);
             // Render transforms do not invalidate the canvas layout on every animation frame.
-            bool outwardCards = effect.motion == "cards" && outline != null;
+            bool outwardCards = effect.motion == "cards";
             // Outward cards leave the visible area naturally instead of piling up at its edges.
             p.Translation.X = outwardCards ? x : Math.Max(0, Math.Min(canvas.Width - p.Visual.Width, x));
             p.Translation.Y = outwardCards ? y : Math.Max(0, Math.Min(canvas.Height - p.Visual.Height, y));
@@ -182,7 +183,7 @@ internal sealed class AlertEffectsWindow : Window
 
     private void Emit(double now)
     {
-        int count = effect.motion == "cards" ? (outline == null ? 12 : 18) : 1;
+        int count = effect.motion == "cards" ? 18 : 1;
         if (effect.motion == "fan")
         {
             count = 5;
@@ -225,22 +226,13 @@ internal sealed class AlertEffectsWindow : Window
             };
             if (effect.motion == "cards")
             {
-                if (outline != null)
-                {
-                    Vector outward;
-                    Point edge = outline.Sample((index + offset) / count, out outward);
-                    particle.X = anchor.X + edge.X * anchor.Width + outward.X * 18 - visual.Width / 2;
-                    particle.Y = anchor.Y + edge.Y * anchor.Height + outward.Y * 18 - visual.Height / 2;
-                    double speed = 45 + random.NextDouble() * 15;
-                    particle.Vx = outward.X * speed;
-                    particle.Vy = outward.Y * speed;
-                }
-                else
-                {
-                    double angle = index * Math.PI * 2 / count;
-                    particle.Vx = Math.Cos(angle) * 88;
-                    particle.Vy = Math.Sin(angle) * 88 - 25;
-                }
+                Vector outward;
+                Point edge = outline.Sample((index + offset) / count, out outward);
+                particle.X = anchor.X + edge.X * anchor.Width + outward.X * 18 - visual.Width / 2;
+                particle.Y = anchor.Y + edge.Y * anchor.Height + outward.Y * 18 - visual.Height / 2;
+                double speed = 45 + random.NextDouble() * 15;
+                particle.Vx = outward.X * speed;
+                particle.Vy = outward.Y * speed;
             }
             else if (effect.motion == "rabbits")
             {

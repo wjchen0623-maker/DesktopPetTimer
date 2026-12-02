@@ -1,6 +1,8 @@
 using System;
+using System.Collections;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -110,7 +112,9 @@ internal static class AlertCheck
                 Click(sprite); Pump(250); CheckAcknowledged(pet, cover);
                 Console.WriteLine("PASS actual " + seconds + "-second background countdown and acknowledgement");
             }
-            cover.Close(); pet.Close(); app.Shutdown(); return 0;
+            cover.Close();
+            CheckRoleEffectsAcrossPoses(pet);
+            pet.Close(); app.Shutdown(); return 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e); app.Shutdown(); return 1; }
     }
@@ -118,6 +122,76 @@ internal static class AlertCheck
     {
         typeof(PetWindow).GetField("deadline", Flags).SetValue(pet, DateTimeOffset.UtcNow.AddSeconds(-1));
         Call(pet, "UpdateCountdown"); Pump(100);
+    }
+
+    static void CheckRoleEffectsAcrossPoses(PetWindow pet)
+    {
+        Call(pet, "OpenSettings");
+        var settings = (TimerDialog)Get(pet, "settingsDialog");
+        var picker = (ComboBox)Get(settings, "effects");
+        foreach (var role in PetAppearance.All.Select(look => look.Character).Distinct())
+        {
+            Call(pet, "SetAppearance", role.Appearances[0]);
+            foreach (var effect in role.AlertEffects)
+            {
+                picker.SelectedItem = effect;
+                Call(pet, "PreviewEffect");
+                foreach (var pose in role.Appearances)
+                {
+                    Call(pet, "SetAppearance", pose); Pump(35);
+                    Require(ReferenceEquals(picker.ItemsSource, role.AlertEffects) && picker.SelectedItem == effect,
+                        "Settings changed the role's selection on " + pose.Id);
+                    CheckPoseEffect(pet, pose, effect);
+                }
+                Call(pet, "StopAlert");
+            }
+            var expiry = role.AlertEffects.FirstOrDefault(e => e.motion == "cards") ?? role.AlertEffects[0];
+            picker.SelectedItem = expiry;
+            Call(pet, "StartCountdown", TimeSpan.FromSeconds(1)); Pump(1400);
+            Require((bool)Get(pet, "alerting"), "Real countdown expiry for " + role.id);
+            CheckPoseEffect(pet, role.Appearances.Last(), expiry);
+            foreach (var pose in role.Appearances)
+            {
+                Call(pet, "SetAppearance", pose); Pump(35);
+                CheckPoseEffect(pet, pose, expiry);
+            }
+            Call(pet, "StopAlert");
+            Console.WriteLine("PASS {0}: {1} poses x {2} effects, preview selection and live countdown expiry", role.name, role.Appearances.Length, role.AlertEffects.Length);
+        }
+        settings.Close();
+    }
+
+    static void CheckPoseEffect(PetWindow pet, PetAppearance pose, PetAlertEffect effect)
+    {
+        var overlay = (Window)Get(pet, "effectsWindow");
+        Require(ReferenceEquals(((Image)Get(pet, "glowSprite")).Source, pose.Image), "Glow must fit " + pose.Id);
+        if (effect.motion == "glow") { Require(overlay == null, "Glow has no particles"); return; }
+        Require(overlay != null && ReferenceEquals(Get(overlay, "effect"), effect), "Playing the selected effect on " + pose.Id);
+        if (effect.Sprite != null)
+            Require(((Canvas)overlay.Content).Children.OfType<Image>().Any(i => ReferenceEquals(i.Source, effect.Sprite)), "Draw role motif on " + pose.Id);
+        if (effect.motion != "cards") return;
+
+        var outline = pose.CardOutline;
+        var particles = (IList)Get(overlay, "particles");
+        var anchor = (Rect)Get(overlay, "anchor");
+        Require(ReferenceEquals(Get(overlay, "outline"), outline) && particles.Count == 18, "18 cards from this pose's cached silhouette: " + pose.Id);
+        var edge = new Point[512];
+        for (int i = 0; i < edge.Length; i++)
+        {
+            Vector normal;
+            Point p = outline.Sample((double)i / edge.Length, out normal);
+            edge[i] = new Point(anchor.X + p.X * anchor.Width, anchor.Y + p.Y * anchor.Height);
+        }
+        foreach (var card in particles)
+        {
+            var visual = (Border)Get(card, "Visual");
+            var velocity = new Vector((double)Get(card, "Vx"), (double)Get(card, "Vy"));
+            Require(velocity.Length >= 44.999 && velocity.Length <= 60.001 && (double)Get(card, "Lifetime") == 2.4,
+                "Original card speed and lifetime on " + pose.Id);
+            var center = new Point((double)Get(card, "X") + visual.Width / 2, (double)Get(card, "Y") + visual.Height / 2);
+            Point origin = center - 18 * velocity / velocity.Length;
+            Require(edge.Any(p => (p - origin).Length < 3), "Card must start just outside the current silhouette: " + pose.Id);
+        }
     }
     static void CheckRaised(PetWindow pet, Window cover, PetAlertEffect effect)
     {
@@ -148,7 +222,7 @@ internal static class AlertCheck
     }
     static IntPtr Handle(Window window) { return new WindowInteropHelper(window).Handle; }
     static object Get(object instance, string name) { return instance.GetType().GetField(name, Flags).GetValue(instance); }
-    static object Call(object instance, string name, params object[] args) { return instance.GetType().GetMethod(name, Flags).Invoke(instance, args); }
+    static object Call(object instance, string name, params object[] args) { return instance.GetType().GetMethod(name, Flags, null, Array.ConvertAll(args, arg => arg.GetType()), null).Invoke(instance, args); }
     static void Press(Image sprite) { sprite.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent }); }
     static void Release(Image sprite) { sprite.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent }); }
     static void Click(Image sprite) { Press(sprite); Release(sprite); }

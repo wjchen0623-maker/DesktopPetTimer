@@ -21,12 +21,12 @@ internal sealed class PetAppearance
     internal readonly Rect Screen;
     internal readonly Point Head;
     internal readonly ReadOnlyCollection<PetIdleAction> IdleActions;
-    internal readonly bool UsesOutline;
+    internal readonly bool ValidateOutlineOnImport;
     private PetOutline cardOutline;
     internal bool SupportsIdleAnimation { get { return IdleActions.Count > 0; } }
     internal PetOutline CardOutline
     {
-        get { return UsesOutline ? cardOutline ?? (cardOutline = new PetOutline(Image)) : null; }
+        get { return cardOutline ?? (cardOutline = new PetOutline(Image)); }
     }
     public string DisplayLabel { get { return Label; } }
 
@@ -36,7 +36,8 @@ internal sealed class PetAppearance
         Id = id; Style = pose.style; Label = pose.label; ResourceName = pose.image; IdleMotion = pose.idleMotion;
         Screen = new Rect(pose.screen[0],pose.screen[1],pose.screen[2],pose.screen[3]);
         Head = new Point(pose.head[0],pose.head[1]);
-        UsesOutline = pose.outline;
+        // Older external packs can request early validation of a silhouette.
+        ValidateOutlineOnImport = pose.outline;
         IdleActions = Array.AsReadOnly(actions);
     }
 

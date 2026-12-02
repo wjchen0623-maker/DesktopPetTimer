@@ -43,8 +43,8 @@ internal static class IdleAnimationCheck
             "Outline must cover both hair edges, head and feet");
         foreach (var look in original.Character.Appearances)
             if (look != original)
-                Require(look.CardOutline == null && (look.Id == "portrait-angry" || !look.SupportsIdleAnimation),
-                    "Sparxie's other poses keep their own action and outline settings");
+                Require(look.Id == "portrait-angry" || !look.SupportsIdleAnimation,
+                    "Sparxie's other poses keep their own idle action settings");
 
         string prefs = Path.Combine(output, "idle-preferences.txt");
         File.WriteAllLines(prefs, new[] { "False", "False", "portrait-original", "1", "100", "False", "0" });
