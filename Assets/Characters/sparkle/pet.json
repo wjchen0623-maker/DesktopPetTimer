@@ -3,7 +3,7 @@
   "version": 1,
   "id": "sparkle",
   "name": "花火",
-  "theme": { "accent": "#EC615C", "trim": "#EABB78", "pattern": "petals", "caption": "朱红花纹" },
+  "theme": { "background": "#302129", "ink": "#FBEBE8", "accent": "#EC99A7", "button": "#A91436", "trim": "#CFA46F", "pattern": "petals", "caption": "胭脂绣花" },
   "poses": [
     {
       "id": "sparkle-standing-timer",

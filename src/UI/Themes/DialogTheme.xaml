@@ -304,7 +304,8 @@
     </Setter>
   </Style>
   <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-    <Setter Property="Background" Value="{DynamicResource Primary}"/>
+    <Setter Property="Background" Value="{DynamicResource ActionFill}"/>
+    <Setter Property="Foreground" Value="{DynamicResource ActionInk}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource Highlight}"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
   </Style>

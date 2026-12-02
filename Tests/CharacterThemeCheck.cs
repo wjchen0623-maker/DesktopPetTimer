@@ -55,9 +55,19 @@ internal static class CharacterThemeCheck
             var header = Visuals(timer).OfType<Border>().Single(b => b.Background == style.Header);
             Require(Visuals(menu).OfType<Border>().Any(b => b.Background == header.Background), "菜单和窗口使用相同纹样");
             seen.Add(existing.Color);
-            double text = CharacterStyle.Luminance(((SolidColorBrush)timer.FindResource("Ink")).Color);
-            double button = CharacterStyle.Luminance(((SolidColorBrush)timer.FindResource("Primary")).Color);
-            Require((text+.05)/(button+.05) >= 4.5,"主按钮文字对比度");
+            var start = Visuals(timer).OfType<Button>().Single(b => Equals(b.Content,"开始计时"));
+            var body = ((SolidColorBrush)((Border)timer.Content).Background).Color;
+            var ink = ((SolidColorBrush)timer.Foreground).Color;
+            Require(CharacterStyle.Contrast(ink,body) >= 7, "正文对比度");
+            Require(CharacterStyle.Contrast(((SolidColorBrush)start.Foreground).Color,
+                ((SolidColorBrush)start.Background).Color) >= 4.5, "实际主按钮文字对比度");
+            foreach (var pair in new[]{new[]{"Muted","Surface"}, new[]{"Placeholder","Inset"},
+                new[]{"DisclosureTint","Surface"}, new[]{"Error","BubbleFill"}, new[]{"Ink","Primary"}})
+                Require(CharacterStyle.Contrast(((SolidColorBrush)timer.FindResource(pair[0])).Color,
+                    ((SolidColorBrush)timer.FindResource(pair[1])).Color) >= 4.5, pair[0]+" 对比度");
+            if (pack.id == "firefly") Require(CharacterStyle.Luminance(body) > .80 && CharacterStyle.Luminance(ink) < .10, "流萤使用浅底深字");
+            if (pack.id == "sparkle") Require(((SolidColorBrush)start.Background).Color == Color.FromRgb(169,20,54),
+                "花火主按钮使用立绘衣料的胭脂红");
             string preview = Environment.GetEnvironmentVariable("DESKTOP_PET_THEME_PREVIEWS");
             if (!string.IsNullOrEmpty(preview))
             {
@@ -66,6 +76,7 @@ internal static class CharacterThemeCheck
                 Save(menu,Path.Combine(preview,pack.id+"-menu.png"));
             }
             menu.IsOpen = false;
+            CheckInputBubble(pet,pack,folder,preview);
             switchPose.Invoke(pet,new object[]{pack.Appearances.Last()});
             Require(ReferenceEquals(style, CharacterTheme.Current.Style),"同角色更换姿态共用主题");
             Console.WriteLine("PASS " + pack.name + " " + existing.Color + " · 计时窗口、菜单、日程、思考云与头像");
@@ -87,6 +98,27 @@ internal static class CharacterThemeCheck
             Math.Abs(gray.Accent.R-gray.Accent.B) <= 25,"同 ID 更新与灰阶回退");
         Console.WriteLine("PASS 无主题角色包、灰阶角色、同 ID 更新、既有控件实时刷新");
         thought.Close(); reminder.Close();
+    }
+
+    static void CheckInputBubble(PetWindow pet, PetCharacterPack pack, string folder, string preview)
+    {
+        var role = new ChatCharacter(pack.id,pack.name);
+        using (var session = new ChatSession(role.OpenStorage(Path.Combine(folder,"chat")),new ChatModelClient(),character:role))
+        {
+            var bubble = new ChatBubbleWindow(pet,session,
+                () => new PetChatAnchor { WorkArea=SystemParameters.WorkArea, Body=new Rect(200,200,200,300), Head=new Point(300,230) },
+                delegate {},delegate {},delegate {});
+            try
+            {
+                bubble.Display(ChatBubbleKind.Input,false);
+                Pump();
+                var input = Visuals(bubble).OfType<TextBox>().First(b => !b.IsReadOnly);
+                Require(CharacterStyle.Contrast(((SolidColorBrush)input.Foreground).Color,
+                    ((SolidColorBrush)input.Background).Color) >= 4.5, "实际聊天输入框文字对比度");
+                if (!string.IsNullOrEmpty(preview)) Save(bubble,Path.Combine(preview,pack.id+"-chat.png"));
+            }
+            finally { bubble.Close(); }
+        }
     }
 
     static void WritePack(string path, System.Drawing.Color color)

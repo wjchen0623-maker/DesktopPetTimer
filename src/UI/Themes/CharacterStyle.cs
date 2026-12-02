@@ -9,13 +9,18 @@ internal sealed class CharacterThemeSpec
 {
     public string accent { get; set; }
     public string trim { get; set; }
+    public string background { get; set; }
+    public string ink { get; set; }
+    public string button { get; set; }
     public string pattern { get; set; }
     public string caption { get; set; }
 }
 
 internal sealed class CharacterStyle
 {
-    internal readonly Color Accent, Trim;
+    internal readonly Color Accent, Trim, Ground, Ink;
+    internal readonly Color? Button;
+    internal bool Light { get { return Luminance(Ground) > .45; } }
     internal readonly BitmapSource Portrait;
     internal readonly DrawingBrush Header;
     internal readonly string Name, Caption;
@@ -25,12 +30,14 @@ internal sealed class CharacterStyle
         var pose = pack.Appearances[0];
         var image = pose.Image;
         var spec = pack.theme ?? new CharacterThemeSpec();
-        Color accent, trim;
+        Color accent, trim, ground, ink, button;
         if (!TryColor(spec.accent, out accent)) accent = SampleAccent(image);
-        // Preserve a visible highlight even for all-black or very dark authored colours.
-        while (Luminance(accent) < .20) accent = Mix(accent, Colors.White, .09);
-        Accent = accent;
+        Ground = TryColor(spec.background, out ground) ? ground : Mix(Color.FromRgb(14,15,19),accent,.055);
+        Accent = Readable(accent, Ground, 4.5);
         Trim = TryColor(spec.trim, out trim) ? trim : Mix(accent, Colors.White, .45);
+        Ink = Readable(TryColor(spec.ink, out ink) ? ink :
+            Mix(Light ? Colors.Black : Colors.White, Trim, .10), Ground, 7);
+        Button = TryColor(spec.button, out button) ? button : (Color?)null;
         Name = pack.name;
         Caption = string.IsNullOrWhiteSpace(spec.caption) || spec.caption.Length > 40 ? "桌宠计时" : spec.caption.Trim();
         Portrait = CropPortrait(image, pose.Head);
@@ -60,6 +67,24 @@ internal sealed class CharacterStyle
     internal static double Luminance(Color color)
     {
         return .2126 * Linear(color.R) + .7152 * Linear(color.G) + .0722 * Linear(color.B);
+    }
+
+    internal static double Contrast(Color a, Color b)
+    {
+        double x = Luminance(a), y = Luminance(b);
+        return (Math.Max(x,y)+.05)/(Math.Min(x,y)+.05);
+    }
+
+    internal static Color Readable(Color text, Color background, double ratio)
+    {
+        var end = Contrast(Colors.White,background) > Contrast(Colors.Black,background) ? Colors.White : Colors.Black;
+        // Test the original hue first, then move towards the higher-contrast endpoint.
+        for (int step = 0; step < 20; step++)
+        {
+            var candidate = Mix(text,end,step*.05);
+            if (Contrast(candidate,background) >= ratio) return candidate;
+        }
+        return end;
     }
 
     private static Color SampleAccent(BitmapSource image)
@@ -110,6 +135,7 @@ internal sealed class CharacterStyle
 
     private DrawingBrush DrawHeader(string pattern)
     {
+        if (pattern == "wings" || pattern == "petals") return DrawCostumeHeader(pattern);
         var ground = Mix(Color.FromRgb(14,16,20), Accent, .15);
         var lines = new SolidColorBrush(Mix(ground, Trim, .32));
         var wash = new SolidColorBrush(Mix(ground, Accent, .21));
@@ -125,11 +151,6 @@ internal sealed class CharacterStyle
                     dc.DrawRectangle(wash, null, new Rect(0,0,10,40));
                     dc.DrawRectangle(wash, null, new Rect(0,0,40,10));
                     dc.DrawGeometry(null, pen, Geometry.Parse("M25,0 V40 M0,25 H40")); break;
-                case "wings":
-                    dc.DrawGeometry(wash, pen, Geometry.Parse("M20,31 Q4,23 4,9 Q16,12 20,24 Q24,12 36,9 Q36,23 20,31 Z"));
-                    dc.DrawGeometry(null, pen, Geometry.Parse("M9,14 L20,28 L31,14")); break;
-                case "petals":
-                    dc.DrawGeometry(wash, pen, Geometry.Parse("M20,20 Q8,16 13,8 Q21,10 20,20 Q24,8 32,13 Q30,21 20,20 Q32,24 27,32 Q19,30 20,20 Q16,32 8,27 Q10,19 20,20 Z")); break;
                 case "ruled":
                     dc.DrawGeometry(null, pen, Geometry.Parse("M0,12 H40 M0,32 H40 M7,0 V40"));
                     dc.DrawGeometry(wash, null, Geometry.Parse("M29,0 H35 V12 L32,9 L29,12 Z")); break;
@@ -140,6 +161,48 @@ internal sealed class CharacterStyle
         }
         var brush = new DrawingBrush(group) { TileMode=TileMode.Tile, ViewportUnits=BrushMappingMode.Absolute,
             ViewboxUnits=BrushMappingMode.Absolute, Viewport=bounds, Viewbox=bounds };
+        brush.Freeze();
+        return brush;
+    }
+
+    // One ornament per header. Keeping the left half quiet leaves room for the portrait and title.
+    private DrawingBrush DrawCostumeHeader(string pattern)
+    {
+        var bounds = new Rect(0,0,360,50);
+        var end = Mix(Ground, Button ?? Accent, Light ? .17 : .33);
+        var thread = new Pen(new SolidColorBrush(Mix(end,Trim, Light ? .60 : .55)), .85);
+        var wash = new SolidColorBrush(Mix(end,Accent,Light ? .15 : .26));
+        var group = new DrawingGroup { ClipGeometry = new RectangleGeometry(bounds) };
+        using (var dc = group.Open())
+        {
+            dc.DrawRectangle(new LinearGradientBrush(Ground,end,0),null,bounds);
+            // Centre-crop a narrow menu so the stitching stays to the right of its two-line label.
+            dc.PushTransform(new TranslateTransform(-40,0));
+            if (pattern == "wings")
+            {
+                dc.DrawGeometry(wash,thread,Geometry.Parse("M228,49 Q248,23 296,3 Q279,28 244,43 Z M245,43 Q276,25 320,22 Q291,40 255,46 Z"));
+                dc.DrawGeometry(null,thread,Geometry.Parse("M196,50 Q243,43 281,16 M252,45 Q280,37 299,29 M305,50 L348,7"));
+                dc.DrawGeometry(thread.Brush,null,Geometry.Parse("M303,10 L305,5 L307,10 L305,15 Z M223,32 L224.5,29 L226,32 L224.5,35 Z"));
+            }
+            else
+            {
+                // A plum blossom and a gilt cord recall the kimono embroidery.
+                dc.DrawGeometry(null,thread,Geometry.Parse("M168,52 C206,53 208,28 245,30 S301,46 324,-3 M180,52 C208,52 214,33 242,34"));
+                var petal = Geometry.Parse("M0,0 C-2,-4 -10,-8 -8,-14 Q-7,-18 -3,-16 L0,-19 Q9,-19 8,-12 C7,-7 3,-3 0,0 Z");
+                dc.PushTransform(new TranslateTransform(267,26));
+                for (int i=0; i<5; i++)
+                {
+                    dc.PushTransform(new RotateTransform(72*i));
+                    dc.DrawGeometry(wash,thread,petal);
+                    dc.Pop();
+                }
+                dc.DrawEllipse(thread.Brush,null,new Point(0,0),2.3,2.3);
+                dc.Pop();
+            }
+            dc.Pop();
+        }
+        var brush = new DrawingBrush(group) { ViewboxUnits = BrushMappingMode.Absolute, Viewbox = bounds,
+            Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
         brush.Freeze();
         return brush;
     }
