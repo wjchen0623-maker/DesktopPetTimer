@@ -87,21 +87,8 @@ internal static class ReminderSchedule
             bool askDue = ask.HasValue && ask.Value.UtcTicks > evt.LastAskUtcTicks &&
                 ask.Value <= now && now - ask.Value <= StaleAfter;
 
-            if (evt.SnoozeUntilUtcTicks > 0)
-            {
-                var snooze = new DateTimeOffset(evt.SnoozeUntilUtcTicks, TimeSpan.Zero);
-                if (snooze <= now && now - snooze <= StaleAfter)
-                {
-                    due.Add(Build(evt, ReminderOccurrenceKind.Snooze, snooze, snooze.UtcTicks, 0, now, zone));
-                    continue;
-                }
-                if (now < snooze)
-                {
-                    if (askDue) due.Add(Build(evt, ReminderOccurrenceKind.Ask, ask.Value, 0, ask.Value.UtcTicks, now, zone));
-                    continue;
-                }
-                // 过期太久的“稍后”忽略，后面的常规提醒继续判断。
-            }
+            if (evt.SnoozeUntilUtcTicks > now.UtcTicks) continue;
+            bool snoozeDue = evt.SnoozeUntilUtcTicks > 0 && now.UtcTicks - evt.SnoozeUntilUtcTicks <= StaleAfter.Ticks;
 
             long latestSlot = 0;
             if (!evt.Muted)
@@ -124,8 +111,14 @@ internal static class ReminderSchedule
             {
                 // 完成询问优先；同一时刻的追提醒一并消费，避免随后再弹一次。
                 ReminderOccurrence askOccurrence = Build(evt, ReminderOccurrenceKind.Ask, ask.Value, 0, ask.Value.UtcTicks, now, zone);
-                askOccurrence.ReminderSlotTicks = latestSlot;
+                askOccurrence.ReminderSlotTicks = Math.Max(latestSlot, snoozeDue ? evt.SnoozeUntilUtcTicks : 0);
                 due.Add(askOccurrence);
+                continue;
+            }
+            if (snoozeDue)
+            {
+                var snooze = new DateTimeOffset(evt.SnoozeUntilUtcTicks, TimeSpan.Zero);
+                due.Add(Build(evt, ReminderOccurrenceKind.Snooze, snooze, Math.Max(latestSlot, snooze.UtcTicks), 0, now, zone));
                 continue;
             }
             if (latestSlot != 0)
@@ -257,7 +250,7 @@ internal static class ReminderSchedule
     internal static void MarkShown(ReminderEvent evt, ReminderOccurrence occurrence, DateTimeOffset now)
     {
         if (evt == null || occurrence == null) return;
-        if (occurrence.Kind == ReminderOccurrenceKind.Snooze) evt.SnoozeUntilUtcTicks = 0;
+        if (evt.SnoozeUntilUtcTicks <= now.UtcTicks) evt.SnoozeUntilUtcTicks = 0;
         if (occurrence.ReminderSlotTicks > 0 && occurrence.ReminderSlotTicks > evt.LastFiredUtcTicks)
             evt.LastFiredUtcTicks = occurrence.ReminderSlotTicks;
         if (occurrence.AskSlotTicks > 0 && occurrence.AskSlotTicks > evt.LastAskUtcTicks)

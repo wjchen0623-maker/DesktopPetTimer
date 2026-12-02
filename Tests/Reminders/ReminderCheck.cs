@@ -155,6 +155,13 @@ internal static class ReminderCheck
         Require(due[0].Message.Contains("完成了吗"), "第三档：问句文案可读");
         MarkAll(evt, due, At(2, 16, 0));
         Require(ReminderSchedule.Evaluate(list, At(2, 16, 1), Zone).Count == 0, "第三档：完成询问不重复");
+        evt.LastAskUtcTicks = 0;
+        ReminderSchedule.Snooze(evt, At(2, 15, 55), 10);
+        Require(ReminderSchedule.Evaluate(list, At(2, 16, 0), Zone).Count == 0, "稍后期间保留到点询问");
+        due = ReminderSchedule.Evaluate(list, At(2, 16, 5), Zone);
+        Require(due.Count == 1 && due[0].Kind == ReminderOccurrenceKind.Ask, "稍后期满时合并完成询问");
+        MarkAll(evt, due, At(2, 16, 5));
+        Require(ReminderSchedule.Evaluate(list, At(2, 16, 6), Zone).Count == 0, "恢复后只补一次询问");
         Console.WriteLine("PASS 第三档结束后询问一次，收到不吞掉询问");
     }
 
