@@ -7,7 +7,7 @@
       "id": "sparkle-standing-timer",
       "style": "立绘",
       "label": "自然站姿 · 双手持表",
-      "image": "SparkleHandheldStanding.png",
+      "image": "SparkleClassicHandheld.png",
       "screen": [0.3623046875, 0.31640625, 0.25, 0.045572916666666664],
       "head": [0.4814453125, 0.09440104166666667]
     }
