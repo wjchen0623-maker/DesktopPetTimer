@@ -161,7 +161,9 @@ internal sealed class ChatBubbleWindow : Window
         {
             AddReply(opening, 140);
             var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
-            actions.Children.Add(ChatUi.Button("聊两句", acceptOpening, true));
+            var accept = ChatUi.Button("聊两句", acceptOpening, true);
+            accept.ToolTip = "接受后写入「" + session.CurrentConversation.Title + "」";
+            actions.Children.Add(accept);
             actions.Children.Add(ChatUi.Button("稍后", dismiss));
             content.Children.Add(actions);
         }

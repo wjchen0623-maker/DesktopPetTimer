@@ -79,6 +79,8 @@ internal sealed class ReminderEvent
     public ReminderAskTiming AskTiming { get; set; }
     public int AskLeadMinutes { get; set; }
     public bool Important { get; set; }
+    public bool AllowModelGreeting { get; set; }
+    public bool UpcomingMentioned { get; set; }
     public ReminderStatus Status { get; set; }
     /// <summary>用户已点“收到”：停止本轮后续追提醒，但保留第三档的完成询问。</summary>
     public bool Muted { get; set; }

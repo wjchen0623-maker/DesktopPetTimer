@@ -13,4 +13,13 @@ internal sealed class ReminderChatHint
     internal DateTime LocalStart;
     internal DateTime LocalEnd;
     internal ReminderStatus Status;
+    internal long Revision;
+    internal bool Historical;
+    internal bool AllowModel;
+
+    internal bool Matches(ReminderChatHint other)
+    {
+        return other != null && EventId == other.EventId && Historical == other.Historical && Revision == other.Revision &&
+            LocalStart == other.LocalStart && LocalEnd == other.LocalEnd && Title == other.Title && AllowModel == other.AllowModel;
+    }
 }

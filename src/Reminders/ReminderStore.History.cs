@@ -12,6 +12,7 @@ internal sealed partial class ReminderStore
         public ReminderRecord Event { get; set; }
         public long ArchivedUtcTicks { get; set; }
         public string Outcome { get; set; }
+        public bool FollowedUp { get; set; }
     }
 
     internal sealed class HistoryDocument

@@ -237,7 +237,7 @@ internal static class ReminderSchedule
     /// </summary>
     internal static ReminderChatHint BuildChatHint(ReminderEvent evt, DateTimeOffset now, TimeZoneInfo zone)
     {
-        if (evt == null || evt.Status != ReminderStatus.Pending || evt.Muted) return null;
+        if (evt == null || evt.Status != ReminderStatus.Pending || evt.Muted || evt.SnoozeUntilUtcTicks > now.UtcTicks) return null;
         DateTimeOffset start = ToUtc(evt.LocalStart, zone);
         DateTimeOffset end = ToUtc(evt.LocalEnd, zone);
         if (start - now > TimeSpan.FromMinutes(30) ||
@@ -250,9 +250,9 @@ internal static class ReminderSchedule
             string when = evt.LocalStart.Date == localNow.Date ?
                 "今天 " + evt.LocalStart.ToString("H:mm", CultureInfo.CurrentCulture) :
                 evt.LocalStart.ToString("M/d H:mm", CultureInfo.CurrentCulture);
-            greeting = string.Format("搭档，{0} 记得要{1}哦。", when, evt.Title);
+            greeting = string.Format("{0} 有「{1}」，准备得怎么样了？", when, evt.Title);
         }
-        else greeting = string.Format("搭档，{0}的时间到了，还顺利吗？", evt.Title);
+        else greeting = string.Format("「{0}」的时间到了，还顺利吗？", evt.Title);
 
         return new ReminderChatHint
         {
@@ -262,7 +262,9 @@ internal static class ReminderSchedule
             Greeting = greeting,
             LocalStart = evt.LocalStart,
             LocalEnd = evt.LocalEnd,
-            Status = evt.Status
+            Status = evt.Status,
+            Revision = evt.UpdatedUtcTicks,
+            AllowModel = evt.AllowModelGreeting
         };
     }
 

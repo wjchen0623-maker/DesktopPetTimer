@@ -264,18 +264,20 @@ internal sealed partial class PetWindow
         return string.Format("下一条：{0} {1}（{2}）", when, next.Title, status);
     }
 
-    /// <summary>给聊天侧的最小只读信息：临近日程才返回，固定句式不消耗模型额度。</summary>
-    private ReminderChatHint ReminderHint()
+    internal ReminderChatHint ReminderHint(bool upcoming, bool historical)
     {
-        DateTimeOffset now = DateTimeOffset.UtcNow;
-        ReminderChatHint best = null;
-        foreach (ReminderEvent evt in reminderEvents)
-        {
-            ReminderChatHint hint = ReminderSchedule.BuildChatHint(evt, now, TimeZoneInfo.Local);
-            if (hint == null) continue;
-            if (best == null || hint.LocalStart < best.LocalStart) best = hint;
-        }
-        return best;
+        return reminderStore == null ? null : reminderStore.FindChatHint(reminderEvents, DateTimeOffset.Now, TimeZoneInfo.Local, upcoming, historical);
+    }
+
+    internal bool ClaimReminderHint(ReminderChatHint hint)
+    {
+        return reminderStore != null && reminderStore.TryClaimHint(reminderEvents, hint, DateTimeOffset.Now, TimeZoneInfo.Local);
+    }
+
+    internal bool ReminderHintCurrent(ReminderChatHint hint)
+    {
+        return reminderStore != null && hint.Matches(reminderStore.FindChatHint(reminderEvents, DateTimeOffset.Now, TimeZoneInfo.Local,
+            !hint.Historical, hint.Historical, hint.EventId));
     }
 
     /// <summary>新增或更新一条事件；返回 false 时 error 为可读原因。</summary>
@@ -289,6 +291,7 @@ internal sealed partial class PetWindow
         if (evt.CreatedUtcTicks == 0) evt.CreatedUtcTicks = evt.UpdatedUtcTicks;
         int index = reminderEvents.FindIndex(item => item.Id == evt.Id);
         ReminderEvent previous = index >= 0 ? reminderEvents[index] : null;
+        if (previous != null) evt.UpcomingMentioned = previous.UpcomingMentioned;
         if (previous == null)
         {
             if (reminderEvents.Count >= ReminderStore.MaxEvents) { error = "最多保存 " + ReminderStore.MaxEvents + " 条日程。"; return false; }

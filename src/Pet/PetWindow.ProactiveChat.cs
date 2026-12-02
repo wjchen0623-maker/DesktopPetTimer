@@ -32,7 +32,7 @@ internal sealed partial class PetWindow
         var local = character.OpenStorage(ChatFolder);
         var session = new ChatSession(local, new ChatModelClient(), character: character, sharedStorage: shared);
         chat = new ChatController(this, ChatAnchor, session, new ChatModelClient(), GetProactiveAvailability,
-            ReminderHint, AvailableChatCharacters, SelectChatCharacter);
+            ReminderHint, AvailableChatCharacters, SelectChatCharacter, ClaimReminderHint, ReminderHintCurrent);
         if (alerting) chat.SetAlertActive(true);
     }
 
@@ -72,6 +72,8 @@ internal sealed partial class PetWindow
             chat.Dispose();
             chat = null;
         }
+        UpdateLayout();
+        PositionBubbleWindow(reminderBubble ?? reminderPreview);
         RestoreProactiveChat();
     }
 

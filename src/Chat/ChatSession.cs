@@ -187,9 +187,15 @@ internal sealed class ChatSession : IDisposable
         SaveConversationOptions(CurrentOptions.Persona, enabled);
     }
 
-    private void SaveConversationOptions(string persona, bool enabled)
+    internal void SetReminderOpeningsEnabled(bool enabled)
     {
-        var options = new ChatConversationOptions { Persona = persona, UseUserProfile = enabled };
+        SaveConversationOptions(CurrentOptions.Persona, CurrentOptions.UseUserProfile, !enabled);
+    }
+
+    private void SaveConversationOptions(string persona, bool enabled, bool? blockReminderOpenings = null)
+    {
+        var options = new ChatConversationOptions { Persona = persona, UseUserProfile = enabled,
+            BlockReminderOpenings = blockReminderOpenings ?? CurrentOptions.BlockReminderOpenings };
         storage.SaveConversationOptions(CurrentConversation.Id, options);
         CurrentOptions = options;
         Notify();
@@ -353,19 +359,22 @@ internal sealed class ChatSession : IDisposable
         historyNeedsSaving = false;
     }
 
-    internal async Task<string> GenerateOpeningAsync(ChatTopic topic, CancellationToken cancellation)
+    internal async Task<string> GenerateOpeningAsync(ChatTopic topic, CancellationToken cancellation, ReminderChatHint hint = null)
     {
         ChatSettings settings = ConversationSettings();
-        if (disposed || Busy || BackupBusy || !settings.Proactive.Enabled || !settings.Proactive.Includes(topic.Id) ||
-            cancellation.IsCancellationRequested) return null;
+        if (disposed || Busy || BackupBusy || !settings.Proactive.Enabled || cancellation.IsCancellationRequested) return null;
+        if (hint == null ? topic == null || !settings.Proactive.Includes(topic.Id) :
+            CurrentOptions.BlockReminderOpenings || !settings.AllowsReminder(hint) || !settings.ReminderModelGreetings || !hint.AllowModel) return null;
         try
         {
             settings.Validate(true);
-            if (!sharedStorage.TryReserveProactiveRequest(topic, Now.ToLocalTime())) return null;
+            if (!sharedStorage.TryReserveProactiveRequest(topic, Now.ToLocalTime(), hint)) return null;
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
             {
                 timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
-                var text = await WaitForReply(model.ReplyAsync(settings, ChatContext.BuildOpening(settings, topic, Character.IdentityPrompt), timeout.Token), timeout.Token);
+                var messages = hint == null ? ChatContext.BuildOpening(settings, topic, Character.IdentityPrompt) :
+                    ChatContext.BuildReminderOpening(settings, hint, Character.IdentityPrompt);
+                var text = await WaitForReply(model.ReplyAsync(settings, messages, timeout.Token), timeout.Token);
                 text = (text ?? "").Trim();
                 return !timeout.IsCancellationRequested && text.Length > 0 && text.Length <= 160 ? text : null;
             }

@@ -44,7 +44,7 @@ internal sealed partial class ReminderDialog : Window
     private readonly ComboBox level;
     private readonly ComboBox ask;
     private readonly TextBox askLead;
-    private readonly CheckBox important;
+    private readonly CheckBox important, modelGreeting;
     private readonly Func<ReminderQuietHours> getQuiet;
     private readonly Func<ReminderQuietHours, string> saveQuiet;
     private readonly TextBlock error;
@@ -225,7 +225,12 @@ internal sealed partial class ReminderDialog : Window
         askRow.Children.Add(askInputs);
         form.Children.Add(askRow);
         important = new CheckBox { Content = "重要日程，免打扰期间仍提醒", Margin = new Thickness(0, 4, 0, 0) };
-        form.Children.Add(important);
+        var eventOptions = new WrapPanel();
+        eventOptions.Children.Add(important);
+        modelGreeting = new CheckBox { Content = "允许模型为此日程生成问候", Margin = new Thickness(12, 4, 0, 0),
+            ToolTip = "在聊天设置开启日程问候后，允许发送这条日程的标题、时段和询问类型。" };
+        eventOptions.Children.Add(modelGreeting);
+        form.Children.Add(eventOptions);
 
         BuildDatePopup();
         pick.SetBinding(ContentControl.ContentProperty, new System.Windows.Data.Binding("IsOpen") { Source = datePopup });
@@ -462,6 +467,7 @@ internal sealed partial class ReminderDialog : Window
         cancelEdit.Visibility = Visibility.Visible;
         title.Text = evt.Title;
         important.IsChecked = evt.Important;
+        modelGreeting.IsChecked = evt.AllowModelGreeting;
         dateText.Text = evt.LocalStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         start.Text = evt.LocalStart.ToString("H:mm", CultureInfo.CurrentCulture);
         end.Text = evt.LocalEnd.ToString("H:mm", CultureInfo.CurrentCulture);
@@ -483,6 +489,7 @@ internal sealed partial class ReminderDialog : Window
         cancelEdit.Visibility = Visibility.Collapsed;
         title.Text = "";
         important.IsChecked = false;
+        modelGreeting.IsChecked = false;
         dateText.Text = current.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         start.Text = current.ToString("HH:mm", CultureInfo.InvariantCulture);
         int endHour = (current.Hour + (current.Minute == 0 ? 1 : 2)) % 24;
@@ -561,6 +568,7 @@ internal sealed partial class ReminderDialog : Window
             RepeatMinutes = repeatValue,
             AskLeadMinutes = askMinutes,
             Important = important.IsChecked == true,
+            AllowModelGreeting = modelGreeting.IsChecked == true,
             AskTiming = ask.SelectedIndex == 2 ? ReminderAskTiming.BeforeStart : ask.SelectedIndex == 1 ? ReminderAskTiming.AtStart : ReminderAskTiming.AtEnd
         };
         ReminderEvent existing = editingId == null ? null : events.FirstOrDefault(item => item.Id == editingId);

@@ -65,16 +65,13 @@ internal static class ReminderChatCheck
             var clock = new DateTimeOffset(new DateTime(2026, 6, 14, 11, 50, 0));
             var session = new ChatSession(storage, fake, delegate { return clock; });
             Func<PetChatAnchor> anchor = delegate { return (PetChatAnchor)CallResult(pet, "ChatAnchor"); };
-            Func<ReminderChatHint> hint = delegate
-            {
-                return (ReminderChatHint)typeof(PetWindow).GetMethod("ReminderHint", Flags).Invoke(pet, null);
-            };
-            var controller = new ChatController(pet, anchor, session, new ControlledModel(), delegate { return ProactiveAvailability.Ready; }, hint);
+            var controller = new ChatController(pet, anchor, session, new ControlledModel(), delegate { return ProactiveAvailability.Ready; },
+                pet.ReminderHint, claimHint: pet.ClaimReminderHint, hintCurrent: pet.ReminderHintCurrent);
             typeof(PetWindow).GetField("chat", Flags).SetValue(pet, controller);
 
             // 1) 临近日程 → 固定句式开场，不调用模型。
             DateTime firstStart = AddEvent(pet, "整理实验记录", 20);
-            Require((ReminderChatHint)typeof(PetWindow).GetMethod("ReminderHint", Flags).Invoke(pet, null) != null,
+            Require(pet.ReminderHint(true, false) != null,
                 "临近事件能被聊天接口读到");
             clock = clock.AddMinutes(46);
             Await(controller.CheckProactiveAsync());
@@ -120,6 +117,61 @@ internal static class ReminderChatCheck
             string text = (string)Get(controller, "opening");
             Require(text != null && !text.Contains("第二件安排"), "关闭开关后不再带日程信息");
             Console.WriteLine("PASS 聊天提醒开场：固定句式、不耗额度、同事件只提一次、开关可关");
+            Call(controller, "Dismiss");
+            settings = session.Settings;
+            settings.ReminderTopics = true;
+            settings.ReminderHistoryTopics = true;
+            settings.ReminderModelGreetings = true;
+            settings.Proactive.Topics = new string[0];
+            settings.Proactive.DailyLimit = 10;
+            settings.Proactive.QuietStartHour = settings.Proactive.QuietEndHour;
+            session.SaveSettings(settings);
+            var events = (List<ReminderEvent>)Get(pet, "reminderEvents");
+            var second = events.Single(e => e.Title == "第二件安排");
+            second.AllowModelGreeting = true;
+            clock = clock.AddMinutes(95);
+            before = fake.Calls.Count;
+            Task pending = controller.CheckProactiveAsync();
+            Pump(30);
+            Require(fake.Calls.Count == before + 1 && fake.LastFacts.Contains(second.Title) && !fake.LastFacts.Contains("整理实验记录"), "按事件授权仅发送当前日程");
+            ReminderSchedule.Acknowledge(second, DateTimeOffset.Now);
+            fake.Calls[before].SetResult("迟到的问候");
+            Await(pending);
+            Require(Get(controller, "opening") == null, "用户确认之后丢弃迟到的模型问候");
+
+            var store = (ReminderStore)Get(pet, "reminderStore");
+            var yesterday = DateTime.Today.AddDays(-1).AddHours(10);
+            var past = new ReminderEvent { Title = "昨日日程", LocalStart = yesterday, LocalEnd = yesterday.AddHours(1),
+                LocalRemindAt = yesterday, Muted = true, AllowModelGreeting = true };
+            var finished = past.Clone();
+            finished.Id = Guid.NewGuid().ToString("N");
+            finished.Status = ReminderStatus.Done;
+            events.Add(past);
+            events.Add(finished);
+            Require(store.ArchiveEnded(events, null, DateTimeOffset.Now, TimeZoneInfo.Local), "昨日事件归档");
+            var historical = pet.ReminderHint(false, true);
+            Require(historical != null && historical.EventId == past.Id, "只回访昨天结束且结果未确认的日程");
+            session.SetReminderOpeningsEnabled(false);
+            clock = clock.AddMinutes(95);
+            before = fake.Calls.Count;
+            Await(controller.CheckProactiveAsync());
+            Require(fake.Calls.Count == before && Get(controller, "opening") == null, "会话可单独停止日程邀请");
+            session.SetReminderOpeningsEnabled(true);
+            clock = clock.AddMinutes(95);
+            pending = controller.CheckProactiveAsync();
+            Pump(30);
+            Require(fake.Calls.Count == before + 1, "历史日程进入受限额的模型请求");
+            fake.Calls[before].SetException(new ChatException("模拟断线"));
+            Await(pending);
+            Require((string)Get(controller, "opening") == historical.Greeting, "回访失败回到本地文案");
+            int turns = session.History.Count;
+            ClickButton(bubble, "聊两句");
+            Require(session.History.Count == turns + 1 && session.History.Last().Assistant == historical.Greeting, "接受才写入所选会话");
+            var reopened = new ReminderStore(Path.GetDirectoryName(prefs));
+            var reloaded = reopened.Load();
+            Require(reopened.FindChatHint(reloaded, DateTimeOffset.Now, TimeZoneInfo.Local, true, true) == null,
+                "新实例共享临近和历史的消费记录");
+            Console.WriteLine("PASS 历史回访、会话许可、单事件授权、迟到丢弃、模型失败回退与重启去重");
         }
         finally
         {
@@ -148,9 +200,11 @@ internal static class ReminderChatCheck
     private sealed class ControlledModel : IChatModelClient
     {
         internal readonly List<TaskCompletionSource<string>> Calls = new List<TaskCompletionSource<string>>();
+        internal string LastFacts;
         public Task<string> ReplyAsync(ChatSettings settings, IList<ChatMessage> messages, CancellationToken cancellation)
         {
             var task = new TaskCompletionSource<string>();
+            LastFacts = messages.Last().content;
             Calls.Add(task);
             return task.Task;
         }

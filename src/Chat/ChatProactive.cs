@@ -66,7 +66,7 @@ internal sealed class ChatProactiveSettings
             hour >= QuietStartHour || hour < QuietEndHour;
     }
 
-    internal void Validate()
+    internal void Validate(bool hasReminderTopic = false)
     {
         if (IntervalMinutes < 5 || IntervalMinutes > 720) throw new ChatException("主动搭话间隔应为 5–720 分钟。");
         if (DailyLimit < 1 || DailyLimit > 12) throw new ChatException("每天主动搭话请求上限应为 1–12 次。");
@@ -75,7 +75,7 @@ internal sealed class ChatProactiveSettings
         if ((CustomTopic ?? "").Length > ChatTopic.CustomLimit) throw new ChatException("自定义话题最多 120 字。");
         if (Enabled && Topics != null && Topics.Contains(ChatTopic.CustomId) && string.IsNullOrWhiteSpace(CustomTopic))
             throw new ChatException("请填写自定义话题，或取消勾选该话题。");
-        if (Enabled && !ChatTopic.All.Any(topic => Includes(topic.Id))) throw new ChatException("请至少选择一个主动搭话话题。");
+        if (Enabled && !hasReminderTopic && !ChatTopic.All.Any(topic => Includes(topic.Id))) throw new ChatException("请至少选择一个主动搭话话题或日程邀请。");
     }
 }
 

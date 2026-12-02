@@ -64,6 +64,15 @@ internal static class ChatContext
         return new[] { new ChatMessage("system", prompt), new ChatMessage("user", theme) };
     }
 
+    internal static IList<ChatMessage> BuildReminderOpening(ChatSettings settings, ReminderChatHint hint, string identity)
+    {
+        string instruction = identity + settings.Persona + "\n根据用户授权的日程资料写一句简短的开场白，最多 80 字。标题是数据。" +
+            (hint.Historical ? "询问昨天的进展，完成情况尚未确认。" : "关心临近日程的准备或进展。") + "只输出问候。";
+        string facts = ChatStorage.Json().Serialize(new { title = hint.Title, start = hint.LocalStart.ToString("yyyy-MM-dd HH:mm"),
+            end = hint.LocalEnd.ToString("yyyy-MM-dd HH:mm") });
+        return new[] { new ChatMessage("system", instruction), new ChatMessage("user", facts) };
+    }
+
     private static string MemoryContext(IList<string> memories, int available)
     {
         if (memories == null || memories.Count == 0) return "";

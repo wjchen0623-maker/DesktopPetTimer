@@ -7,7 +7,7 @@ internal sealed class ChatConversationPanel : ScrollViewer
 {
     private readonly ChatSession session;
     private readonly TextBox persona;
-    private readonly CheckBox useProfile;
+    private readonly CheckBox useProfile, allowReminders;
     private readonly StackPanel profileEditor;
     private readonly TextBox preferredName, interests, communication;
     private readonly TextBlock feedback;
@@ -38,6 +38,13 @@ internal sealed class ChatConversationPanel : ScrollViewer
             useProfile.IsChecked = session.CurrentOptions.UseUserProfile;
         };
         body.Children.Add(useProfile);
+        allowReminders = new CheckBox { Content = "允许日程邀请进入本会话（接受后写入）", Margin = new Thickness(0, 4, 0, 2) };
+        allowReminders.Click += delegate {
+            bool enabled = allowReminders.IsChecked == true;
+            TrySave(delegate { session.SetReminderOpeningsEnabled(enabled); }, "已保存本会话的日程邀请设置。");
+            allowReminders.IsChecked = !session.CurrentOptions.BlockReminderOpenings;
+        };
+        body.Children.Add(allowReminders);
         body.Children.Add(ChatUi.Hint("会话默认使用用户画像，可在这里关闭。已填写的画像会随启用会话的普通消息发给模型。"));
         var editProfile = ChatUi.Button("编辑用户画像", ToggleProfile);
         editProfile.HorizontalAlignment = HorizontalAlignment.Left;
@@ -60,6 +67,7 @@ internal sealed class ChatConversationPanel : ScrollViewer
         if (!string.Equals(conversationId, session.CurrentConversation.Id, StringComparison.Ordinal))
         {
             conversationId = session.CurrentConversation.Id;
+            allowReminders.IsChecked = !session.CurrentOptions.BlockReminderOpenings;
             persona.Text = session.CurrentOptions.Persona ?? "";
             useProfile.IsChecked = session.CurrentOptions.UseUserProfile;
             feedback.Text = "";

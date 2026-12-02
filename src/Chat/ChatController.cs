@@ -14,10 +14,12 @@ internal sealed class ChatController : IDisposable
     private readonly IChatModelClient client;
     private readonly ChatSession session;
     private readonly Func<ProactiveAvailability> getAvailability;
-    private readonly Func<ReminderChatHint> hintProvider;
+    private readonly Func<bool, bool, ReminderChatHint> hintProvider;
+    private readonly Func<ReminderChatHint, bool> claimHint, hintCurrent;
     private readonly Func<IList<ChatCharacter>> characters;
     private readonly Action<string> selectCharacter;
-    private readonly HashSet<string> offeredHints = new HashSet<string>();
+    private ReminderChatHint openingHint;
+    private string openingConversation;
     private readonly DispatcherTimer proactiveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
     private ChatBubbleWindow bubble;
     private ChatWindow full;
@@ -32,12 +34,15 @@ internal sealed class ChatController : IDisposable
     internal bool IsPreparingOpening { get { return openingRequest != null; } }
 
     internal ChatController(Window pet, Func<PetChatAnchor> anchor, ChatSession session, IChatModelClient settingsClient,
-        Func<ProactiveAvailability> getAvailability = null, Func<ReminderChatHint> hintProvider = null,
-        Func<IList<ChatCharacter>> characters = null, Action<string> selectCharacter = null)
+        Func<ProactiveAvailability> getAvailability = null, Func<bool, bool, ReminderChatHint> hintProvider = null,
+        Func<IList<ChatCharacter>> characters = null, Action<string> selectCharacter = null,
+        Func<ReminderChatHint, bool> claimHint = null, Func<ReminderChatHint, bool> hintCurrent = null)
     {
         this.pet = pet; this.anchor = anchor; this.session = session; this.client = settingsClient;
         this.getAvailability = getAvailability ?? delegate { return ProactiveAvailability.Busy; };
         this.hintProvider = hintProvider;
+        this.claimHint = claimHint;
+        this.hintCurrent = hintCurrent;
         this.characters = characters;
         this.selectCharacter = selectCharacter;
         useFull = session.Settings.FullWindow;
@@ -166,40 +171,57 @@ internal sealed class ChatController : IDisposable
         var config = session.Settings.Proactive;
         if (session.Now < nextOpening || config.IsQuiet(session.Now.ToLocalTime().Hour)) return;
         DeferOpening();
-        // 临近日程优先用本地固定句式开口：不申请模型请求、不占每日额度。
-        ReminderChatHint hint = session.Settings.ReminderTopics && hintProvider != null ? hintProvider() : null;
-        if (hint != null && offeredHints.Add(hint.EventId))
+        var settingsNow = session.Settings;
+        ReminderChatHint hint = hintProvider == null || session.CurrentOptions.BlockReminderOpenings ||
+            (!settingsNow.ReminderTopics && !settingsNow.ReminderHistoryTopics) ? null :
+            hintProvider(settingsNow.ReminderTopics, settingsNow.ReminderHistoryTopics);
+        if (hint != null && (claimHint == null || !claimHint(hint))) return;
+        var topic = hint == null ? ChatTopic.Next(config, previousTopic) : null;
+        if (hint == null && topic == null) return;
+        string conversation = session.CurrentConversation.Id;
+        bool useModel = hint == null || (hint.AllowModel && settingsNow.ReminderModelGreetings);
+        string text = hint == null ? null : hint.Greeting;
+        if (useModel)
         {
-            opening = hint.Greeting;
-            EnsureBubble();
-            bubble.DisplayOpening(opening, AcceptOpening);
-            OwnedWindowLayers.SyncChildren(pet, anchor().Topmost);
-            return;
-        }
-        var topic = ChatTopic.Next(config, previousTopic);
-        if (topic == null) return;
-        using (var request = new CancellationTokenSource())
-        {
-            openingRequest = request;
-            try
+            using (var request = new CancellationTokenSource())
             {
-                var text = await session.GenerateOpeningAsync(topic, request.Token);
-                if (text == null || request.IsCancellationRequested || GetOpeningAvailability() != ProactiveAvailability.Ready ||
-                    !session.Settings.Proactive.Includes(topic.Id) || session.Settings.Proactive.IsQuiet(session.Now.ToLocalTime().Hour)) return;
-                previousTopic = topic.Id;
-                opening = text;
-                EnsureBubble();
-                bubble.DisplayOpening(text, AcceptOpening);
-                OwnedWindowLayers.SyncChildren(pet, anchor().Topmost);
+                openingRequest = request;
+                try
+                {
+                    string generated = await session.GenerateOpeningAsync(topic, request.Token, hint);
+                    if (request.IsCancellationRequested || GetOpeningAvailability() != ProactiveAvailability.Ready ||
+                        session.Settings.Proactive.IsQuiet(session.Now.ToLocalTime().Hour)) return;
+                    if (hint == null || session.Settings.ReminderModelGreetings) text = generated ?? text;
+                }
+                finally { openingRequest = null; }
             }
-            finally { openingRequest = null; }
         }
+        if (text == null || conversation != session.CurrentConversation.Id) return;
+        if (hint != null && !CanShowHint(hint, conversation)) return;
+        if (topic != null)
+        {
+            if (!session.Settings.Proactive.Includes(topic.Id)) return;
+            previousTopic = topic.Id;
+        }
+        openingHint = hint;
+        openingConversation = conversation;
+        opening = text;
+        EnsureBubble();
+        bubble.DisplayOpening(text, AcceptOpening);
+        OwnedWindowLayers.SyncChildren(pet, anchor().Topmost);
+    }
+
+    private bool CanShowHint(ReminderChatHint hint, string conversation)
+    {
+        return !disposed && conversation == session.CurrentConversation.Id && !session.CurrentOptions.BlockReminderOpenings &&
+            session.Settings.AllowsReminder(hint) && hintCurrent != null && hintCurrent(hint);
     }
 
     private void AcceptOpening()
     {
         var text = opening;
         if (text == null || !session.Settings.Proactive.Enabled) return;
+        if (openingHint != null && !CanShowHint(openingHint, openingConversation)) { CloseOpening(); return; }
         CloseOpening();
         session.AcceptOpening(text);
         Open();
@@ -209,6 +231,8 @@ internal sealed class ChatController : IDisposable
     {
         if (opening == null) return;
         opening = null;
+        openingHint = null;
+        openingConversation = null;
         if (bubble != null && bubble.IsVisible) bubble.Conceal();
     }
 

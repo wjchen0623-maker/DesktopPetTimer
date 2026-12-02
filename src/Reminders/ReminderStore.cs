@@ -235,6 +235,8 @@ internal sealed partial class ReminderStore
         public int AskTiming { get; set; }
         public int AskLead { get; set; }
         public bool Important { get; set; }
+        public bool AllowModelGreeting { get; set; }
+        public bool UpcomingMentioned { get; set; }
         public int Lead { get; set; }
         public int Repeat { get; set; }
         public bool Muted { get; set; }
@@ -258,6 +260,8 @@ internal sealed partial class ReminderStore
                 AskTiming = (int)evt.AskTiming,
                 AskLead = evt.AskLeadMinutes,
                 Important = evt.Important,
+                AllowModelGreeting = evt.AllowModelGreeting,
+                UpcomingMentioned = evt.UpcomingMentioned,
                 Lead = evt.LeadMinutes,
                 Repeat = evt.RepeatMinutes,
                 Muted = evt.Muted,
@@ -291,6 +295,8 @@ internal sealed partial class ReminderStore
                 LocalRemindAt = remindAt,
                 LeadMinutes = Lead,
                 Important = Important,
+                AllowModelGreeting = AllowModelGreeting,
+                UpcomingMentioned = UpcomingMentioned,
                 RepeatMinutes = Repeat,
                 Muted = Muted,
                 LastFiredUtcTicks = LastFired,

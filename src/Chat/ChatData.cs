@@ -23,6 +23,13 @@ internal sealed class ChatSettings
     public ChatProactiveSettings Proactive { get; set; }
     /// <summary>允许聊天用固定句式提到临近的日程事件；不额外申请模型请求。</summary>
     public bool ReminderTopics { get; set; }
+    public bool ReminderHistoryTopics { get; set; }
+    public bool ReminderModelGreetings { get; set; }
+
+    internal bool AllowsReminder(ReminderChatHint hint)
+    {
+        return Proactive.Enabled && (hint.Historical ? ReminderHistoryTopics : ReminderTopics);
+    }
     public string ProtectedApiKey { get; set; }
     [ScriptIgnore] public string ApiKey { get; set; }
 
@@ -68,7 +75,7 @@ internal sealed class ChatSettings
         if (HistoryRounds < 0 || HistoryRounds > 20) throw new ChatException("携带历史的轮数应为 0–20。");
         if (AutoHideSeconds < 0 || AutoHideSeconds > 600) throw new ChatException("气泡停留时间应为 0–600 秒；0 表示常驻。");
         if (TimeoutSeconds < 10 || TimeoutSeconds > 180) throw new ChatException("请求超时应为 10–180 秒。");
-        Proactive.Validate();
+        Proactive.Validate(ReminderTopics || ReminderHistoryTopics);
     }
 }
 
@@ -110,6 +117,7 @@ internal sealed class ChatConversationOptions
 {
     public string Persona { get; set; }
     public bool UseUserProfile { get; set; }
+    public bool BlockReminderOpenings { get; set; }
 
     public ChatConversationOptions() { UseUserProfile = true; }
 }
@@ -227,7 +235,7 @@ internal sealed class ChatStorage
         settings.AutoHideSeconds = Math.Max(0, Math.Min(600, settings.AutoHideSeconds));
         settings.TimeoutSeconds = Math.Max(10, Math.Min(180, settings.TimeoutSeconds));
         settings.Proactive = (settings.Proactive ?? new ChatProactiveSettings()).Snapshot();
-        try { settings.Proactive.Validate(); }
+        try { settings.Proactive.Validate(settings.ReminderTopics || settings.ReminderHistoryTopics); }
         catch (ChatException) { settings.Proactive = new ChatProactiveSettings(); }
         return settings;
     }
@@ -402,7 +410,7 @@ internal sealed class ChatStorage
         return Path.Combine("stickers", id + extension);
     }
 
-    internal bool TryReserveProactiveRequest(ChatTopic topic, DateTimeOffset localNow)
+    internal bool TryReserveProactiveRequest(ChatTopic topic, DateTimeOffset localNow, ReminderChatHint hint = null)
     {
         const string file = "proactive-usage.json";
         Directory.CreateDirectory(root);
@@ -411,8 +419,9 @@ internal sealed class ChatStorage
             var saved = Read<ChatSettings>("settings.json");
             if (saved == null || saved.Proactive == null || !saved.Proactive.Enabled) return false;
             var settings = saved.Proactive;
-            settings.Validate();
-            if (!settings.Includes(topic.Id) || settings.IsQuiet(localNow.Hour)) return false;
+            settings.Validate(saved.ReminderTopics || saved.ReminderHistoryTopics);
+            if (settings.IsQuiet(localNow.Hour)) return false;
+            if (hint == null ? !settings.Includes(topic.Id) : !saved.AllowsReminder(hint) || !saved.ReminderModelGreetings || !hint.AllowModel) return false;
             string day = localNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             long ticks = localNow.UtcDateTime.Ticks;
             var usage = Read<ChatProactiveUsage>(file);
