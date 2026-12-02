@@ -118,6 +118,14 @@ internal static class ReminderDialogCheck
             var level = (ComboBox)Get(dialog, "level");
             level.SelectedIndex = 2;
             var unit = (ComboBox)Get(dialog, "leadUnit");
+            var arrow = Descendants(unit).OfType<System.Windows.Shapes.Path>().Single(p => p.Name == "Arrow");
+            string down = arrow.Data.ToString();
+            unit.IsDropDownOpen = true; Pump(50);
+            Require(arrow.IsVisible && arrow.Data.ToString() != down && arrow.ActualWidth == 10 &&
+                arrow.Fill == dialog.FindResource("Accent"), "单位展开时显示向上的实心强调色箭头");
+            unit.IsDropDownOpen = false; Pump(50);
+            Require(arrow.IsVisible && arrow.Data.ToString() == down && arrow.Fill == dialog.FindResource("Muted"),
+                "单位收起后恢复向下的箭头");
             var interval = (TextBox)Get(dialog, "repeat");
             var unitLabel = (TextBlock)Get(dialog, "repeatUnit");
             unit.SelectedIndex = 2;

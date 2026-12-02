@@ -68,6 +68,7 @@ internal sealed partial class ReminderDialog : Window
         var root = new StackPanel { Margin = new Thickness(16, 12, 16, 16) };
         DialogTheme.Apply(this, root);
         Resources["EmptyInputHint"] = "";
+        Resources["ComboBoxIndicator"] = FindResource("ReminderComboBoxIndicator");
 
         AddEventList(root, visibleCount, saveVisibleCount);
 
