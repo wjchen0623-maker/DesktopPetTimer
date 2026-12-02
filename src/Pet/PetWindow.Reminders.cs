@@ -45,6 +45,7 @@ internal sealed partial class PetWindow
     private void CheckRemindersAt(DateTimeOffset now)
     {
         if (reminderStore == null) return;
+        if (reminderOccurrence != null && !reminderOccurrence.Event.Important && reminderStore.QuietHours.Contains(now, TimeZoneInfo.Local)) EndReminder();
         int before = reminderEvents.Count;
         long historyBefore = reminderStore.HistoryRevision;
         reminderStore.ArchiveEnded(reminderEvents, reminderOccurrence == null ? null : reminderOccurrence.Event, now, TimeZoneInfo.Local);
@@ -58,7 +59,7 @@ internal sealed partial class PetWindow
         if (alerting || pressPoint.HasValue) return;
         // 等待回应时仍检查当前事件的下一次追提醒或完成询问。其他事件在回应后重新取最新到期点。
         var candidates = reminderOccurrence == null ? reminderEvents : new List<ReminderEvent> { reminderOccurrence.Event };
-        var due = ReminderSchedule.Evaluate(candidates, now, TimeZoneInfo.Local);
+        var due = ReminderSchedule.Evaluate(candidates, now, TimeZoneInfo.Local, reminderStore.QuietHours);
         if (due.Count == 0) return;
         if (reminderPreviewing) CloseReminderPreview();
         if (previewing) StopAlert();
@@ -215,7 +216,12 @@ internal sealed partial class PetWindow
         if (reminderDialog != null) { reminderDialog.Activate(); return; }
         var dialog = new ReminderDialog(reminderEvents, SaveReminder, DeleteReminder, DateTime.Now,
             reminderVisibleCount, SetReminderVisibleCount,
-            reminderStore.HistoryForDisplay, RestoreReminder)
+            reminderStore.HistoryForDisplay, RestoreReminder, delegate { return reminderStore.QuietHours; },
+            delegate(ReminderQuietHours hours) {
+                if (!reminderStore.SaveQuietHours(hours, reminderEvents)) return reminderStore.SaveError;
+                CheckReminders();
+                return null;
+            })
         {
             Owner = this,
             Topmost = Topmost

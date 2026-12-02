@@ -115,20 +115,25 @@ internal static class ReminderSchedule
     }
 
     /// <summary>返回当前所有应当展示的提醒（每条事件最多一条：优先完成询问，其次稍后提醒，再次追提醒）。</summary>
-    internal static List<ReminderOccurrence> Evaluate(IEnumerable<ReminderEvent> events, DateTimeOffset now, TimeZoneInfo zone)
+    internal static List<ReminderOccurrence> Evaluate(IEnumerable<ReminderEvent> events, DateTimeOffset now, TimeZoneInfo zone,
+        ReminderQuietHours quiet = null)
     {
         var due = new List<ReminderOccurrence>();
         if (events == null) return due;
         foreach (ReminderEvent evt in events.Where(item => item != null).OrderBy(item => item.LocalStart))
         {
             if (evt.Status != ReminderStatus.Pending) continue;
+            bool respectQuiet = quiet != null && quiet.Enabled && !evt.Important;
+            if (respectQuiet && quiet.Contains(now, zone)) continue;
 
             DateTimeOffset? ask = AskSlot(evt, zone);
             bool askDue = ask.HasValue && ask.Value.UtcTicks > evt.LastAskUtcTicks &&
-                ask.Value <= now && now - ask.Value <= StaleAfter;
+                ask.Value <= now && now - ask.Value <= StaleAfter && (!respectQuiet || !quiet.Contains(ask.Value, zone));
 
             if (evt.SnoozeUntilUtcTicks > now.UtcTicks) continue;
             bool snoozeDue = evt.SnoozeUntilUtcTicks > 0 && now.UtcTicks - evt.SnoozeUntilUtcTicks <= StaleAfter.Ticks;
+
+            if (snoozeDue && respectQuiet && quiet.Contains(new DateTimeOffset(evt.SnoozeUntilUtcTicks, TimeSpan.Zero), zone)) snoozeDue = false;
 
             long latestSlot = 0;
             if (!evt.Muted)
@@ -139,7 +144,8 @@ internal static class ReminderSchedule
                 {
                     latestSlot = evt.Level == ReminderLevel.AtTime ? ToUtc(first, zone).UtcTicks :
                         LatestRepeatSlot(evt, first, now, zone);
-                    if (latestSlot <= evt.LastFiredUtcTicks) latestSlot = 0;
+                    if (latestSlot <= evt.LastFiredUtcTicks || (respectQuiet && latestSlot > 0 &&
+                        quiet.Contains(new DateTimeOffset(latestSlot, TimeSpan.Zero), zone))) latestSlot = 0;
                 }
             }
 

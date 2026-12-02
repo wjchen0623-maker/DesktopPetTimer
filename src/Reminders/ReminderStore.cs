@@ -29,6 +29,7 @@ internal sealed partial class ReminderStore
     }
 
     internal string FilePath { get { return file; } }
+    internal ReminderQuietHours QuietHours = new ReminderQuietHours();
 
     internal string DaysDirectory { get { return daysDirectory; } }
     internal string SaveError { get; private set; }
@@ -36,6 +37,7 @@ internal sealed partial class ReminderStore
     internal List<ReminderEvent> Load()
     {
         readFailed = false;
+        QuietHours = new ReminderQuietHours();
         restoredHistoryId = null;
         var events = new List<ReminderEvent>();
         try
@@ -45,6 +47,7 @@ internal sealed partial class ReminderStore
             if (document == null || document.Events == null) throw new ArgumentException("日程文件缺少 Events。");
             if (document.Version != 1) throw new IOException("无法读取此版本的日程。");
             restoredHistoryId = document.RestoredHistoryId;
+            if (document.QuietHours != null && document.QuietHours.Valid) QuietHours = document.QuietHours;
             foreach (ReminderRecord record in document.Events)
             {
                 ReminderEvent evt = record == null ? null : record.ToEvent();
@@ -63,6 +66,12 @@ internal sealed partial class ReminderStore
     internal bool TrySave(IEnumerable<ReminderEvent> events)
     {
         return WithWriteLock(delegate { return SaveLocked(events); });
+    }
+
+    internal bool SaveQuietHours(ReminderQuietHours value, IEnumerable<ReminderEvent> events)
+    {
+        if (value == null || !value.Valid) return false;
+        return WithWriteLock(delegate { return SaveLocked(events, null, value); });
     }
 
     private bool WithWriteLock(Func<bool> write)
@@ -86,15 +95,17 @@ internal sealed partial class ReminderStore
         return false;
     }
 
-    private bool SaveLocked(IEnumerable<ReminderEvent> events, string restoredId = null)
+    private bool SaveLocked(IEnumerable<ReminderEvent> events, string restoredId = null, ReminderQuietHours quietHours = null)
     {
         var document = new ReminderDocument { Version = 1, Events = new List<ReminderRecord>(), RestoredHistoryId = restoredId };
         if (events != null)
             foreach (ReminderEvent evt in events.Where(item => item != null).Take(MaxEvents))
                 document.Events.Add(ReminderRecord.FromEvent(evt));
+        document.QuietHours = quietHours ?? QuietHours;
         string json = Json().Serialize(document);
         WriteAtomic(file, json);
         loadedJson = json;
+        QuietHours = document.QuietHours;
         restoredHistoryId = restoredId;
         try { RefreshMirrors(events); }
         catch (IOException) { }
@@ -209,6 +220,7 @@ internal sealed partial class ReminderStore
         public int Version { get; set; }
         public List<ReminderRecord> Events { get; set; }
         public string RestoredHistoryId { get; set; }
+        public ReminderQuietHours QuietHours { get; set; }
     }
 
     internal sealed class ReminderRecord
@@ -222,6 +234,7 @@ internal sealed partial class ReminderStore
         public int Status { get; set; }
         public int AskTiming { get; set; }
         public int AskLead { get; set; }
+        public bool Important { get; set; }
         public int Lead { get; set; }
         public int Repeat { get; set; }
         public bool Muted { get; set; }
@@ -244,6 +257,7 @@ internal sealed partial class ReminderStore
                 Status = (int)evt.Status,
                 AskTiming = (int)evt.AskTiming,
                 AskLead = evt.AskLeadMinutes,
+                Important = evt.Important,
                 Lead = evt.LeadMinutes,
                 Repeat = evt.RepeatMinutes,
                 Muted = evt.Muted,
@@ -276,6 +290,7 @@ internal sealed partial class ReminderStore
                 LocalEnd = end,
                 LocalRemindAt = remindAt,
                 LeadMinutes = Lead,
+                Important = Important,
                 RepeatMinutes = Repeat,
                 Muted = Muted,
                 LastFiredUtcTicks = LastFired,

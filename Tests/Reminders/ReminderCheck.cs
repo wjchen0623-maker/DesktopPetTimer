@@ -27,6 +27,7 @@ internal static class ReminderCheck
             AskAtEndSurvivesAcknowledge();
             AskAtStart();
             AskBeforeStart();
+            QuietHours();
             RestartDoesNotRepeat();
             StoreRoundTrip();
             ArchiveHistory();
@@ -103,6 +104,27 @@ internal static class ReminderCheck
         MarkAll(evt, due, At(2, 13, 30));
         Require(ReminderSchedule.Evaluate(list, At(2, 14, 0), Zone).Count == 0, "收到：停止本轮后续追提醒");
         Console.WriteLine("PASS 第二档按提前量与间隔提醒，收到后停止追提醒");
+    }
+
+    private static void QuietHours()
+    {
+        var quiet = new ReminderQuietHours { Enabled = true };
+        var evt = EventAt(Local(2, 22, 0), Local(3, 9, 0), ReminderLevel.AtTime);
+        evt.LocalRemindAt = evt.LocalStart;
+        var events = new[] { evt };
+        Require(!quiet.Contains(At(2, 21, 59), Zone) && quiet.Contains(At(2, 22, 0), Zone) && !quiet.Contains(At(3, 8, 0), Zone), "跨午夜免打扰边界");
+        Require(ReminderSchedule.Evaluate(events, At(3, 8, 0), Zone, quiet).Count == 0, "夜间错过的定点醒来后跳过");
+        evt.Important = true;
+        string folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        try
+        {
+            var store = new ReminderStore(folder);
+            Require(store.SaveQuietHours(quiet, events), "保存免打扰");
+            store = new ReminderStore(folder);
+            var saved = store.Load();
+            Require(store.QuietHours.Enabled && ReminderSchedule.Evaluate(saved, At(2, 22, 0), Zone, store.QuietHours).Count == 1, "重要日程重启后仍可提醒");
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
     }
 
     private static void AskBeforeStart()

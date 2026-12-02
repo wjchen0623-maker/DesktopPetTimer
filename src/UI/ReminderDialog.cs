@@ -44,18 +44,24 @@ internal sealed partial class ReminderDialog : Window
     private readonly ComboBox level;
     private readonly ComboBox ask;
     private readonly TextBox askLead;
+    private readonly CheckBox important;
+    private readonly Func<ReminderQuietHours> getQuiet;
+    private readonly Func<ReminderQuietHours, string> saveQuiet;
     private readonly TextBlock error;
     private string editingId;
 
     internal ReminderDialog(IList<ReminderEvent> events, ReminderSaveHandler save, Func<string, bool> delete, DateTime now,
         int visibleCount = DefaultVisibleCount, Func<int, bool> saveVisibleCount = null,
-        Func<List<ReminderStore.HistoryEntry>> readHistory = null, Func<string, string> restore = null)
+        Func<List<ReminderStore.HistoryEntry>> readHistory = null, Func<string, string> restore = null,
+        Func<ReminderQuietHours> getQuiet = null, Func<ReminderQuietHours, string> saveQuiet = null)
     {
         this.events = events ?? new List<ReminderEvent>();
         this.save = save;
         this.delete = delete;
         this.readHistory = readHistory;
         this.restore = restore;
+        this.getQuiet = getQuiet;
+        this.saveQuiet = saveQuiet;
         this.now = now;
 
         Title = "日程提醒";
@@ -218,6 +224,8 @@ internal sealed partial class ReminderDialog : Window
         askInputs.Children.Add(offset);
         askRow.Children.Add(askInputs);
         form.Children.Add(askRow);
+        important = new CheckBox { Content = "重要日程，免打扰期间仍提醒", Margin = new Thickness(0, 4, 0, 0) };
+        form.Children.Add(important);
 
         BuildDatePopup();
         pick.SetBinding(ContentControl.ContentProperty, new System.Windows.Data.Binding("IsOpen") { Source = datePopup });
@@ -453,6 +461,7 @@ internal sealed partial class ReminderDialog : Window
         editorHeading.Text = "编辑事件";
         cancelEdit.Visibility = Visibility.Visible;
         title.Text = evt.Title;
+        important.IsChecked = evt.Important;
         dateText.Text = evt.LocalStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         start.Text = evt.LocalStart.ToString("H:mm", CultureInfo.CurrentCulture);
         end.Text = evt.LocalEnd.ToString("H:mm", CultureInfo.CurrentCulture);
@@ -473,6 +482,7 @@ internal sealed partial class ReminderDialog : Window
         editorHeading.Text = "新建事件";
         cancelEdit.Visibility = Visibility.Collapsed;
         title.Text = "";
+        important.IsChecked = false;
         dateText.Text = current.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         start.Text = current.ToString("HH:mm", CultureInfo.InvariantCulture);
         int endHour = (current.Hour + (current.Minute == 0 ? 1 : 2)) % 24;
@@ -550,6 +560,7 @@ internal sealed partial class ReminderDialog : Window
             LeadMinutes = leadValue,
             RepeatMinutes = repeatValue,
             AskLeadMinutes = askMinutes,
+            Important = important.IsChecked == true,
             AskTiming = ask.SelectedIndex == 2 ? ReminderAskTiming.BeforeStart : ask.SelectedIndex == 1 ? ReminderAskTiming.AtStart : ReminderAskTiming.AtEnd
         };
         ReminderEvent existing = editingId == null ? null : events.FirstOrDefault(item => item.Id == editingId);

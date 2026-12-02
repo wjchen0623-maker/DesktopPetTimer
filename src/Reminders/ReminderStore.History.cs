@@ -114,7 +114,7 @@ internal sealed partial class ReminderStore
             HistoryError = ready ? null : SaveError;
             return ready;
         }
-        var due = new HashSet<ReminderEvent>(ReminderSchedule.Evaluate(ended, now, zone).Select(item => item.Event));
+        var due = new HashSet<ReminderEvent>(ReminderSchedule.Evaluate(ended, now, zone, QuietHours).Select(item => item.Event));
         var retired = new HashSet<ReminderEvent>();
         var changed = new List<ReminderEvent>();
         foreach (var evt in ended)

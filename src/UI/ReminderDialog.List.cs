@@ -69,6 +69,12 @@ internal sealed partial class ReminderDialog
             Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         historyButton.Click += delegate { OpenEventList(ListView.History); };
         navigation.Children.Add(historyButton);
+        if (getQuiet != null && saveQuiet != null)
+        {
+            var quiet = new Button { Content = "免打扰", Margin = historyButton.Margin, FontSize = 12, Padding = historyButton.Padding };
+            quiet.Click += delegate { EditQuietHours(); };
+            navigation.Children.Add(quiet);
+        }
         header.Children.Add(navigation);
         root.Children.Add(header);
         historyError = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12,
