@@ -39,6 +39,7 @@ internal static class ChatCheck
             Await(TestSession());
             Await(TestConversations());
             Await(TestConversationPersonas());
+            Await(TestUserProfile());
             Await(TestSharedMemory());
             Await(TestLongHistoryMemory());
             Await(TestStickers());
@@ -297,6 +298,41 @@ internal static class ChatCheck
             Require((await CaptureSystemMessage(session, fake)).Contains(common), "Clearing an override restores the default");
         }
         Console.WriteLine("PASS conversation persona override, old defaults, scope, restart and reset");
+    }
+
+    static async Task TestUserProfile()
+    {
+        string folder = Path.Combine(root, "user-profile");
+        var storage = new ChatStorage(folder);
+        storage.SaveSettings(Config());
+        var model = new ControlledModel();
+        const string interest = "偏好纸质地图";
+        const string update = "偏好电子地图";
+        using (var session = new ChatSession(storage, model))
+        {
+            session.SaveUserProfile(new ChatUserProfile { Interests = interest, Communication = "先看结论" });
+            Require(!(await CaptureSystemMessage(session, model)).Contains(interest),
+                "Saving a profile does not authorize the current conversation");
+            session.SetUserProfileEnabled(true);
+            session.SaveConversationPersona("独立性格");
+            var context = await CaptureSystemMessage(session, model);
+            Require(context.Contains(interest) && context.Contains("独立性格"), "The authorized profile and persona are separate context inputs");
+            session.CreateConversation();
+            Require(!session.CurrentOptions.UseUserProfile && !(await CaptureSystemMessage(session, model)).Contains(interest),
+                "A new conversation starts without the profile");
+            session.SaveUserProfile(new ChatUserProfile { Interests = update });
+        }
+        model = new ControlledModel();
+        using (var session = new ChatSession(new ChatStorage(folder), model))
+        {
+            Require(!(await CaptureSystemMessage(session, model)).Contains(update), "A restart retains the active conversation's choice");
+            session.SwitchConversation(ChatStorage.DefaultConversationId);
+            var context = await CaptureSystemMessage(session, model);
+            Require(context.Contains(update) && !context.Contains(interest), "Authorized conversations pick up edits to the shared profile");
+            session.SetUserProfileEnabled(false);
+            Require(!(await CaptureSystemMessage(session, model)).Contains(update), "Disabling the profile takes effect on the next request");
+        }
+        Console.WriteLine("PASS editable user profile, explicit conversation opt-in, persistence, corrections and revocation");
     }
 
     static async Task TestSharedMemory()
@@ -986,6 +1022,15 @@ internal static class ChatCheck
         ((TextBox)Get(options, "persona")).Text = "给研究笔记用的问题式语气";
         ClickButton(options, "保存性格"); Pump(20);
         Require(session.CurrentOptions.Persona == "给研究笔记用的问题式语气", "The full window saves persona for the active conversation");
+        ClickButton(options, "编辑用户画像");
+        ((TextBox)Get(options, "preferredName")).Text = "搭档";
+        ClickButton(options, "保存用户画像");
+        var useProfile = (CheckBox)Get(options, "useProfile");
+        Require(!session.CurrentOptions.UseUserProfile && session.UserProfile.PreferredName == "搭档",
+            "Saving a profile from the window leaves its use disabled");
+        useProfile.IsChecked = true;
+        useProfile.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(session.CurrentOptions.UseUserProfile, "The active conversation can authorize the profile from its settings");
         ClickButton(conversationWindow, "返回聊天");
         ClickButton(conversationWindow, "共享记忆"); Pump(20);
         var memory = (ChatMemoryPanel)Get(conversationWindow, "memory");

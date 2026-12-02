@@ -104,6 +104,7 @@ internal sealed class ChatConversation
 internal sealed class ChatConversationOptions
 {
     public string Persona { get; set; }
+    public bool UseUserProfile { get; set; }
 }
 
 internal sealed class ChatMessage
@@ -297,6 +298,19 @@ internal sealed class ChatStorage
     internal void SaveConversationOptions(string id, ChatConversationOptions options)
     {
         Write(ConversationFile(id, "conversation-settings.json"), Json().Serialize(options));
+    }
+
+    internal ChatUserProfile LoadUserProfile()
+    {
+        var profile = Read<ChatUserProfile>("user-profile.json") ?? new ChatUserProfile();
+        try { return profile.Normalize(); }
+        catch (ChatException) { Notice = "用户画像超出可读取的长度，请检查本机数据文件。"; }
+        return new ChatUserProfile();
+    }
+
+    internal void SaveUserProfile(ChatUserProfile profile)
+    {
+        Write("user-profile.json", Json().Serialize(profile));
     }
 
     internal List<ChatMemoryNote> LoadMemory()

@@ -36,6 +36,7 @@ internal sealed class ChatSession : IDisposable
     internal ChatStickerLibrary Stickers { get; private set; }
     internal ChatConversation CurrentConversation { get; private set; }
     internal ChatConversationOptions CurrentOptions { get; private set; }
+    internal ChatUserProfile UserProfile { get; private set; }
     internal IList<ChatConversation> Conversations { get; private set; }
     internal IList<ChatTurn> History { get { return historyView; } }
     internal bool Busy { get { return State == ChatState.Waiting; } }
@@ -62,6 +63,7 @@ internal sealed class ChatSession : IDisposable
         historyView = history.AsReadOnly();
         RestoreDraft(storage.LoadDraftState(CurrentConversation.Id));
         Memory = new ChatMemoryLibrary(storage);
+        UserProfile = storage.LoadUserProfile();
         Stickers = new ChatStickerLibrary(storage);
         LastSyncFolder = storage.LoadSyncFolder();
         Notice = storage.Notice;
@@ -145,10 +147,27 @@ internal sealed class ChatSession : IDisposable
     {
         persona = (persona ?? "").Trim();
         if (persona.Length > ChatSettings.PersonaLimit) throw new ChatException("本对话的性格最多 4000 字。");
-        var options = new ChatConversationOptions { Persona = persona.Length == 0 ? null : persona };
+        SaveConversationOptions(persona.Length == 0 ? null : persona, CurrentOptions.UseUserProfile);
+    }
+
+    internal void SetUserProfileEnabled(bool enabled)
+    {
+        SaveConversationOptions(CurrentOptions.Persona, enabled);
+    }
+
+    private void SaveConversationOptions(string persona, bool enabled)
+    {
+        var options = new ChatConversationOptions { Persona = persona, UseUserProfile = enabled };
         storage.SaveConversationOptions(CurrentConversation.Id, options);
         CurrentOptions = options;
         Notify();
+    }
+
+    internal void SaveUserProfile(ChatUserProfile profile)
+    {
+        var clean = profile.Normalize();
+        storage.SaveUserProfile(clean);
+        UserProfile = clean;
     }
 
     private ChatSettings ConversationSettings()
@@ -368,6 +387,7 @@ internal sealed class ChatSession : IDisposable
         }
         DateTimeOffset sentAt = utcNow().ToUniversalTime();
         var memories = Memory.ForConversation(CurrentConversation.Id);
+        var profile = CurrentOptions.UseUserProfile ? UserProfile : null;
         int current = ++generation;
         var cancellation = new CancellationTokenSource();
         pending = cancellation;
@@ -381,7 +401,7 @@ internal sealed class ChatSession : IDisposable
         try
         {
             string reply = await WaitForReply(model.ReplyAsync(settings,
-                ChatContext.Build(settings, history, text, sentAt, TimeZoneInfo.Local, memories, Stickers, stickerId), cancellation.Token), cancellation.Token);
+                ChatContext.Build(settings, history, text, sentAt, TimeZoneInfo.Local, memories, Stickers, stickerId, profile), cancellation.Token), cancellation.Token);
             if (disposed || current != generation) return;
             cancellation.Token.ThrowIfCancellationRequested();
             string replySticker;

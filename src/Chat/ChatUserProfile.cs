@@ -1,0 +1,27 @@
+using System.Linq;
+
+internal sealed class ChatUserProfile
+{
+    internal const int FieldLimit = 300;
+    internal const int ContextBudget = 1500;
+    public string PreferredName { get; set; }
+    public string Interests { get; set; }
+    public string Communication { get; set; }
+
+    internal bool HasContent { get { return !string.IsNullOrEmpty(PreferredName) ||
+        !string.IsNullOrEmpty(Interests) || !string.IsNullOrEmpty(Communication); } }
+
+    internal ChatUserProfile Normalize()
+    {
+        var profile = new ChatUserProfile
+        {
+            PreferredName = (PreferredName ?? "").Trim(),
+            Interests = (Interests ?? "").Trim(),
+            Communication = (Communication ?? "").Trim()
+        };
+        if (new[] { profile.PreferredName, profile.Interests, profile.Communication }.Any(value => value.Length > FieldLimit) ||
+            ChatStorage.Json().Serialize(profile).Length > ContextBudget)
+            throw new ChatException("用户画像超过长度上限，请缩短其中的内容。");
+        return profile;
+    }
+}

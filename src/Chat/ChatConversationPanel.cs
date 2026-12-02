@@ -7,6 +7,9 @@ internal sealed class ChatConversationPanel : ScrollViewer
 {
     private readonly ChatSession session;
     private readonly TextBox persona;
+    private readonly CheckBox useProfile;
+    private readonly StackPanel profileEditor;
+    private readonly TextBox preferredName, interests, communication;
     private readonly TextBlock feedback;
     private string conversationId;
 
@@ -26,6 +29,28 @@ internal sealed class ChatConversationPanel : ScrollViewer
         actions.Children.Add(ChatUi.Button("保存性格", delegate { Save(persona.Text); }, true));
         actions.Children.Add(ChatUi.Button("使用默认性格", delegate { Save(null); }));
         body.Children.Add(actions);
+        useProfile = new CheckBox { Content = "本会话使用用户画像", Margin = new Thickness(0, 8, 0, 2) };
+        useProfile.Click += delegate
+        {
+            bool enabled = useProfile.IsChecked == true;
+            TrySave(delegate { session.SetUserProfileEnabled(enabled); },
+                enabled ? "本会话已启用用户画像。" : "本会话已关闭用户画像。");
+            useProfile.IsChecked = session.CurrentOptions.UseUserProfile;
+        };
+        body.Children.Add(useProfile);
+        body.Children.Add(ChatUi.Hint("画像保存在本机，供你勾选的会话参考。已启用的会话会把它随普通消息发给模型。"));
+        var editProfile = ChatUi.Button("编辑用户画像", ToggleProfile);
+        editProfile.HorizontalAlignment = HorizontalAlignment.Left;
+        body.Children.Add(editProfile);
+        profileEditor = new StackPanel { Visibility = Visibility.Collapsed };
+        preferredName = ProfileField("希望怎样称呼", false);
+        interests = ProfileField("兴趣与偏好", true);
+        communication = ProfileField("交流与思考习惯", true);
+        var saveProfile = ChatUi.Button("保存用户画像", SaveProfile, true);
+        saveProfile.HorizontalAlignment = HorizontalAlignment.Left;
+        saveProfile.Margin = new Thickness(0, 6, 0, 0);
+        profileEditor.Children.Add(saveProfile);
+        body.Children.Add(profileEditor);
         feedback = ChatUi.Hint("");
         body.Children.Add(feedback);
     }
@@ -36,20 +61,60 @@ internal sealed class ChatConversationPanel : ScrollViewer
         {
             conversationId = session.CurrentConversation.Id;
             persona.Text = session.CurrentOptions.Persona ?? "";
+            useProfile.IsChecked = session.CurrentOptions.UseUserProfile;
             feedback.Text = "";
         }
     }
 
     private void Save(string value)
     {
+        if (TrySave(delegate { session.SaveConversationPersona(value); }, string.IsNullOrWhiteSpace(value) ?
+            "当前会话已恢复默认性格。" : "已保存当前会话的性格。"))
+            persona.Text = session.CurrentOptions.Persona ?? "";
+    }
+
+    private TextBox ProfileField(string label, bool multiline)
+    {
+        profileEditor.Children.Add(ChatUi.Hint(label));
+        var field = ChatUi.Input("", multiline, multiline ? 60 : 32);
+        field.MaxLength = ChatUserProfile.FieldLimit;
+        System.Windows.Automation.AutomationProperties.SetName(field, label);
+        profileEditor.Children.Add(field);
+        return field;
+    }
+
+    private void ToggleProfile()
+    {
+        bool show = profileEditor.Visibility != Visibility.Visible;
+        profileEditor.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show) return;
+        preferredName.Text = session.UserProfile.PreferredName;
+        interests.Text = session.UserProfile.Interests;
+        communication.Text = session.UserProfile.Communication;
+    }
+
+    private void SaveProfile()
+    {
+        var profile = new ChatUserProfile
+        {
+            PreferredName = preferredName.Text,
+            Interests = interests.Text,
+            Communication = communication.Text
+        };
+        TrySave(delegate { session.SaveUserProfile(profile); }, "已保存用户画像。");
+    }
+
+    private bool TrySave(Action action, string success)
+    {
         try
         {
-            session.SaveConversationPersona(value);
-            persona.Text = session.CurrentOptions.Persona ?? "";
-            feedback.Text = session.CurrentOptions.Persona == null ? "当前会话已恢复默认性格。" : "已保存当前会话的性格。";
+            action();
+            feedback.Text = success;
+            return true;
         }
         catch (ChatException error) { feedback.Text = error.Message; }
-        catch (IOException) { feedback.Text = "暂时无法保存性格，请检查本机数据目录。"; }
-        catch (UnauthorizedAccessException) { feedback.Text = "暂时无法保存性格，请检查本机数据目录。"; }
+        catch (IOException) { feedback.Text = "暂时无法保存，请检查本机数据目录。"; }
+        catch (UnauthorizedAccessException) { feedback.Text = "暂时无法保存，请检查本机数据目录。"; }
+        return false;
     }
 }

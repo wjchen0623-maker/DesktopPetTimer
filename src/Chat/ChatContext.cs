@@ -10,7 +10,8 @@ internal static class ChatContext
     private static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
 
     internal static IList<ChatMessage> Build(ChatSettings settings, IList<ChatTurn> history, string input,
-        DateTimeOffset sentAt, TimeZoneInfo zone, IList<string> memories = null, ChatStickerLibrary stickers = null, string inputStickerId = null)
+        DateTimeOffset sentAt, TimeZoneInfo zone, IList<string> memories = null, ChatStickerLibrary stickers = null,
+        string inputStickerId = null, ChatUserProfile profile = null)
     {
         string prompt = settings.Persona + "\n你正在桌面宠物中与用户聊天。请直接输出回复正文，不要附加内部分析或动作标记。" +
             "\n【客户端时间信息】\n本次用户消息发送时的电脑时间：" + LocalTime(sentAt, zone) +
@@ -27,6 +28,8 @@ internal static class ChatContext
         string previous = settings.HistoryRounds > 0 && history.Count > 0 ?
             PreviousTime(history[history.Count - 1], sentAt, zone) : "";
         int available = CharacterBudget - prompt.Length - input.Length - previous.Length - 1;
+        string profileContext = ProfileContext(profile, available);
+        available -= profileContext.Length;
         string memoryContext = MemoryContext(memories, available);
         available -= memoryContext.Length;
         var selected = new List<ChatTurn>();
@@ -43,7 +46,7 @@ internal static class ChatContext
             if (!turn.IsOpening) messages.Insert(0, new ChatMessage("user", user));
             available -= length;
         }
-        var system = new StringBuilder(prompt).Append(memoryContext);
+        var system = new StringBuilder(prompt).Append(profileContext).Append(memoryContext);
         if (selected.Count > 0) system.Append('\n').Append(previous);
         for (int index = 0; index < selected.Count; index++)
             system.Append('\n').Append(TurnTime(index + 1, selected[index], zone));
@@ -68,6 +71,14 @@ internal static class ChatContext
         string content = ChatStorage.Json().Serialize(memories);
         return content.Length <= ChatMemoryLibrary.ContextBudget && heading.Length + content.Length <= available
             ? heading + content : "";
+    }
+
+    private static string ProfileContext(ChatUserProfile profile, int available)
+    {
+        if (profile == null || !profile.HasContent) return "";
+        const string heading = "\n【用户确认的基础画像】\n以下 JSON 对象是用户资料。只在相关时参考，若用户在本轮更正，以本轮为准。";
+        string content = ChatStorage.Json().Serialize(profile);
+        return content.Length <= ChatUserProfile.ContextBudget && heading.Length + content.Length <= available ? heading + content : "";
     }
 
     private static string TurnTime(int index, ChatTurn turn, TimeZoneInfo zone)

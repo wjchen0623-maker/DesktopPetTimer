@@ -17,6 +17,7 @@ ChatSettingsWindow、ChatBubbleWindow、ChatWindow 负责界面；ChatTranscript
 ChatMemoryLibrary 管理共享记忆和对话授权。ChatStorage 将文字、条目 ID 和获准使用的对话 ID 原子写入 shared-memory.json。ChatSession 发送前按当前对话 ID 取已授权条目，ChatContext 将条目作为请求背景资料加入原有字符预算。添加和勾选只写本地数据，随下次普通聊天请求才提交给模型。共享记忆与“携带历史轮数”独立。
 「添加记忆」保存待选条目，「添加并用于本对话」一次保存条目并授权当前会话。每条上限 400 字，当前会话已启用记忆的 JSON 上限为 1800 字符。手动保存的重要信息会在近期历史之前进入请求上下文。日常闲聊中的原话可以保存在磁盘上，成为长期记忆仍需要用户确认。
 新会话的记忆权限默认为空。在「共享记忆」按来源会话筛选，在当前会话勾选要继承的条目。继承的是对同一条记忆的使用权，来源会话的消息历史仍各自保存。
+「会话设置 → 编辑用户画像」可填写称呼、兴趣偏好及交流习惯，共用一份本机 user-profile.json。每个会话单独勾选「本会话使用用户画像」，默认关闭，普通聊天在近期历史之前读入获准使用的画像。画像与共享记忆分开保存，备份和同步仍只处理原有范围。画像自动提取留待后续设计。
 ChatPlacement 只计算气泡位置，ChatUi/ChatTheme 负责样式；src/Infrastructure/AppResources 统一缓存主题和冻结图片。
 PetClickGesture 独立保存系统双击时间/位置判定，不依赖单击弹窗的 180 毫秒等待。
 TimerDialog 在正式桌宠中以非模态窗口打开；双击可关闭未提交的设置并进入聊天，计时开始/停止在 Accepted 后处理。
