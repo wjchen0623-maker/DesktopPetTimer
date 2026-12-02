@@ -28,8 +28,8 @@ internal sealed partial class PetWindow
 
     private void UpdateLayerChecks()
     {
-        topItem.IsChecked = trayTop.Checked = alwaysOnTop;
-        bottomItem.IsChecked = trayBottom.Checked = !alwaysOnTop;
+        topItem.IsChecked = alwaysOnTop;
+        bottomItem.IsChecked = !alwaysOnTop;
     }
 
     private void ApplyLayer(bool force = false)

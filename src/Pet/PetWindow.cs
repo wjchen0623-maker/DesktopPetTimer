@@ -37,8 +37,6 @@ internal sealed partial class PetWindow : Window
     private readonly System.Drawing.Icon appIcon;
     private readonly MenuItem topItem;
     private readonly MenuItem bottomItem;
-    private readonly Forms.ToolStripMenuItem trayTop;
-    private readonly Forms.ToolStripMenuItem trayBottom;
     private readonly string preferencesPath;
     private readonly PetCharacterLibrary characters;
     private DateTimeOffset? deadline;
@@ -178,8 +176,9 @@ internal sealed partial class PetWindow : Window
         };
         sprite.MouseLeave += delegate { wheelRemainder = 0; };
 
-        var menu = new ContextMenu();
-        PetMenuTheme.Apply(menu);
+        var menu = new ContextMenu { PlacementTarget = sprite, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
+        menu.Resources.MergedDictionaries.Add(AppResources.Theme("DialogTheme.xaml"));
+        menu.SetResourceReference(StyleProperty, "PetContextMenu");
         menu.Opened += delegate { CancelClickGesture(); CancelIdleAnimation(); };
         var setup = new MenuItem { Header = "设置计时", InputGestureText = "单击" };
         setup.Click += delegate { OpenSettings(); };
@@ -191,7 +190,6 @@ internal sealed partial class PetWindow : Window
         gallery.Click += delegate { OpenAppearance(); };
         var reminders = new MenuItem { Header = "日程提醒…" };
         reminders.Click += delegate { OpenReminders(); };
-        actionsItem = new MenuItem { Header = "动作预览", ToolTip = "只显示适配当前立绘的动作" };
         idleItem = new MenuItem { Header = "空闲时随机动作", IsCheckable = true };
         idleItem.Click += delegate { SetIdleAnimationEnabled(idleItem.IsChecked); };
         topItem = new MenuItem { Header = "始终置顶", IsCheckable = true };
@@ -205,13 +203,12 @@ internal sealed partial class PetWindow : Window
         menu.Items.Add(setup);
         menu.Items.Add(talk);
         menu.Items.Add(chatSetup);
-        menu.Items.Add(new Separator { Style = (Style)menu.FindResource("PetMenuSeparator") });
-        menu.Items.Add(gallery);
         menu.Items.Add(reminders);
-        menu.Items.Add(actionsItem);
-        entryItem = new MenuItem { Header = "预览角色入场" };
-        entryItem.Click += delegate { QueueEntrance(); };
-        menu.Items.Add(entryItem);
+        menu.Items.Add(new Separator { Style = (Style)menu.FindResource("PetMenuSeparator") });
+
+        AddDevelopmentPreviewMenu(menu);
+
+        menu.Items.Add(gallery);
         menu.Items.Add(idleItem);
         menu.Items.Add(topItem);
         menu.Items.Add(bottomItem);
@@ -220,32 +217,14 @@ internal sealed partial class PetWindow : Window
         menu.Items.Add(exit);
         sprite.ContextMenu = menu;
 
+        // NotifyIcon handles shell focus and keyboard invocation. Display the same
+        // WPF menu at the pointer instead of opening a second native menu tree.
         var trayMenu = new Forms.ContextMenuStrip();
-        PetMenuTheme.Apply(trayMenu);
-        trayMenu.Opening += delegate { CancelClickGesture(); CancelIdleAnimation(); };
-        trayMenu.Items.Add("设置计时", null, delegate { OpenSettings(); });
-        trayMenu.Items.Add("对话…", null, delegate { OpenChat(false); });
-        trayMenu.Items.Add("聊天设置…", null, delegate { OpenChat(true); });
-        trayMenu.Items.Add(new Forms.ToolStripSeparator());
-        trayMenu.Items.Add("形象与表情…", null, delegate { OpenAppearance(); });
-        trayMenu.Items.Add("日程提醒…", null, delegate { OpenReminders(); });
-        trayActions = new Forms.ToolStripMenuItem("动作预览");
-        trayActions.DropDown.Renderer = trayMenu.Renderer;
-        trayActions.DropDown.BackColor = trayMenu.BackColor;
-        trayActions.DropDown.Font = trayMenu.Font;
-        trayIdle = new Forms.ToolStripMenuItem("空闲时随机动作", null, delegate { SetIdleAnimationEnabled(!idleAnimationEnabled); });
-        trayMenu.Items.Add(trayActions);
-        trayEntry = new Forms.ToolStripMenuItem("预览角色入场",null,delegate { QueueEntrance(); });
-        trayMenu.Items.Add(trayEntry);
-        trayMenu.Items.Add(trayIdle);
-        trayTop = new Forms.ToolStripMenuItem("始终置顶", null, delegate { SetLayer(true); });
-        trayBottom = new Forms.ToolStripMenuItem("保持底层", null, delegate { SetLayer(false); });
-        trayMenu.Items.Add(trayTop);
-        trayMenu.Items.Add(trayBottom);
-        trayMenu.Items.Add(new Forms.ToolStripSeparator());
-        trayMenu.Items.Add("确认到时提醒", null, delegate { StopAlert(); });
-        trayMenu.Items.Add("退出", null, delegate { Close(); });
-        AddDevelopmentPreviewMenus(menu, trayMenu);
+        trayMenu.Opening += delegate(object sender, System.ComponentModel.CancelEventArgs args)
+        {
+            args.Cancel = true;
+            menu.IsOpen = true;
+        };
         tray = new Forms.NotifyIcon
         {
             Icon = appIcon,
@@ -277,6 +256,7 @@ internal sealed partial class PetWindow : Window
         previewTimer.Tick += delegate { StopAlert(); };
         Closed += delegate
         {
+            menu.IsOpen = false;
             CancelClickGesture();
             refresh.Stop();
             previewTimer.Stop();

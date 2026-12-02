@@ -155,8 +155,9 @@ internal static class InteractionCheck
         talk.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(40);
         Require(((ChatBubbleWindow)Get(controller, "bubble")).IsVisible, "Themed menu retains chat command");
         var tray = (System.Windows.Forms.NotifyIcon)Get(pet, "tray");
-        Require(tray.ContextMenuStrip.Renderer.GetType() == typeof(System.Windows.Forms.ToolStripProfessionalRenderer) &&
-            tray.ContextMenuStrip.Items[0].Text == "火花 · 甜梦电波", "Tray menu uses matching theme");
+        Call(tray, "ShowContextMenu"); Pump(35);
+        Require(menu.IsOpen && !tray.ContextMenuStrip.Visible, "Tray uses the same themed WPF context menu");
+        menu.IsOpen = false;
         Console.WriteLine("PASS rendered menu, right-click cancellation, layer check and chat command");
         pet.Close(); Pump(30);
         Require(app.Windows.Count == 0, "Cleanup");

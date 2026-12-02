@@ -3,8 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Threading;
-using Forms = System.Windows.Forms;
 
 internal sealed partial class PetWindow
 {
@@ -14,7 +12,6 @@ internal sealed partial class PetWindow
     private int idleMaximumMinutes = PetIdleAnimator.DefaultMaximumMinutes;
     private IdleAnimationSettingsPanel animationSettingsPanel;
     private MenuItem idleItem, actionsItem;
-    private Forms.ToolStripMenuItem trayIdle, trayActions;
     private readonly Random idleRandom = new Random();
     private PetIdleAction lastIdleAction;
     private readonly HashSet<string> disabledIdleActions = new HashSet<string>(StringComparer.Ordinal);
@@ -23,8 +20,8 @@ internal sealed partial class PetWindow
     private PetActionCueWindow actionCue;
     private PetPoseRenderer poseRenderer;
     private bool startupEntrance;
+    private bool previewingMotion;
     private MenuItem entryItem;
-    private Forms.ToolStripMenuItem trayEntry;
     private readonly System.Windows.Media.TranslateTransform entryShift = new System.Windows.Media.TranslateTransform();
 
     private void InitializeIdleAnimation()
@@ -67,6 +64,7 @@ internal sealed partial class PetWindow
 
     private void RestoreIdlePose()
     {
+        previewingMotion = false;
         CloseActionCue();
         idleFrame = null;
         ShowStandingArt();
@@ -109,8 +107,8 @@ internal sealed partial class PetWindow
     private bool CanPlayIdleAnimation()
     {
         if (!IsVisible || !IsEnabled || WindowState == WindowState.Minimized ||
-            alerting || previewing || pressPoint.HasValue || singleClick.IsEnabled ||
-            sprite.ContextMenu.IsOpen || tray.ContextMenuStrip.Visible) return false;
+            AlertRaised || pressPoint.HasValue || singleClick.IsEnabled ||
+            (!previewingMotion && sprite.ContextMenu.IsOpen)) return false;
         // Includes timer settings, character gallery and chat/settings windows.
         foreach (Window window in OwnedWindows) if (window != actionCue && window.IsVisible) return false;
         return true;
@@ -123,17 +121,26 @@ internal sealed partial class PetWindow
 
     private bool PlayEntrance()
     {
-        if (idleAnimator == null || appearance.Character.Entry == null || !CanPlayIdleAnimation()) return false;
+        if (idleAnimator == null || appearance.Character.Entry == null) return false;
         return idleAnimator.PlayNow(PetIdleClip.Entrance(appearance));
     }
 
-    private void QueueEntrance()
+    private void PreviewEntrance()
     {
-        var requested = appearance;
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
-        {
-            if (appearance == requested) PlayEntrance();
-        }));
+        if (appearance.Character.Entry != null) PreviewMotion(PetIdleClip.Entrance(appearance));
+    }
+
+    private bool PreviewMotion(PetIdleClip clip)
+    {
+        if (idleAnimator == null || alerting || previewing || reminderShowing) return false;
+        CloseThoughtPreview();
+        CloseReminderPreview();
+        CancelIdleAnimation();
+        // Keep the menu exception for this playback only, including its render ticks.
+        previewingMotion = true;
+        if (idleAnimator.PlayNow(clip)) return true;
+        previewingMotion = false;
+        return false;
     }
 
     private bool SetStartupEntrance(bool value)
@@ -147,15 +154,7 @@ internal sealed partial class PetWindow
 
     private void PreviewIdleAction(PetIdleAction action)
     {
-        PetAppearance requestedAppearance = appearance;
-        // Let the menu close before checking whether the pet is free to animate.
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
-        {
-            // A queued menu command must not leak into a newly selected appearance.
-            if (idleAnimator != null && appearance == requestedAppearance &&
-                appearance.IdleActions.Contains(action) && CanPlayIdleAnimation() && idleAnimator.PlayNow(action.Clip))
-                lastIdleAction = action;
-        }));
+        if (appearance.IdleActions.Contains(action) && PreviewMotion(action.Clip)) lastIdleAction = action;
     }
 
     private bool SetIdleAnimationEnabled(bool enabled)
@@ -182,34 +181,23 @@ internal sealed partial class PetWindow
 
     private void UpdateIdleChecks()
     {
-        idleItem.IsChecked = trayIdle.Checked = idleAnimationEnabled;
+        idleItem.IsChecked = idleAnimationEnabled;
         string range = idleMinimumMinutes == idleMaximumMinutes ? idleMinimumMinutes + " 分钟" : idleMinimumMinutes + "–" + idleMaximumMinutes + " 分钟";
         idleItem.ToolTip = "随机等待 " + range + "，再随机播放当前立绘的动作；在设置面板中可修改间隔。";
-        trayIdle.ToolTipText = (string)idleItem.ToolTip;
         if (animationSettingsPanel != null) animationSettingsPanel.SetEnabledState(idleAnimationEnabled);
         if (idleMenuAppearance == appearance) return;
         idleMenuAppearance = appearance;
-        entryItem.IsEnabled = trayEntry.Enabled = appearance.Character.Entry != null;
         if (animationSettingsPanel != null) PopulateActionChoices();
+        if (actionsItem == null) return;
+        entryItem.IsEnabled = appearance.Character.Entry != null;
         actionsItem.Items.Clear();
-        while (trayActions.DropDownItems.Count > 0)
-        {
-            var old = trayActions.DropDownItems[0];
-            trayActions.DropDownItems.RemoveAt(0);
-            old.Dispose();
-        }
         bool available = appearance.SupportsIdleAnimation;
-        actionsItem.Header = trayActions.Text = available ? "动作预览" : "动作预览（暂无适配动作）";
-        actionsItem.IsEnabled = trayActions.Enabled = available;
+        actionsItem.Header = available ? "动作预览" : "动作预览（暂无适配动作）";
+        actionsItem.IsEnabled = available;
         foreach (PetIdleAction action in appearance.IdleActions)
         {
             var selected = action;
-            var item = new MenuItem { Header = selected.Label };
-            item.Click += delegate { PreviewIdleAction(selected); };
-            actionsItem.Items.Add(item);
-            var trayItem = new Forms.ToolStripMenuItem(selected.Label, null, delegate { PreviewIdleAction(selected); });
-            trayItem.ForeColor = trayActions.Owner.ForeColor;
-            trayActions.DropDownItems.Add(trayItem);
+            actionsItem.Items.Add(PreviewCommand(selected.Label, delegate { PreviewIdleAction(selected); }));
         }
     }
 

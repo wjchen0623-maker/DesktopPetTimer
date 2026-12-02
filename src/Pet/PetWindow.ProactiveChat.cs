@@ -62,7 +62,7 @@ internal sealed partial class PetWindow
     private bool CanOfferProactiveChat()
     {
         if (!IsVisible || !IsEnabled || WindowState == WindowState.Minimized || deadline.HasValue || alerting || previewing ||
-            reminderShowing || idleFrame != null || pressPoint.HasValue || singleClick.IsEnabled || sprite.ContextMenu.IsOpen || tray.ContextMenuStrip.Visible) return false;
+            reminderShowing || idleFrame != null || pressPoint.HasValue || singleClick.IsEnabled || sprite.ContextMenu.IsOpen) return false;
         foreach (Window window in OwnedWindows) if (window.IsVisible) return false;
         return true;
     }

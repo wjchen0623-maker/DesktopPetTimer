@@ -59,7 +59,9 @@ internal static class IdleAnimationCheck
         CheckActionMenus(pet, animator, sprite, original);
         Call(pet, "StartCountdown", TimeSpan.FromHours(3));
         object deadline = Get(pet, "deadline");
-        timer.Interval = TimeSpan.FromMilliseconds(25); Pump(75);
+        timer.Interval = TimeSpan.FromMilliseconds(25);
+        var firstFrame = Stopwatch.StartNew();
+        while (firstFrame.ElapsedMilliseconds < 1200 && !(animator.IsPlaying && ((PetPoseRenderer)Get(pet, "poseRenderer")).IsVisible)) Pump(10);
         Require(animator.IsPlaying && ((PetPoseRenderer)Get(pet, "poseRenderer")).IsVisible, "Automatic idle trigger plays continuous clip");
         Save(pet, null, "wave-lift.png");
         Pump(280);
@@ -170,32 +172,44 @@ internal static class IdleAnimationCheck
     static void CheckActionMenus(PetWindow pet, PetIdleAnimator animator, Image sprite, PetAppearance original)
     {
         var actions = (MenuItem)Get(pet, "actionsItem");
-        var trayActions = (System.Windows.Forms.ToolStripMenuItem)Get(pet, "trayActions");
-        Require(actions.IsEnabled && actions.Items.Count == 1 && trayActions.DropDownItems.Count == 1,
-            "Both preview menus reflect the current pose's registered actions");
+        Require(actions.IsEnabled && actions.Items.Count == 1, "Menu reflects the current pose's registered actions");
         var wave = (MenuItem)actions.Items[0];
         var menu = sprite.ContextMenu;
         menu.PlacementTarget = sprite; menu.IsOpen = true; Pump(50);
+        var development = (MenuItem)actions.Parent;
+        development.IsSubmenuOpen = true; Pump(50);
         actions.IsSubmenuOpen = true; Pump(50);
         var popup = (Popup)actions.Template.FindName("PART_Popup", actions);
         Require(popup != null && popup.IsOpen && wave.IsVisible && wave.ActualWidth > 50,
             "Themed action submenu actually opens and lays out its entries");
         var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(Render((FrameworkElement)popup.Child)));
         using (var file = File.Create(Path.Combine(output, "idle-action-menu.png"))) encoder.Save(file);
+        Require(!animator.PlayNow(), "An open menu blocks automatic idle playback");
+        var click = typeof(MenuItem).GetMethod("OnClick", Flags);
+        click.Invoke(wave, null); Pump(210);
+        Require(animator.IsPlaying && menu.IsOpen && development.IsSubmenuOpen && actions.IsSubmenuOpen,
+            "A wave advances while its action list stays open");
+        click.Invoke(wave, null); Pump(25);
+        Require(animator.IsPlaying && ((PetAnimationFrame)Get(pet, "idleFrame")).LayerTime < 200,
+            "Clicking the same action again restarts it");
+        Call(pet, "SetAppearance", PetAppearance.Find("archivist"));
+        actions.IsSubmenuOpen = false;
+        var entrance = (MenuItem)Get(pet, "entryItem");
+        click.Invoke(entrance, null); Pump(100);
+        Require(menu.IsOpen && development.IsSubmenuOpen && animator.IsPlaying &&
+            ((PetAnimationFrame)Get(pet, "idleFrame")).EntryOffset.HasValue, "Entrance plays in the same open menu");
+        Call(pet, "SetAppearance", original);
         menu.IsOpen = false;
         wave.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Call(pet, "SetAppearance", PetAppearance.Find("portrait-angry"));
         Pump(40);
-        Require(!animator.IsPlaying && actions.IsEnabled && actions.Items.Count == 3 &&
-            trayActions.Enabled && trayActions.DropDownItems.Count == 3,
-            "Switching pose replaces previews and rejects queued commands from the previous pose");
+        Require(!animator.IsPlaying && actions.IsEnabled && actions.Items.Count == 3,
+            "Switching pose replaces previews and stops the previous pose's action");
         wave.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
         Require(!animator.IsPlaying, "Stale action item cannot inject a wave into an angry pose");
         Call(pet, "SetAppearance", original);
         ((MenuItem)actions.Items[0]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(25);
         Require(animator.IsPlaying, "WPF menu previews selected matching action"); animator.Cancel();
-        trayActions.DropDownItems[0].PerformClick(); Pump(25);
-        Require(animator.IsPlaying, "Tray menu previews selected matching action"); animator.Cancel();
         Console.WriteLine("PASS multi-action selection, pose isolation, lazy loading, themed submenus and stale preview rejection");
     }
 

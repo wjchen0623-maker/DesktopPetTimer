@@ -91,14 +91,14 @@ internal sealed partial class PetWindow
     /// <summary>开发预览：用当前特效和气泡样式模拟一次提醒，不保存、不修改真实日程。</summary>
     private void OpenReminderPreview()
     {
-        if (alerting || previewing || reminderShowing || reminderPreviewing) return;
+        if (alerting || previewing || reminderShowing) return;
+        if (reminderPreviewing) { StartReminderVisuals(); return; }
         CloseThoughtPreview();
         CancelIdleAnimation();
         CancelClickGesture();
         reminderPreviewing = true;
         RestoreForAlert();
-        StartVisuals();
-        if (playSound) SystemSounds.Exclamation.Play();
+        StartReminderVisuals();
         var bubble = new ReminderBubbleWindow("日程提醒（预览）", "15:00 要做的整理实验记录完成了吗？",
             "开发预览：不会保存，也不会真正提醒。", CloseReminderPreview, CloseReminderPreview, CloseReminderPreview)
         { Owner = this, Topmost = true };

@@ -83,7 +83,9 @@ internal static class AnimationScheduleCheck
         Require(timer.IsEnabled && InRange(timer.Interval, 20, 120), "Enabling samples the configured interval");
         var menu = (MenuItem)Get(pet, "idleItem"); menu.IsChecked = false; menu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Require(toggle.IsChecked == false && !timer.IsEnabled, "Menu switch updates the open settings panel");
-        ((System.Windows.Forms.ToolStripMenuItem)Get(pet, "trayIdle")).PerformClick();
+        Call(Get(pet, "tray"), "ShowContextMenu"); Pump(30);
+        typeof(MenuItem).GetMethod("OnClick", Flags).Invoke(menu, null); Pump(30);
+        ((Image)Get(pet, "sprite")).ContextMenu.IsOpen = false;
         Require(toggle.IsChecked == true && timer.IsEnabled, "Tray switch updates the same state");
         minimum.Text = maximum.Text = "1440"; Click(panel, "保存间隔");
         Require(timer.Interval == TimeSpan.FromDays(1), "Equal bounds and maximum interval are supported");
