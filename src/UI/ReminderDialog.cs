@@ -1,0 +1,584 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+
+internal delegate bool ReminderSaveHandler(ReminderEvent evt, out string error);
+
+/// <summary>
+/// 日程管理窗口：列出未来几天的安排，新建 / 编辑 / 取消。
+/// 窗口只负责收集输入；校验、持久化与调度都交给 PetWindow。
+/// </summary>
+internal sealed class ReminderDialog : Window
+{
+    private readonly IList<ReminderEvent> events;
+    private readonly ReminderSaveHandler save;
+    private readonly Func<string, bool> delete;
+    private readonly DateTime now;
+    private readonly double numberFontSize;
+    private readonly StackPanel listPanel;
+    private readonly StackPanel leadRow;
+    private readonly StackPanel askRow;
+    private readonly StackPanel remindRow;
+    private readonly TextBlock editorHeading;
+    private readonly TextBox title;
+    private readonly TextBox dateText;
+    private Popup datePopup;
+    private TextBlock monthLabel;
+    private UniformGrid dayGrid;
+    private DateTime dateMonth;
+    private readonly TextBox start;
+    private readonly TextBox end;
+    private readonly TextBox remind;
+    private readonly TextBox lead;
+    private readonly TextBox repeat;
+    private readonly ComboBox level;
+    private readonly ComboBox ask;
+    private readonly TextBlock error;
+    private string editingId;
+
+    internal ReminderDialog(IList<ReminderEvent> events, ReminderSaveHandler save, Func<string, bool> delete, DateTime now, double timerFontSize = 0)
+    {
+        this.events = events ?? new List<ReminderEvent>();
+        this.save = save;
+        this.delete = delete;
+        this.now = now;
+        this.numberFontSize = timerFontSize > 0 ? timerFontSize : PetWindow.TimerFontSize;
+
+        Title = "日程提醒";
+        Width = 540;
+        SizeToContent = SizeToContent.Height;
+        MaxHeight = SystemParameters.WorkArea.Height - 40;
+        ResizeMode = ResizeMode.NoResize;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+
+        var root = new StackPanel { Margin = new Thickness(16, 12, 16, 16) };
+        DialogTheme.Apply(this, root);
+
+        root.Children.Add(new TextBlock
+        {
+            Text = "提前安排未来几天的事，桌宠会按档位提醒；回应后及时收住。",
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = (Brush)FindResource("Muted"),
+            FontSize = 12,
+            Margin = new Thickness(0, 0, 0, 8)
+        });
+
+        listPanel = new StackPanel();
+        var listHost = new ScrollViewer
+        {
+            Content = listPanel,
+            MaxHeight = 190,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Margin = new Thickness(0, 0, 0, 4)
+        };
+        root.Children.Add(listHost);
+
+        root.Children.Add(new Border
+        {
+            BorderBrush = (Brush)FindResource("Outline"),
+            BorderThickness = new Thickness(0, 1, 0, 1),
+            Margin = new Thickness(0, 8, 0, 10),
+            Height = 1
+        });
+
+        editorHeading = new TextBlock
+        {
+            Text = "新建事件",
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (Brush)FindResource("Accent"),
+            FontSize = 13,
+            Margin = new Thickness(0, 0, 0, 6)
+        };
+        root.Children.Add(editorHeading);
+
+        var form = new StackPanel();
+        root.Children.Add(new Border
+        {
+            Background = (Brush)FindResource("Surface"),
+            BorderBrush = (Brush)FindResource("Outline"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(12, 10, 12, 12),
+            Margin = new Thickness(0, 0, 0, 2),
+            Child = form
+        });
+
+        form.Children.Add(Caption("标题", "最多 60 字"));
+        title = new TextBox { Margin = new Thickness(0, 4, 0, 8), MaxLength = ReminderEvent.TitleLimit };
+        System.Windows.Automation.AutomationProperties.SetName(title, "事件标题");
+        form.Children.Add(title);
+
+        var dateRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+        dateRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        dateRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+        dateRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var dateColumn = new StackPanel();
+        dateColumn.Children.Add(Caption("日期", "可输入，或点 ▾ 选日期"));
+        var dateInputs = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
+        dateText = new TextBox
+        {
+            Text = now.ToString("yyyy-MM-dd"), Width = 140, MaxLength = 10, Height = 34,
+            Padding = new Thickness(8, 4, 8, 4),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        UseTimerFont(dateText);
+        System.Windows.Automation.AutomationProperties.SetName(dateText, "事件日期");
+        DockPanel.SetDock(dateText, Dock.Left);
+        dateInputs.Children.Add(dateText);
+        var pick = new Button { Content = "▾", Width = 34, Height = 34, Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(0), ToolTip = "打开日历选择日期" };
+        System.Windows.Automation.AutomationProperties.SetName(pick, "打开日历");
+        pick.Click += delegate { OpenCalendar(); };
+        dateInputs.Children.Add(pick);
+        dateColumn.Children.Add(dateInputs);
+        dateRow.Children.Add(dateColumn);
+        var timeColumn = new StackPanel();
+        Grid.SetColumn(timeColumn, 2);
+        timeColumn.Children.Add(Caption("时间", "结束早于开始按次日计算"));
+        var timeInputs = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
+        start = TimeBox("15:00", "开始时间"); DockPanel.SetDock(start, Dock.Left); timeInputs.Children.Add(start);
+        timeInputs.Children.Add(new TextBlock { Text = " – ", VerticalAlignment = VerticalAlignment.Center });
+        end = TimeBox("16:00", "结束时间"); timeInputs.Children.Add(end);
+        timeColumn.Children.Add(timeInputs);
+        dateRow.Children.Add(timeColumn);
+        form.Children.Add(dateRow);
+
+        form.Children.Add(Caption("提醒档位", ""));
+        level = new ComboBox { Margin = new Thickness(0, 4, 0, 8) };
+        level.Items.Add("第一档 · 定点提醒");
+        level.Items.Add("第二档 · 提前重复提醒");
+        level.Items.Add("第三档 · 提前重复 + 完成询问");
+        level.SelectedIndex = 1;
+        level.SelectionChanged += delegate { SyncLevelRows(); };
+        System.Windows.Automation.AutomationProperties.SetName(level, "提醒档位");
+        form.Children.Add(level);
+
+        remindRow = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+        remindRow.Children.Add(Caption("提醒时刻", "留空使用开始时间"));
+        remind = TimeBox("", "提醒时刻");
+        remindRow.Children.Add(remind);
+        form.Children.Add(remindRow);
+
+        leadRow = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+        leadRow.Children.Add(Caption("提前与间隔", "提前多少分钟开始、每隔多少分钟提醒一次"));
+        var leadInputs = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
+        lead = NumberBox("120", "提前量（分钟）"); DockPanel.SetDock(lead, Dock.Left); leadInputs.Children.Add(lead);
+        leadInputs.Children.Add(new TextBlock { Text = " 分钟前开始，每 ", VerticalAlignment = VerticalAlignment.Center });
+        repeat = NumberBox("30", "重复间隔（分钟）"); leadInputs.Children.Add(repeat);
+        leadInputs.Children.Add(new TextBlock { Text = " 分钟提醒一次", VerticalAlignment = VerticalAlignment.Center });
+        leadRow.Children.Add(leadInputs);
+        form.Children.Add(leadRow);
+
+        askRow = new StackPanel { Margin = new Thickness(0, 0, 0, 4) };
+        askRow.Children.Add(Caption("完成询问", "第三档在哪个时刻问“做好了吗”"));
+        ask = new ComboBox { Margin = new Thickness(0, 4, 0, 0) };
+        ask.Items.Add("事件结束时");
+        ask.Items.Add("事件开始时");
+        ask.SelectedIndex = 0;
+        System.Windows.Automation.AutomationProperties.SetName(ask, "完成询问时机");
+        askRow.Children.Add(ask);
+        form.Children.Add(askRow);
+
+        BuildDatePopup();
+
+        error = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = (Brush)FindResource("Error"),
+            Visibility = Visibility.Collapsed,
+            Margin = new Thickness(0, 2, 0, 0)
+        };
+        root.Children.Add(error);
+
+        var actions = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
+        var close = new Button { Content = "关闭", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(8, 0, 0, 0) };
+        close.Click += delegate { Close(); };
+        DockPanel.SetDock(close, Dock.Right);
+        actions.Children.Add(close);
+        var saveButton = new Button { Content = "保存事件", Padding = new Thickness(12, 6, 12, 6) };
+        saveButton.SetResourceReference(FrameworkElement.StyleProperty, "PrimaryButton");
+        saveButton.Click += delegate { Commit(); };
+        DockPanel.SetDock(saveButton, Dock.Right);
+        actions.Children.Add(saveButton);
+        var cancel = new Button { Content = "取消编辑", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0), Visibility = Visibility.Collapsed };
+        cancel.Click += delegate { ResetEditor(); };
+        DockPanel.SetDock(cancel, Dock.Right);
+        actions.Children.Add(cancel);
+        cancelEdit = cancel;
+        root.Children.Add(actions);
+
+        SyncLevelRows();
+        RefreshList();
+    }
+
+    private Button cancelEdit;
+
+    private void UseTimerFont(System.Windows.Controls.Control box)
+    {
+        box.FontFamily = PetWindow.TimerFontFamily;
+        box.FontWeight = FontWeights.Bold;
+        box.FontSize = numberFontSize;
+        box.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "Ink");
+    }
+
+    private TextBlock Caption(string text, string hint)
+    {
+        var line = new TextBlock
+        {
+            Text = hint.Length == 0 ? text : text + "  ·  " + hint,
+            Foreground = (Brush)FindResource("Muted"),
+            FontSize = 11
+        };
+        return line;
+    }
+
+    private TextBox TimeBox(string initial, string name)
+    {
+        var box = new TextBox
+        {
+            Text = initial, Width = 86, MaxLength = 5, Height = 34,
+            Padding = new Thickness(8, 4, 8, 4),
+            VerticalContentAlignment = VerticalAlignment.Center,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 0, 6, 0)
+        };
+        UseTimerFont(box);
+        System.Windows.Automation.AutomationProperties.SetName(box, name);
+        return box;
+    }
+
+    private TextBox NumberBox(string initial, string name)
+    {
+        var box = new TextBox
+        {
+            Text = initial, Width = 74, MaxLength = 4, Height = 34,
+            Padding = new Thickness(8, 4, 8, 4),
+            VerticalContentAlignment = VerticalAlignment.Center,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 0, 6, 0)
+        };
+        UseTimerFont(box);
+        System.Windows.Automation.AutomationProperties.SetName(box, name);
+        return box;
+    }
+
+    private void BuildDatePopup()
+    {
+        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+        Button previousYear = NavButton("«", "上一年", delegate { ShiftMonth(-12); });
+        Button previousMonth = NavButton("‹", "上个月", delegate { ShiftMonth(-1); });
+        Button nextMonth = NavButton("›", "下个月", delegate { ShiftMonth(1); });
+        Button nextYear = NavButton("»", "下一年", delegate { ShiftMonth(12); });
+        DockPanel.SetDock(previousYear, Dock.Left); header.Children.Add(previousYear);
+        var yearHead = new DockPanel();
+        DockPanel.SetDock(previousMonth, Dock.Left); yearHead.Children.Add(previousMonth);
+        DockPanel.SetDock(nextMonth, Dock.Right); yearHead.Children.Add(nextMonth);
+        monthLabel = new TextBlock
+        {
+            Text = now.ToString("yyyy年M月"), HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold, FontSize = 13
+        };
+        yearHead.Children.Add(monthLabel);
+        header.Children.Add(yearHead);
+        DockPanel.SetDock(nextYear, Dock.Right); header.Children.Add(nextYear);
+
+        var week = new UniformGrid { Columns = 7, Margin = new Thickness(0, 2, 0, 4) };
+        foreach (string name in new[] { "日", "一", "二", "三", "四", "五", "六" })
+        {
+            week.Children.Add(new TextBlock
+            {
+                Text = name, HorizontalAlignment = HorizontalAlignment.Center,
+                Foreground = (Brush)FindResource("Muted"), FontSize = 11
+            });
+        }
+        dayGrid = new UniformGrid { Columns = 7, Rows = 6 };
+
+        var content = new StackPanel();
+        content.Children.Add(header);
+        content.Children.Add(week);
+        content.Children.Add(dayGrid);
+
+        datePopup = new Popup
+        {
+            PlacementTarget = dateText,
+            Placement = PlacementMode.Bottom,
+            StaysOpen = false,
+            AllowsTransparency = true,
+            Child = new Border
+            {
+                Background = (Brush)FindResource("Surface"),
+                BorderBrush = (Brush)FindResource("Accent"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(8),
+                Margin = new Thickness(0, 6, 0, 0),
+                Child = content
+            }
+        };
+        dateMonth = new DateTime(now.Year, now.Month, 1);
+        BuildCalendar();
+    }
+
+    private Button NavButton(string label, string tip, Action action)
+    {
+        var button = new Button
+        {
+            Content = label, Width = 26, Height = 26, Padding = new Thickness(0),
+            FontSize = 14, ToolTip = tip
+        };
+        button.SetResourceReference(FrameworkElement.StyleProperty, "ReminderNavButton");
+        System.Windows.Automation.AutomationProperties.SetName(button, tip);
+        button.Click += delegate { action(); };
+        return button;
+    }
+
+    private void OpenCalendar()
+    {
+        DateTime value;
+        DateTime baseDay = TryParseDate(dateText.Text, out value) ? value : DateTime.Today;
+        dateMonth = new DateTime(baseDay.Year, baseDay.Month, 1);
+        BuildCalendar();
+        datePopup.IsOpen = true;
+    }
+
+    private void ShiftMonth(int months)
+    {
+        int targetMonth = (dateMonth.Year - 1) * 12 + dateMonth.Month - 1 + months;
+        if (targetMonth < 0 || targetMonth >= 9999 * 12) return;
+        dateMonth = dateMonth.AddMonths(months);
+        BuildCalendar();
+    }
+
+    private void BuildCalendar()
+    {
+        monthLabel.Text = dateMonth.ToString("yyyy年M月", CultureInfo.CurrentCulture);
+        dayGrid.Children.Clear();
+        DateTime selected;
+        TryParseDate(dateText.Text, out selected);
+        DateTime first = dateMonth;
+        for (int index = 0; index < 42; index++)
+        {
+            long ticks = first.Ticks + (index - (int)first.DayOfWeek) * TimeSpan.TicksPerDay;
+            if (ticks < 0 || ticks > DateTime.MaxValue.Ticks) { dayGrid.Children.Add(new Border()); continue; }
+            DateTime day = new DateTime(ticks);
+            var button = new Button
+            {
+                Content = day.Day.ToString(CultureInfo.CurrentCulture),
+                Width = 32, Height = 27, Margin = new Thickness(1),
+                Padding = new Thickness(0), FontSize = 12,
+                Tag = day
+            };
+            button.SetResourceReference(FrameworkElement.StyleProperty, "ReminderDayButton");
+            if (day.Month != dateMonth.Month) button.Foreground = (Brush)FindResource("Muted");
+            if (day.Date == DateTime.Today)
+            {
+                button.BorderBrush = (Brush)FindResource("Accent");
+                button.BorderThickness = new Thickness(1);
+            }
+            if (day.Date == selected.Date)
+            {
+                button.Background = (Brush)FindResource("Accent");
+                button.BorderBrush = (Brush)FindResource("Accent");
+                button.BorderThickness = new Thickness(1);
+            }
+            DateTime picked = day;
+            button.Click += delegate
+            {
+                dateText.Text = picked.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                datePopup.IsOpen = false;
+            };
+            dayGrid.Children.Add(button);
+        }
+    }
+
+    internal static bool TryParseDate(string text, out DateTime value)
+    {
+        value = DateTime.MinValue;
+        string trimmed = (text ?? "").Trim();
+        if (trimmed.Length == 0) return false;
+        string[] formats = { "yyyy-MM-dd", "yyyy-M-d", "yyyy/MM/dd", "yyyy/M/d", "yyyy.MM.dd", "yyyy.M.d" };
+        if (DateTime.TryParseExact(trimmed, formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out value)) return true;
+        return DateTime.TryParse(trimmed, CultureInfo.CurrentCulture, DateTimeStyles.None, out value);
+    }
+
+    private void SyncLevelRows()
+    {
+        bool atTime = level.SelectedIndex == 0;
+        bool withAsk = level.SelectedIndex == 2;
+        remindRow.Visibility = atTime ? Visibility.Visible : Visibility.Collapsed;
+        leadRow.Visibility = atTime ? Visibility.Collapsed : Visibility.Visible;
+        askRow.Visibility = withAsk ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    internal void RefreshList()
+    {
+        listPanel.Children.Clear();
+        List<ReminderEvent> ordered = events.OrderBy(evt => evt.Status == ReminderStatus.Pending ? 0 : 1).ThenBy(evt => evt.LocalStart).ToList();
+        if (ordered.Count == 0)
+        {
+            listPanel.Children.Add(new TextBlock
+            {
+                Text = "还没有日程。填写下面的表单保存第一条吧。",
+                Foreground = (Brush)FindResource("Muted"),
+                FontSize = 12,
+                Margin = new Thickness(2, 6, 0, 6)
+            });
+            return;
+        }
+        foreach (ReminderEvent evt in ordered) listPanel.Children.Add(BuildRow(evt));
+    }
+
+    private FrameworkElement BuildRow(ReminderEvent evt)
+    {
+        var grid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var text = new StackPanel();
+        text.Children.Add(new TextBlock
+        {
+            Text = evt.Title,
+            FontWeight = FontWeights.SemiBold,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Foreground = (Brush)FindResource(evt.Status == ReminderStatus.Pending ? "Ink" : "Muted")
+        });
+        text.Children.Add(new TextBlock
+        {
+            Text = evt.RangeText() + " · " + evt.LevelText() + " · " + evt.StatusText(now),
+            Foreground = (Brush)FindResource("Muted"),
+            FontSize = 11
+        });
+        grid.Children.Add(text);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(buttons, 1);
+        var edit = new Button { Content = "编辑", Padding = new Thickness(8, 3, 8, 3), FontSize = 11, Margin = new Thickness(8, 0, 0, 0) };
+        edit.Click += delegate { LoadEditor(evt); };
+        var remove = new Button { Content = "删除", Padding = new Thickness(8, 3, 8, 3), FontSize = 11, Margin = new Thickness(6, 0, 0, 0) };
+        remove.Click += delegate
+        {
+            if (MessageBox.Show(this, "删除“" + evt.Title + "”？之后的提醒都会取消。", "日程提醒",
+                MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+            if (!delete(evt.Id)) { ShowError("删除未能写入本地文件，请检查配置目录权限。"); return; }
+            if (editingId == evt.Id) ResetEditor();
+            RefreshList();
+        };
+        buttons.Children.Add(edit);
+        buttons.Children.Add(remove);
+        grid.Children.Add(buttons);
+        return new Border
+        {
+            Background = (Brush)FindResource("Surface"),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10, 7, 10, 7),
+            Child = grid
+        };
+    }
+
+    private void LoadEditor(ReminderEvent evt)
+    {
+        editingId = evt.Id;
+        editorHeading.Text = "编辑事件";
+        cancelEdit.Visibility = Visibility.Visible;
+        title.Text = evt.Title;
+        dateText.Text = evt.LocalStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        start.Text = evt.LocalStart.ToString("H:mm", CultureInfo.CurrentCulture);
+        end.Text = evt.LocalEnd.ToString("H:mm", CultureInfo.CurrentCulture);
+        remind.Text = evt.LocalRemindAt.ToString("H:mm", CultureInfo.CurrentCulture);
+        level.SelectedIndex = (int)evt.Level - 1;
+        lead.Text = evt.LeadMinutes.ToString(CultureInfo.InvariantCulture);
+        repeat.Text = evt.RepeatMinutes.ToString(CultureInfo.InvariantCulture);
+        ask.SelectedIndex = evt.AskTiming == ReminderAskTiming.AtStart ? 1 : 0;
+        error.Visibility = Visibility.Collapsed;
+        SyncLevelRows();
+    }
+
+    private void ResetEditor()
+    {
+        editingId = null;
+        editorHeading.Text = "新建事件";
+        cancelEdit.Visibility = Visibility.Collapsed;
+        title.Text = "";
+        dateText.Text = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        start.Text = "15:00";
+        end.Text = "16:00";
+        remind.Text = "";
+        level.SelectedIndex = 1;
+        lead.Text = "120";
+        repeat.Text = "30";
+        ask.SelectedIndex = 0;
+        error.Visibility = Visibility.Collapsed;
+        SyncLevelRows();
+    }
+
+    private void Commit()
+    {
+        DateTime day;
+        if (!TryParseDate(dateText.Text, out day)) { ShowError("日期格式应为 2026-12-02。"); return; }
+        TimeSpan startTime, endTime, remindTime;
+        if (string.IsNullOrWhiteSpace(title.Text)) { ShowError("请填写事件标题。"); return; }
+        if (!TryParseTime(start.Text, out startTime)) { ShowError("开始时间格式应为 15:00。"); return; }
+        if (!TryParseTime(end.Text, out endTime)) { ShowError("结束时间格式应为 16:00。"); return; }
+        remindTime = startTime;
+        if (level.SelectedIndex == 0 && !string.IsNullOrWhiteSpace(remind.Text) && !TryParseTime(remind.Text, out remindTime))
+        { ShowError("请填写有效的提醒时刻，例如 15:00。"); return; }
+        int leadValue = 120, repeatValue = 30;
+        if (level.SelectedIndex != 0 && (!int.TryParse(lead.Text.Trim(), out leadValue) || !int.TryParse(repeat.Text.Trim(), out repeatValue)))
+        { ShowError("提前量和重复间隔都需要填写整数分钟。"); return; }
+        DateTime endDate = day.Date;
+        if (endTime < startTime)
+        {
+            if (endDate == DateTime.MaxValue.Date) { ShowError("结束日期超出日历范围。"); return; }
+            endDate = endDate.AddDays(1);
+        }
+
+        var evt = new ReminderEvent
+        {
+            Id = editingId ?? Guid.NewGuid().ToString("N"),
+            Title = title.Text,
+            LocalStart = day.Date.Add(startTime),
+            LocalEnd = endDate.Add(endTime),
+            Level = (ReminderLevel)(level.SelectedIndex + 1),
+            LocalRemindAt = day.Date.Add(remindTime),
+            LeadMinutes = leadValue,
+            RepeatMinutes = repeatValue,
+            AskTiming = ask.SelectedIndex == 1 ? ReminderAskTiming.AtStart : ReminderAskTiming.AtEnd
+        };
+        ReminderEvent existing = editingId == null ? null : events.FirstOrDefault(item => item.Id == editingId);
+        if (existing != null)
+        {
+            evt.Status = existing.Status;
+            evt.Muted = existing.Muted;
+            evt.LastFiredUtcTicks = existing.LastFiredUtcTicks;
+            evt.LastAskUtcTicks = existing.LastAskUtcTicks;
+            evt.SnoozeUntilUtcTicks = existing.SnoozeUntilUtcTicks;
+            evt.CreatedUtcTicks = existing.CreatedUtcTicks;
+        }
+        string failure;
+        if (!save(evt, out failure)) { ShowError(failure); return; }
+        RefreshList();
+        ResetEditor();
+    }
+
+    private void ShowError(string message)
+    {
+        error.Text = message ?? "保存失败。";
+        error.Visibility = Visibility.Visible;
+    }
+
+    internal static bool TryParseTime(string text, out TimeSpan value)
+    {
+        value = TimeSpan.Zero;
+        string[] parts = (text ?? "").Trim().Split(':');
+        int hour, minute = 0;
+        if (parts.Length == 0 || parts.Length > 2 || !int.TryParse(parts[0], out hour)) return false;
+        if (parts.Length == 2 && !int.TryParse(parts[1], out minute)) return false;
+        if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return false;
+        value = new TimeSpan(hour, minute, 0);
+        return true;
+    }
+}

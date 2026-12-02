@@ -91,6 +91,13 @@ internal sealed class ReminderEvent
         Status = ReminderStatus.Pending;
     }
 
+    internal bool HasSameSchedule(ReminderEvent other)
+    {
+        if (LocalStart != other.LocalStart || LocalEnd != other.LocalEnd || Level != other.Level) return false;
+        if (Level == ReminderLevel.AtTime) return LocalRemindAt == other.LocalRemindAt;
+        return LeadMinutes == other.LeadMinutes && RepeatMinutes == other.RepeatMinutes && AskTiming == other.AskTiming;
+    }
+
     internal ReminderEvent Clone()
     {
         return (ReminderEvent)MemberwiseClone();

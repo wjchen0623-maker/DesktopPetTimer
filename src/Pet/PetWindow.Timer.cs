@@ -41,6 +41,7 @@ internal sealed partial class PetWindow
         previewTimer.Stop();
         previewing = false;
         alerting = true;
+        CloseReminderPreview();
         CancelClickGesture();
         if (chat != null) chat.SetAlertActive(true);
         RestoreForAlert();
@@ -93,11 +94,12 @@ internal sealed partial class PetWindow
     {
         alertEffect = selected;
         SavePreferences();
-        if (alerting || previewing) StartVisuals();
+        if (AlertRaised) StartVisuals();
     }
 
     private void PreviewEffect()
     {
+        if (reminderShowing || reminderPreviewing) return;
         previewTimer.Stop();
         previewing = !alerting;
         RestoreForAlert();
@@ -112,10 +114,11 @@ internal sealed partial class PetWindow
         alerting = false;
         previewing = false;
         previewTimer.Stop();
-        StopVisuals();
+        if (!reminderShowing && !reminderPreviewing) StopVisuals();
         ApplyLayer();
         if (wasAlerting) tray.Text = "甜梦计时 · 双击设置";
         if (wasAlerting && chat != null) chat.SetAlertActive(false);
+        Dispatcher.BeginInvoke(new Action(CheckReminders));
     }
 
 }

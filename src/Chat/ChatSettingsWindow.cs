@@ -15,6 +15,7 @@ internal sealed class ChatSettingsWindow : Window
     private readonly TextBlock status;
     private readonly Button fetch, test;
     private readonly CheckBox proactiveEnabled;
+    private readonly CheckBox reminderTopics;
     private readonly Dictionary<string, CheckBox> proactiveTopics = new Dictionary<string, CheckBox>();
     private readonly TextBox proactiveInterval, proactiveLimit, quietStart, quietEnd, customTopic;
     private readonly IChatModelClient modelClient;
@@ -95,6 +96,15 @@ internal sealed class ChatSettingsWindow : Window
         var proactive = settings.Proactive;
         proactiveEnabled = new CheckBox { Content = "开启桌宠主动搭话", IsChecked = proactive.Enabled, Margin = new Thickness(0, 4, 0, 2) };
         proactiveOptions.Children.Add(proactiveEnabled);
+        reminderTopics = new CheckBox
+        {
+            Content = "允许聊天提到临近的日程",
+            IsChecked = settings.ReminderTopics,
+            Margin = new Thickness(0, 2, 0, 2)
+        };
+        reminderTopics.ToolTip = "只在事件临近且未确认时，用固定句式邀请你聊聊这件事；不会因此额外发送模型请求。";
+        System.Windows.Automation.AutomationProperties.SetName(reminderTopics, "允许聊天提到日程");
+        proactiveOptions.Children.Add(reminderTopics);
         proactiveOptions.Children.Add(ChatUi.Hint("开启后，空闲时会发起模型请求，可能消耗 API 额度。失败及取消的尝试也计入每日请求上限。"));
         var frequency = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 5, 0, 6) };
         proactiveInterval = AddNumber(frequency, "空闲间隔（分）", proactive.IntervalMinutes);
@@ -154,6 +164,7 @@ internal sealed class ChatSettingsWindow : Window
             !int.TryParse(timeout.Text, out seconds)) throw new ChatException("历史轮数、停留时间和超时需要填写整数。");
         var settings = new ChatSettings { ServiceUrl = address.Text.Trim(), ApiKey = key.Password.Trim(), Model = modelName.Text.Trim(),
             Persona = persona.Text.Trim(), HistoryRounds = history, AutoHideSeconds = hide, TimeoutSeconds = seconds, FullWindow = mode.SelectedIndex == 1,
+            ReminderTopics = reminderTopics.IsChecked == true,
             Proactive = ReadProactive() };
         settings.Validate(false);
         return settings;

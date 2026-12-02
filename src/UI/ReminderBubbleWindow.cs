@@ -1,0 +1,105 @@
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+
+/// <summary>
+/// 桌宠旁边的日程提醒卡片：不抢焦点、不进入任务栏，跟随角色层级。
+/// 只负责展示和收集回应，状态变化由 PetWindow 应用并持久化。
+/// </summary>
+internal sealed class ReminderBubbleWindow : Window
+{
+    private readonly TextBlock saveError;
+    internal ReminderBubbleWindow(string heading, string message, string detail,
+        Action acknowledge, Action complete, Action snooze)
+    {
+        Title = "日程提醒";
+        Width = 300;
+        SizeToContent = SizeToContent.Height;
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        ShowActivated = false;
+        ShowInTaskbar = false;
+        FontFamily = new FontFamily("Microsoft YaHei UI");
+        FontSize = 14;
+        Resources.MergedDictionaries.Add(AppResources.Theme("DialogTheme.xaml"));
+
+        var content = new StackPanel();
+        content.Children.Add(new TextBlock
+        {
+            Text = heading ?? "日程提醒",
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (Brush)FindResource("Accent"),
+        });
+        content.Children.Add(new TextBlock
+        {
+            Text = message ?? "",
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 6, 0, 0),
+            Foreground = (Brush)FindResource("Ink"),
+            FontSize = 15
+        });
+        if (!string.IsNullOrEmpty(detail))
+        {
+            content.Children.Add(new TextBlock
+            {
+                Text = detail,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 4, 0, 0),
+                Foreground = (Brush)FindResource("Muted"),
+                FontSize = 12
+            });
+        }
+
+        saveError = new TextBlock { Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap,
+            Foreground = (Brush)FindResource("Error"), FontSize = 12 };
+        content.Children.Add(saveError);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
+        var accept = new Button { Content = "收到", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 6, 0), FontSize = 12 };
+        accept.SetResourceReference(FrameworkElement.StyleProperty, "PrimaryButton");
+        accept.Click += delegate { acknowledge(); };
+        var done = new Button { Content = "已完成", Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 6, 0), FontSize = 12 };
+        done.Click += delegate { complete(); };
+        var later = new Button { Content = "稍后 10 分钟", Padding = new Thickness(10, 6, 10, 6), FontSize = 12 };
+        later.Click += delegate { snooze(); };
+        System.Windows.Automation.AutomationProperties.SetName(accept, "收到提醒");
+        System.Windows.Automation.AutomationProperties.SetName(done, "标记已完成");
+        System.Windows.Automation.AutomationProperties.SetName(later, "稍后提醒");
+        buttons.Children.Add(accept);
+        buttons.Children.Add(done);
+        buttons.Children.Add(later);
+        content.Children.Add(buttons);
+
+        var card = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(44, 27, 39)),
+            BorderBrush = (Brush)FindResource("Accent"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(14, 12, 14, 12),
+            Margin = new Thickness(8),
+            Effect = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 2, Opacity = 0.45 },
+            Child = content
+        };
+        Content = card;
+        PreviewKeyDown += delegate(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key == System.Windows.Input.Key.Escape) { acknowledge(); e.Handled = true; }
+        };
+    }
+
+    internal void SyncLayer(bool raised)
+    {
+        if (Topmost != raised) Topmost = raised;
+    }
+
+    internal void ShowSaveError(string reason)
+    {
+        saveError.Text = "提醒进度未保存。" + reason;
+        saveError.Visibility = Visibility.Visible;
+    }
+}

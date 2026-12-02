@@ -12,7 +12,7 @@ internal sealed partial class PetWindow
     private void BeginPress(object sender, MouseButtonEventArgs e)
     {
         CancelIdleAnimation();
-        alertPress = alerting || previewing;
+        alertPress = alerting || previewing || reminderShowing || reminderPreviewing;
         if (alertPress) CancelClickGesture();
         chatPress = !alertPress && clickGesture.Begin(e.Timestamp, PointToScreen(e.GetPosition(this)));
         singleClick.Stop();
@@ -40,7 +40,7 @@ internal sealed partial class PetWindow
     {
         if (!pressPoint.HasValue) return;
         bool startChat = chatPress;
-        bool acknowledge = alertPress || alerting || previewing;
+        bool acknowledge = alertPress || alerting || previewing || reminderShowing || reminderPreviewing;
         chatPress = false;
         alertPress = false;
         pressPoint = null;
@@ -51,7 +51,9 @@ internal sealed partial class PetWindow
         if (acknowledge)
         {
             CancelClickGesture();
-            StopAlert();
+            if (reminderPreviewing) CloseReminderPreview();
+            else if (reminderShowing) AcknowledgeReminder();
+            else StopAlert();
             return;
         }
         if (startChat) OpenChatFromClick();
@@ -80,6 +82,7 @@ internal sealed partial class PetWindow
         // Its session stays alive, but later replies must not reopen it here.
         if (chat != null) chat.Conceal();
         CloseThoughtPreview();
+        CloseReminderPreview();
         StopAlert();
         if (settingsDialog != null)
         {
@@ -93,11 +96,11 @@ internal sealed partial class PetWindow
             SetLayer, delegate(bool value) { playSound = value; SavePreferences(); }, OpenAppearance,
             alertEffect, SetEffect, PreviewEffect, scalePercent, SetScalePercent,
             wheelScalingEnabled, SetWheelScalingEnabled, defaultDuration, SetDefaultDuration, animationSettingsPanel,
-            settingsExpandedByDefault, SetSettingsExpandedDefault) { Owner = this };
+            settingsExpandedByDefault, SetSettingsExpandedDefault, OpenReminders, ReminderSummary) { Owner = this };
         settingsDialog = dialog;
         dialog.WindowStartupLocation = WindowStartupLocation.Manual;
-        PositionSettings(dialog);
-        AttachSettingsPlacement(dialog);
+        PositionNearPet(dialog);
+        AttachFollowPlacement(dialog);
         AttachSettingsClickBridge(dialog);
         dialog.Closed += delegate
         {
@@ -120,7 +123,7 @@ internal sealed partial class PetWindow
         catch { settingsDialog = null; animationSettingsPanel = null; CancelClickGesture(); throw; }
     }
 
-    private void PositionSettings(TimerDialog dialog)
+    private void PositionNearPet(Window dialog)
     {
         PetChatAnchor anchor = ChatAnchor();
         Rect work = anchor.WorkArea;
@@ -136,7 +139,7 @@ internal sealed partial class PetWindow
         if (double.IsNaN(dialog.Top) || Math.Abs(dialog.Top - y) > .5) dialog.Top = y;
     }
 
-    private void AttachSettingsPlacement(TimerDialog dialog)
+    private void AttachFollowPlacement(Window dialog)
     {
         // Coalesce drag/resize notifications after layout; do not poll or rebuild
         // the dialog, so entered duration, expansion and keyboard focus survive.
@@ -148,7 +151,7 @@ internal sealed partial class PetWindow
             pending = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate
             {
                 pending = null;
-                if (!closed && dialog.IsVisible) PositionSettings(dialog);
+                if (!closed && dialog.IsVisible) PositionNearPet(dialog);
             }));
         };
         EventHandler moved = delegate { queue(); };
@@ -226,6 +229,7 @@ internal sealed partial class PetWindow
     private void OpenChat(bool configure)
     {
         CloseThoughtPreview();
+        CloseReminderPreview();
         CancelIdleAnimation();
         CancelClickGesture();
         // All chat entry points replace timer settings, including tray/right-click.

@@ -7,6 +7,7 @@ using System.Windows.Threading;
 internal sealed partial class PetWindow
 {
     private DispatcherOperation layerRestore;
+    private bool AlertRaised { get { return alerting || previewing || reminderShowing || reminderPreviewing; } }
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr window, int command);
@@ -33,7 +34,7 @@ internal sealed partial class PetWindow
 
     private void ApplyLayer(bool force = false)
     {
-        bool raised = alwaysOnTop || alerting || previewing;
+        bool raised = alwaysOnTop || AlertRaised;
         bool changed = Topmost != raised || (source != null && ((GetWindowLong(source.Handle, -20) & 8) != 0) != raised);
         if (Topmost != raised) Topmost = raised;
         if (source != null)
@@ -47,6 +48,8 @@ internal sealed partial class PetWindow
         if (chat != null) chat.RefreshPlacement();
         if (actionCue != null) actionCue.SyncLayer();
         if (thoughtPreview != null) thoughtPreview.RefreshPlacement();
+        if (reminderBubble != null) reminderBubble.SyncLayer(raised);
+        if (reminderPreview != null) reminderPreview.SyncLayer(raised);
         // Include timer/appearance dialogs and nested chat settings. Only actual
         // layer transitions force a group reorder; ordinary timer starts do not.
         if (force || changed) OwnedWindowLayers.SyncChildren(this, raised);
@@ -72,7 +75,7 @@ internal sealed partial class PetWindow
         const int WindowPosChanging = 0x0046;
         const int WindowPosChanged = 0x0047;
         const uint NoZOrder = 0x0004;
-        if (message == WindowPosChanging && !alerting && !previewing)
+        if (message == WindowPosChanging && !AlertRaised)
         {
             var position = (WindowPosition)Marshal.PtrToStructure(lParam, typeof(WindowPosition));
             if ((position.Flags & NoZOrder) == 0)
@@ -88,7 +91,7 @@ internal sealed partial class PetWindow
                 Marshal.StructureToPtr(position, lParam, false);
             }
         }
-        if (message == WindowPosChanged && (alerting || previewing) && layerRestore == null)
+        if (message == WindowPosChanged && AlertRaised && layerRestore == null)
         {
             // Let native owner/owned-window ordering finish before repairing the pair.
             // Do not poll or rewrite an in-progress topmost reorder: that can split it.
@@ -96,7 +99,7 @@ internal sealed partial class PetWindow
             {
                 try
                 {
-                    if ((alerting || previewing) && source != null && !source.IsDisposed &&
+                    if (AlertRaised && source != null && !source.IsDisposed &&
                         (!IsWindowVisible(source.Handle) || IsIconic(source.Handle) || (GetWindowLong(source.Handle, -20) & 8) == 0))
                         RestoreForAlert();
                 }

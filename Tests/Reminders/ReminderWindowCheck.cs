@@ -1,0 +1,501 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Windows.Media;
+using System.IO;
+using System.Reflection;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Threading;
+
+/// <summary>
+/// P3 集成检查：真实 PetWindow + 日程提醒卡片。
+/// 覆盖底层/置顶时提醒可见、点击人物确认、一次点击不误开设置、
+/// 收到/稍后/完成三条路径、重启后不重复。
+/// </summary>
+internal static class ReminderWindowCheck
+{
+    private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+
+    [STAThread]
+    private static int Main()
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        try
+        {
+            RunScenario(false);
+            RunScenario(true);
+            RestartKeepsProgress();
+            QueueAndCountdown();
+            ReminderDuringDraftAndEditing();
+            DialogEntryAndFollow();
+            ReminderPreview();
+            app.Shutdown();
+            Console.WriteLine("All reminder window checks passed.");
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error);
+            app.Shutdown();
+            return 1;
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLong(IntPtr window, int index);
+
+    private static bool NativeTopmost(Window window)
+    {
+        return (GetWindowLong(new WindowInteropHelper(window).Handle, -20) & 8) != 0;
+    }
+
+    private static string NewFolder(string name)
+    {
+        string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data");
+        Directory.CreateDirectory(root);
+        string folder = Path.Combine(root, name);
+        if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        Directory.CreateDirectory(folder);
+        return folder;
+    }
+
+    private static PetWindow OpenPet(string folder, bool onTop)
+    {
+        string prefs = Path.Combine(folder, "prefs.txt");
+        File.WriteAllLines(prefs, new[] { onTop.ToString(), "False", "portrait-original", "1", "100", "False", "0", "False" });
+        var pet = new PetWindow(prefs);
+        pet.ShowActivated = false;
+        pet.Show();
+        Pump(120);
+        return pet;
+    }
+
+    private static ReminderEvent AddDueEvent(PetWindow pet, ReminderLevel level)
+    {
+        var events = (List<ReminderEvent>)Get(pet, "reminderEvents");
+        DateTime now = DateTime.Now;
+        var evt = new ReminderEvent
+        {
+            Title = "整理实验记录",
+            LocalStart = now.AddMinutes(level == ReminderLevel.AtTime ? 0 : -20),
+            LocalEnd = now.AddMinutes(40),
+            Level = level,
+            LocalRemindAt = now.AddMinutes(-1),
+            LeadMinutes = 20,
+            RepeatMinutes = 30,
+            Status = ReminderStatus.Pending
+        };
+        events.Add(evt);
+        Call(pet, "CheckReminders");
+        Pump(150);
+        return evt;
+    }
+
+    private static void RunScenario(bool onTop)
+    {
+        string folder = NewFolder(onTop ? "top" : "bottom");
+        PetWindow pet = OpenPet(folder, onTop);
+        try
+        {
+            Call(pet, "SetEffect", AlertEffect.Cards);
+            ReminderEvent evt = AddDueEvent(pet, ReminderLevel.AtTime);
+            Require(Get(pet, "reminderBubble") != null, "到点后显示提醒卡片");
+            Require((bool)Get(pet, "reminderShowing"), "提醒态已建立");
+            var bubble = (Window)Get(pet, "reminderBubble");
+            Require(bubble.IsVisible, "提醒卡片可见");
+            Require(bubble.Topmost == pet.Topmost, "卡片与角色同层级");
+            Require(pet.Topmost && NativeTopmost(pet) && NativeTopmost(bubble), "真实人物和气泡原生窗口随提醒置顶");
+            Require(Get(pet, "effectsWindow") != null, "提醒复用计时器的到时特效");
+            Require(ReminderTextOf(pet).Contains("完成了吗"), "气泡使用完成询问句式");
+            Require(ReminderTextOf(pet).Contains(evt.LocalStart.ToString("H:mm")), "气泡包含时间点");
+
+            // 点人物应只确认提醒，不打开计时设置、不打开聊天。
+            ClickSprite(pet);
+            Pump(250);
+            Require(Get(pet, "reminderBubble") == null, "点击人物关闭提醒卡片");
+            Require(Get(pet, "effectsWindow") == null, "确认后特效一起收起");
+            Require(!(bool)Get(pet, "reminderShowing"), "提醒态已清除");
+            Require(Get(pet, "settingsDialog") == null, "确认提醒的那次点击不打开计时设置");
+            Require(Get(pet, "chat") == null, "确认提醒的那次点击不打开聊天");
+            Require(evt.Muted, "收到后标记静音，停止追提醒");
+            Require(pet.Topmost == onTop && NativeTopmost(pet) == onTop, "确认后恢复原来的层级");
+            Console.WriteLine("PASS {0}：提醒可见、点击只确认、层级恢复", onTop ? "置顶" : "底层");
+
+            // 稍后提醒：窗口关闭并生成新的提醒点。
+            evt.Muted = false;
+            evt.LastFiredUtcTicks = 0;
+            Call(pet, "CheckReminders");
+            Pump(150);
+            Require(Get(pet, "reminderBubble") != null, "再次到点重新显示");
+            var showing = (ReminderOccurrence)Get(pet, "reminderOccurrence");
+            if (showing != null) evt = showing.Event;
+            Call(pet, "SnoozeReminder");
+            Pump(150);
+            Require(evt.SnoozeUntilUtcTicks > 0, "稍后生成一次性提醒点");
+            Require(Get(pet, "reminderBubble") == null, "稍后后卡片收起");
+
+            // 完成：关闭该事件后续所有提醒。
+            evt.SnoozeUntilUtcTicks = 0;
+            evt.LastFiredUtcTicks = 0;
+            Call(pet, "CheckReminders");
+            Pump(150);
+            Require(Get(pet, "reminderBubble") != null, "完成后再次展示前仍有提醒");
+            Call(pet, "CompleteReminder");
+            Pump(150);
+            Require(evt.Status == ReminderStatus.Done, "已完成写入事件状态");
+            Require(Get(pet, "reminderBubble") == null, "完成后卡片收起");
+
+            string storePath = pet.ReminderStorePath;
+            Require(File.Exists(storePath), "提醒进度写入本地文件");
+            string text = File.ReadAllText(storePath);
+            Require(text.Contains(evt.Id), "文件包含事件 ID");
+        }
+        finally
+        {
+            pet.Close();
+            Pump(80);
+        }
+    }
+
+    private static void RestartKeepsProgress()
+    {
+        string folder = NewFolder("restart");
+        PetWindow first = OpenPet(folder, true);
+        try
+        {
+            ReminderEvent evt = AddDueEvent(first, ReminderLevel.AtTime);
+            Require(Get(first, "reminderBubble") != null, "重启测试：首次显示提醒");
+            ClickSprite(first);
+            Pump(250);
+            Require(evt.Muted, "重启测试：已收到");
+        }
+        finally
+        {
+            first.Close();
+            Pump(80);
+        }
+
+        PetWindow second = OpenPet(folder, true);
+        try
+        {
+            Pump(250);
+            Require(Get(second, "reminderBubble") == null, "重启后已确认的提醒不再重复");
+            var events = (List<ReminderEvent>)Get(second, "reminderEvents");
+            Require(events.Count == 1 && events[0].Muted, "重启后事件与静音状态都恢复");
+            Console.WriteLine("PASS 重启后提醒进度恢复且不重复");
+        }
+        finally
+        {
+            second.Close();
+            Pump(80);
+        }
+    }
+
+    private static void QueueAndCountdown()
+    {
+        string folder = NewFolder("queue");
+        PetWindow pet = OpenPet(folder, true);
+        try
+        {
+            var events = (List<ReminderEvent>)Get(pet, "reminderEvents");
+            DateTime now = DateTime.Now;
+            var first = new ReminderEvent
+            {
+                Title = "先到期的事",
+                LocalStart = now.AddMinutes(-10),
+                LocalEnd = now.AddMinutes(20),
+                Level = ReminderLevel.AtTime,
+                LocalRemindAt = now.AddMinutes(-2)
+            };
+            var second = new ReminderEvent
+            {
+                Title = "后到期的事",
+                LocalStart = now.AddMinutes(-5),
+                LocalEnd = now.AddMinutes(30),
+                Level = ReminderLevel.AtTime,
+                LocalRemindAt = now.AddMinutes(-1)
+            };
+            events.Add(first);
+            events.Add(second);
+            Call(pet, "CheckReminders");
+            Pump(150);
+            var occurrence = (ReminderOccurrence)Get(pet, "reminderOccurrence");
+            Require(occurrence != null && occurrence.Event.Title == "先到期的事", "同刻多条按时间顺序只显示一条");
+
+            ClickSprite(pet);
+            Pump(350);
+            occurrence = (ReminderOccurrence)Get(pet, "reminderOccurrence");
+            Require(occurrence != null && occurrence.Event.Title == "后到期的事", "确认后顺序显示下一条");
+            Require(first.Muted, "第一张卡片的确认只作用于它自己");
+            Require(!second.Muted, "第二张卡片仍未确认");
+
+            ClickSprite(pet);
+            Pump(350);
+            Require(Get(pet, "reminderBubble") == null, "全部确认后不再显示");
+
+            // 与长倒计时并存：事件照常提醒，倒计时不被吞掉。
+            Call(pet, "StartCountdown", TimeSpan.FromHours(1));
+            Pump(120);
+            var digits = (TextBlock)Get(pet, "digits");
+            var during = new ReminderEvent
+            {
+                Title = "倒计时中的会议",
+                LocalStart = now.AddMinutes(-1), LocalEnd = now.AddMinutes(40),
+                Level = ReminderLevel.AtTime, LocalRemindAt = now.AddMinutes(-1)
+            };
+            events.Add(during);
+            Call(pet, "CheckReminders");
+            Pump(150);
+            Require(Get(pet, "reminderBubble") != null, "倒计时运行中事件提醒照常显示");
+            Require(Get(pet, "deadline") != null && digits.Text != "00:00:00", "事件提醒不改变或吞掉倒计时");
+            ClickSprite(pet);
+            Pump(300);
+
+            // 倒计时报警优先：报警期间事件提醒排队，确认倒计时后再补上。
+            Call(pet, "StartCountdown", TimeSpan.FromSeconds(1));
+            Pump(1700);
+            Require((bool)Get(pet, "alerting"), "倒计时到点进入报警");
+            var waiting = new ReminderEvent
+            {
+                Title = "报警期间的事件",
+                LocalStart = now.AddMinutes(-1), LocalEnd = now.AddMinutes(40),
+                Level = ReminderLevel.AtTime, LocalRemindAt = now.AddMinutes(-1)
+            };
+            events.Add(waiting);
+            Call(pet, "CheckReminders");
+            Pump(120);
+            Require(Get(pet, "reminderBubble") == null, "倒计时报警期间事件提醒排队等待");
+            ClickSprite(pet);
+            Pump(200);
+            Require(!(bool)Get(pet, "alerting"), "点击先确认倒计时报警");
+            Call(pet, "CheckReminders");
+            Pump(150);
+            Require(Get(pet, "reminderBubble") != null, "倒计时确认后补上排队的提醒");
+            ClickSprite(pet);
+            Pump(250);
+            Require(Get(pet, "reminderBubble") == null, "排队提醒确认后收起");
+            Console.WriteLine("PASS 多条排队、倒计时并存与报警期间排队");
+        }
+        finally
+        {
+            pet.Close();
+            Pump(80);
+        }
+    }
+
+    private static void ReminderDuringDraftAndEditing()
+    {
+        string folder = NewFolder("draft");
+        PetWindow pet = OpenPet(folder, true);
+        ReminderDialog dialog = null;
+        try
+        {
+            // 正在输入聊天草稿：提醒可见，草稿和聊天都不丢。
+            Call(pet, "EnsureChatController");
+            var controller = Get(pet, "chat");
+            Call(controller, "Open");
+            Pump(120);
+            var chatBubble = (ChatBubbleWindow)Get(controller, "bubble");
+            var draft = (TextBox)Get(chatBubble, "input");
+            draft.Text = "正在输入、还没发的草稿";
+            AddDueEvent(pet, ReminderLevel.AtTime);
+            Require(Get(pet, "reminderBubble") != null, "聊天草稿打开时提醒照常可见");
+            Require(chatBubble.IsVisible && draft.Text.Contains("草稿"), "提醒不关闭聊天、不清空草稿");
+            ClickSprite(pet);
+            Pump(300);
+            Require(Get(pet, "reminderBubble") == null, "确认提醒后卡片收起");
+            Require(Get(pet, "settingsDialog") == null, "确认提醒的那次点击不打开计时设置");
+            Require(chatBubble.IsVisible && ((TextBox)Get(chatBubble, "input")).Text == "正在输入、还没发的草稿",
+                "确认提醒后聊天与草稿恢复");
+            Call(controller, "Dismiss");
+            Pump(80);
+
+            // 正在编辑日程：提醒可见，编辑中的内容保留。
+            ReminderSaveHandler save = delegate(ReminderEvent evt, out string error)
+            {
+                object[] args = { evt, null };
+                bool ok = (bool)typeof(PetWindow).GetMethod("SaveReminder", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .Invoke(pet, args);
+                error = (string)args[1];
+                return ok;
+            };
+            var events = (List<ReminderEvent>)Get(pet, "reminderEvents");
+            dialog = new ReminderDialog(events, save, delegate { return false; }, DateTime.Now) { Owner = pet, ShowActivated = false };
+            dialog.Show();
+            Pump(120);
+            var title = (TextBox)Get(dialog, "title");
+            title.Text = "正在编辑的标题";
+            AddDueEvent(pet, ReminderLevel.AtTime);
+            Require(Get(pet, "reminderBubble") != null, "日程编辑窗口打开时提醒照常可见");
+            Require(dialog.IsVisible && title.Text == "正在编辑的标题", "提醒不影响正在编辑的日程");
+            ClickSprite(pet);
+            Pump(300);
+            Require(Get(pet, "reminderBubble") == null, "日程编辑时确认提醒后卡片收起");
+            Require(dialog.IsVisible && ((TextBox)Get(dialog, "title")).Text == "正在编辑的标题",
+                "确认提醒后日程编辑窗口与内容恢复");
+            Console.WriteLine("PASS 聊天草稿 / 日程编辑中提醒可见且操作恢复");
+        }
+        finally
+        {
+            if (dialog != null) dialog.Close();
+            pet.Close();
+            Pump(80);
+        }
+    }
+
+    private static void ReminderPreview()
+    {
+        string folder = NewFolder("preview");
+        PetWindow pet = OpenPet(folder, true);
+        try
+        {
+            int events = ((System.Collections.Generic.List<ReminderEvent>)Get(pet, "reminderEvents")).Count;
+            Call(pet, "OpenReminderPreview");
+            Pump(200);
+            var preview = Get(pet, "reminderPreview") as Window;
+            Require(preview != null && preview.IsVisible, "开发预览打开提醒气泡");
+            Require(Get(pet, "effectsWindow") != null, "开发预览复用到时特效");
+            Require(!(bool)Get(pet, "reminderShowing") && Get(pet, "reminderOccurrence") == null, "预览不建立真实提醒状态");
+            Require(((System.Collections.Generic.List<ReminderEvent>)Get(pet, "reminderEvents")).Count == events, "预览不修改日程数据");
+            Require(string.Join(" ", Descendants(preview).OfType<TextBlock>().Select(item => item.Text)).Contains("完成了吗"),
+                "预览气泡使用正式提问文案");
+            ClickSprite(pet);
+            Pump(250);
+            Require(Get(pet, "reminderPreview") == null && Get(pet, "effectsWindow") == null, "点击人物关闭预览与特效");
+            Require(File.Exists(pet.ReminderStorePath) == false || new ReminderStore(folder).Load().Count == events,
+                "预览不写入磁盘");
+            Console.WriteLine("PASS 提醒表现预览：特效、气泡、关闭且不改数据");
+        }
+        finally
+        {
+            pet.Close();
+            Pump(80);
+        }
+    }
+
+    private static void DialogEntryAndFollow()
+    {
+        string folder = NewFolder("dialog-entry");
+        PetWindow pet = OpenPet(folder, true);
+        try
+        {
+            var work = SystemParameters.WorkArea;
+            pet.Left = work.Left + work.Width / 2 - pet.Width / 2;
+            pet.Top = work.Top + 300;
+            Pump(150);
+            var tomorrow = DateTime.Today.AddDays(1);
+            Require(SaveEvent(pet, new ReminderEvent
+            {
+                Title = "明天的会", LocalStart = tomorrow.AddHours(10), LocalEnd = tomorrow.AddHours(11),
+                Level = ReminderLevel.AtTime, LocalRemindAt = tomorrow.AddHours(10)
+            }), "预置一条日程");
+            Call(pet, "OpenSettings");
+            Pump(150);
+            var settings = Get(pet, "settingsDialog") as Window;
+            Require(settings != null, "计时设置框已打开");
+            Require(Descendants(settings).OfType<TextBlock>().Any(item => item.Text.Contains("下一条") && item.Text.Contains("明天的会")),
+                "设置框显示下一条日程摘要");
+            Button button = Descendants(settings).OfType<Button>().FirstOrDefault(item => System.Windows.Automation.AutomationProperties.GetName(item) == "打开日程设置");
+            Require(button != null, "计时设置框里有日程入口按钮");
+            Require(button.ActualHeight >= 32, "日程入口按钮大小足够");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump(250);
+            var dialog = Get(pet, "reminderDialog") as Window;
+            Require(dialog != null && dialog.IsVisible, "按钮打开日程设置框");
+            Require(dialog.Owner == pet, "日程设置框属于角色窗口");
+            Require(dialog.WindowStartupLocation == WindowStartupLocation.Manual, "日程设置框按角色位置摆放");
+            var anchor = (PetChatAnchor)CallResult(pet, "ChatAnchor");
+            Require(anchor.WorkArea.Contains(new Rect(dialog.Left, dialog.Top, dialog.ActualWidth, dialog.ActualHeight)),
+                "日程设置框在屏幕内");
+            Require(Math.Abs(dialog.Left - (anchor.Body.Left - dialog.Width - 12)) < 60 ||
+                Math.Abs(dialog.Left - (anchor.Body.Right + 12)) < 60, "日程设置框贴近角色身体");
+            double left = dialog.Left, top = dialog.Top;
+            pet.Left += 40;
+            pet.Top += 30;
+            Pump(350);
+            Require(Math.Abs(dialog.Left - left - 40) < 8 && Math.Abs(dialog.Top - top - 30) < 8,
+                "日程设置框跟随角色移动");
+            dialog.Close();
+            Pump(120);
+            Require(Get(pet, "reminderDialog") == null, "关闭后释放日程设置框");
+            settings.Close();
+            Console.WriteLine("PASS 计时设置入口、日程框贴近角色并跟随移动");
+        }
+        finally
+        {
+            pet.Close();
+            Pump(80);
+        }
+    }
+
+    private static bool SaveEvent(PetWindow pet, ReminderEvent evt)
+    {
+        object[] args = { evt, null };
+        return (bool)typeof(PetWindow).GetMethod("SaveReminder", Flags).Invoke(pet, args);
+    }
+
+    private static string ReminderTextOf(PetWindow pet)
+    {
+        var bubble = Get(pet, "reminderBubble") as Window;
+        if (bubble == null) return "";
+        return string.Join(" | ", Descendants(bubble).OfType<TextBlock>().Select(item => item.Text));
+    }
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int index = 0; index < count; index++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, index);
+            yield return child;
+            foreach (DependencyObject descendant in Descendants(child)) yield return descendant;
+        }
+    }
+
+    private static object CallResult(object target, string name, params object[] args)
+    {
+        return target.GetType().GetMethod(name, Flags, null, Array.ConvertAll(args, x => x.GetType()), null)
+            .Invoke(target, args);
+    }
+
+    private static void ClickSprite(PetWindow pet)
+    {
+        var sprite = (Image)Get(pet, "sprite");
+        sprite.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
+        sprite.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+    }
+
+    private static object Get(object target, string name)
+    {
+        return target.GetType().GetField(name, Flags).GetValue(target);
+    }
+
+    private static void Call(object target, string name, params object[] args)
+    {
+        target.GetType().GetMethod(name, Flags, null, Array.ConvertAll(args, x => x.GetType()), null).Invoke(target, args);
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException("FAILED: " + message);
+    }
+
+    private static void Pump(int milliseconds)
+    {
+        var clock = Stopwatch.StartNew();
+        do
+        {
+            var frame = new DispatcherFrame();
+            Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background,
+                new Action(delegate { frame.Continue = false; }));
+            Dispatcher.PushFrame(frame);
+            Thread.Sleep(5);
+        } while (clock.ElapsedMilliseconds < milliseconds);
+    }
+}

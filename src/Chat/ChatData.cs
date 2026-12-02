@@ -20,6 +20,8 @@ internal sealed class ChatSettings
     public int TimeoutSeconds { get; set; }
     public bool FullWindow { get; set; }
     public ChatProactiveSettings Proactive { get; set; }
+    /// <summary>允许聊天用固定句式提到临近的日程事件；不额外申请模型请求。</summary>
+    public bool ReminderTopics { get; set; }
     public string ProtectedApiKey { get; set; }
     [ScriptIgnore] public string ApiKey { get; set; }
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -11,6 +12,8 @@ internal sealed class ChatController : IDisposable
     private readonly IChatModelClient client;
     private readonly ChatSession session;
     private readonly Func<bool> canOffer;
+    private readonly Func<ReminderChatHint> hintProvider;
+    private readonly HashSet<string> offeredHints = new HashSet<string>();
     private readonly DispatcherTimer proactiveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
     private ChatBubbleWindow bubble;
     private ChatWindow full;
@@ -22,13 +25,14 @@ internal sealed class ChatController : IDisposable
     private string opening, previousTopic;
     private int proactiveMinutes;
 
-    internal ChatController(Window pet, Func<PetChatAnchor> anchor, string folder, Func<bool> canOffer)
-        : this(pet, anchor, new ChatSession(new ChatStorage(folder), new ChatModelClient()), new ChatModelClient(), canOffer) { }
+    internal ChatController(Window pet, Func<PetChatAnchor> anchor, string folder, Func<bool> canOffer, Func<ReminderChatHint> hintProvider = null)
+        : this(pet, anchor, new ChatSession(new ChatStorage(folder), new ChatModelClient()), new ChatModelClient(), canOffer, hintProvider) { }
 
-    internal ChatController(Window pet, Func<PetChatAnchor> anchor, ChatSession session, IChatModelClient settingsClient, Func<bool> canOffer = null)
+    internal ChatController(Window pet, Func<PetChatAnchor> anchor, ChatSession session, IChatModelClient settingsClient, Func<bool> canOffer = null, Func<ReminderChatHint> hintProvider = null)
     {
         this.pet = pet; this.anchor = anchor; this.session = session; this.client = settingsClient;
         this.canOffer = canOffer ?? delegate { return false; };
+        this.hintProvider = hintProvider;
         useFull = session.Settings.FullWindow;
         session.Changed += OnChanged;
         pet.Closing += OnPetClosing;
@@ -148,6 +152,16 @@ internal sealed class ChatController : IDisposable
         var config = session.Settings.Proactive;
         if (session.Now < nextOpening || config.IsQuiet(session.Now.ToLocalTime().Hour)) return;
         DeferOpening();
+        // 临近日程优先用本地固定句式开口：不申请模型请求、不占每日额度。
+        ReminderChatHint hint = session.Settings.ReminderTopics && hintProvider != null ? hintProvider() : null;
+        if (hint != null && offeredHints.Add(hint.EventId))
+        {
+            opening = hint.Greeting;
+            EnsureBubble();
+            bubble.DisplayOpening(opening, AcceptOpening);
+            OwnedWindowLayers.SyncChildren(pet, anchor().Topmost);
+            return;
+        }
         var topic = ChatTopic.Next(config, previousTopic);
         if (topic == null) return;
         using (var request = new CancellationTokenSource())

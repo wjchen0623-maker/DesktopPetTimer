@@ -14,6 +14,12 @@ internal sealed class TimerDialog : Window
     private readonly TextBox[] durationInputs;
     private readonly TextBlock error;
     private readonly Expander advanced;
+    private readonly Action refreshReminderSummary;
+
+    internal void RefreshReminderSummary()
+    {
+        if (refreshReminderSummary != null) refreshReminderSummary();
+    }
 
     internal TimeSpan? Duration { get; private set; }
     internal bool Accepted { get; private set; }
@@ -27,7 +33,8 @@ internal sealed class TimerDialog : Window
         int scalePercent = 100, Action<int> changeScale = null,
         bool wheelScalingEnabled = false, Action<bool> changeWheelScaling = null,
         TimeSpan? defaultDuration = null, Func<TimeSpan, bool> saveDefaultDuration = null, FrameworkElement animationSettings = null,
-        bool expandedByDefault = false, Func<bool, bool> saveExpandedDefault = null)
+        bool expandedByDefault = false, Func<bool, bool> saveExpandedDefault = null, Action openReminders = null,
+        Func<string> reminderSummary = null)
     {
         Title = "设置倒计时";
         Width = 360;
@@ -211,17 +218,48 @@ internal sealed class TimerDialog : Window
         start.Margin = new Thickness(0);
         start.SetResourceReference(StyleProperty, "PrimaryButton");
         form.Children.Add(actions);
+        if (openReminders != null)
+        {
+            var reminderRow = new DockPanel();
+            var open = new Button
+            {
+                Content = "日程提醒", Width = 88, Height = 32, FontSize = 13,
+                ToolTip = "安排未来几天的提醒，桌宠会按档位提醒"
+            };
+            System.Windows.Automation.AutomationProperties.SetName(open, "打开日程设置");
+            open.Click += delegate { openReminders(); };
+            DockPanel.SetDock(open, Dock.Right);
+            reminderRow.Children.Add(open);
+            var summary = new TextBlock
+            {
+                Text = reminderSummary != null ? reminderSummary() : "",
+                FontSize = 11, TextWrapping = TextWrapping.Wrap, Foreground = (Brush)FindResource("Muted"),
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0)
+            };
+            reminderRow.Children.Add(summary);
+            refreshReminderSummary = delegate { summary.Text = reminderSummary == null ? "" : reminderSummary(); };
+            form.Children.Add(new Border
+            {
+                Background = (Brush)FindResource("Surface"),
+                BorderBrush = (Brush)FindResource("Outline"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(10, 6, 8, 6),
+                Margin = new Thickness(0, 8, 0, 0),
+                Child = reminderRow
+            });
+        }
         form.Children.Add(layerRow);
         advanced = new Expander { Content = settings, Margin = new Thickness(0, 10, 0, 0), IsExpanded = expandedByDefault };
         advanced.SetResourceReference(StyleProperty, "PetSettingsExpander");
         var advancedHeading = new DockPanel();
         if (saveExpandedDefault != null)
         {
-            var defaultToggle = new ToggleButton { IsChecked = expandedByDefault, Margin = new Thickness(8, 0, 0, 0),
-                ToolTip = "切换下次打开时的默认状态；当前面板仍由左侧按钮展开或收起。" };
+            var defaultToggle = new ToggleButton { IsChecked = expandedByDefault, Width = 118, Margin = new Thickness(8, 0, 0, 0),
+                ToolTip = "勾选后，下次打开计时设置时自动展开更多设置；当前面板仍由左侧按钮控制。" };
             defaultToggle.SetResourceReference(StyleProperty, "SettingsDefaultToggle");
             System.Windows.Automation.AutomationProperties.SetName(defaultToggle, "默认展开更多设置");
-            Action updateDefaultLabel = delegate { defaultToggle.Content = expandedByDefault ? "默认展开" : "默认收起"; };
+            Action updateDefaultLabel = delegate { defaultToggle.Content = (expandedByDefault ? "✓ " : "　") + "下次展开"; };
             updateDefaultLabel();
             defaultToggle.Click += delegate
             {

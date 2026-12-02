@@ -1,0 +1,248 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+/// <summary>
+/// P4 检查：日程管理窗口能列出、新建、编辑事件，校验错误可读，
+/// 保存经由 PetWindow 写入本地文件。
+/// </summary>
+internal static class ReminderDialogCheck
+{
+    private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+
+    [STAThread]
+    private static int Main()
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        try
+        {
+            TimeParsing();
+            SaveAndEdit();
+            app.Shutdown();
+            Console.WriteLine("All reminder dialog checks passed.");
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error);
+            app.Shutdown();
+            return 1;
+        }
+    }
+
+    private static void TimeParsing()
+    {
+        TimeSpan value;
+        Require(ReminderDialog.TryParseTime("15:00", out value) && value == new TimeSpan(15, 0, 0), "解析 15:00");
+        Require(ReminderDialog.TryParseTime("9:05", out value) && value == new TimeSpan(9, 5, 0), "解析 9:05");
+        Require(ReminderDialog.TryParseTime("15", out value) && value == new TimeSpan(15, 0, 0), "解析 15");
+        Require(!ReminderDialog.TryParseTime("24:00", out value), "拒绝 24:00");
+        Require(!ReminderDialog.TryParseTime("15:60", out value), "拒绝 15:60");
+        Require(!ReminderDialog.TryParseTime("abc", out value), "拒绝非时间文本");
+        Require(!ReminderDialog.TryParseTime("", out value), "拒绝空文本");
+        Console.WriteLine("PASS 时间输入解析与边界");
+    }
+
+    private static void SaveAndEdit()
+    {
+        string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data");
+        if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        Directory.CreateDirectory(folder);
+        string prefs = Path.Combine(folder, "prefs.txt");
+        File.WriteAllLines(prefs, new[] { "False", "False", "portrait-original", "1", "100", "False", "0", "False" });
+        var pet = new PetWindow(prefs);
+        pet.ShowActivated = false;
+        pet.Show();
+        Pump(120);
+        try
+        {
+            var events = (List<ReminderEvent>)Get(pet, "reminderEvents");
+            ReminderSaveHandler save = delegate(ReminderEvent evt, out string error)
+            {
+                object[] args = { evt, null };
+                bool ok = (bool)typeof(PetWindow).GetMethod("SaveReminder", Flags).Invoke(pet, args);
+                error = (string)args[1];
+                return ok;
+            };
+            Func<string, bool> remove = delegate(string id)
+            {
+                return (bool)typeof(PetWindow).GetMethod("DeleteReminder", Flags).Invoke(pet, new object[] { id });
+            };
+            var dialog = new ReminderDialog(events, save, remove, DateTime.Now) { Owner = pet };
+            dialog.ShowActivated = false;
+            dialog.Show();
+            Pump(150);
+
+            // 空标题：保存被拒绝且显示可读错误。
+            var title = (TextBox)Get(dialog, "title");
+            title.Text = "";
+            Click(dialog, "保存事件");
+            Pump(80);
+            var errorBlock = (TextBlock)Get(dialog, "error");
+            Require(errorBlock.Visibility == Visibility.Visible && errorBlock.Text.Contains("标题"), "空标题保存被拒绝");
+            Require(events.Count == 0, "校验失败不写入事件");
+
+            // 填写第三档事件并保存；日期可任意输入，不受 120 天限制。
+            title.Text = "整理实验记录";
+            var dateText = (TextBox)Get(dialog, "dateText");
+            DateTime chosen = new DateTime(DateTime.Today.Year + 1, 6, 15);
+            dateText.Text = chosen.ToString("yyyy-MM-dd");
+            ((TextBox)Get(dialog, "start")).Text = "15:00";
+            ((TextBox)Get(dialog, "end")).Text = "16:00";
+            var level = (ComboBox)Get(dialog, "level");
+            level.SelectedIndex = 2;
+            ((TextBox)Get(dialog, "lead")).Text = "120";
+            ((TextBox)Get(dialog, "repeat")).Text = "30";
+            ((ComboBox)Get(dialog, "ask")).SelectedIndex = 0;
+            dialog.UpdateLayout();
+            Pump(60);
+            foreach (string field in new[] { "dateText", "start", "end", "lead", "repeat" })
+            {
+                var box = (TextBox)Get(dialog, field);
+                var host = (ScrollViewer)box.Template.FindName("PART_ContentHost", box);
+                Require(host != null && host.ExtentHeight <= host.ViewportHeight + 0.5 && host.ScrollableHeight <= 0.5,
+                    field + " 的数字没有被裁切");
+            }
+            level.SelectedIndex = 0;
+            dialog.UpdateLayout();
+            Pump(60);
+            var remindBox = (TextBox)Get(dialog, "remind");
+            var remindHost = (ScrollViewer)remindBox.Template.FindName("PART_ContentHost", remindBox);
+            Require(remindHost != null && remindHost.ExtentHeight <= remindHost.ViewportHeight + 0.5 && remindHost.ScrollableHeight <= 0.5,
+                "remind 的数字没有被裁切");
+            level.SelectedIndex = 2;
+            dialog.UpdateLayout();
+            Pump(40);
+
+            // 日历弹层：打开、显示 6×7 天、点选回填。
+            Invoke(dialog, "OpenCalendar");
+            Pump(60);
+            var popup = (Popup)Get(dialog, "datePopup");
+            Require(popup.IsOpen, "日历弹层可以打开");
+            Invoke(dialog, "ShiftMonth", 1);
+            Require(((TextBlock)Get(dialog, "monthLabel")).Text == chosen.AddMonths(1).ToString("yyyy年M月"), "日历可以翻月");
+            Invoke(dialog, "ShiftMonth", -1);
+            Require(((TextBlock)Get(dialog, "monthLabel")).Text == chosen.ToString("yyyy年M月"), "日历可以翻回");
+            var dayGrid = (UniformGrid)Get(dialog, "dayGrid");
+            Require(dayGrid.Children.Count == 42, "日历为 6×7 网格");
+            var pick = dayGrid.Children.OfType<Button>().First(item => ((DateTime)item.Tag).Date == chosen);
+            pick.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump(40);
+            Require(dateText.Text == chosen.ToString("yyyy-MM-dd"), "点选日期回填到输入框");
+            Require(!popup.IsOpen, "选好后弹层收起");
+
+            Click(dialog, "保存事件");
+            Pump(120);
+
+            Require(events.Count == 1, "保存后列表有一条事件");
+            ReminderEvent saved = events[0];
+            Require(saved.Title == "整理实验记录", "标题保存正确");
+            Require(saved.Level == ReminderLevel.RepeatWithAsk, "档位保存正确");
+            Require(saved.LocalStart == chosen.AddHours(15) && saved.LocalEnd == chosen.AddHours(16),
+                "任意日期与时段保存正确");
+            Require(saved.LeadMinutes == 120 && saved.RepeatMinutes == 30, "提前量与间隔保存正确");
+            var store = new ReminderStore(folder);
+            Require(store.Load().Count == 1, "保存后写入本地文件");
+            Require(title.Text == "", "保存后编辑区重置为空");
+            Render(dialog, "reminder-dialog.png");
+
+            // 编辑：改标题后保存，不新增重复事件。
+            var loaded = events[0];
+            Invoke(dialog, "LoadEditor", loaded);
+            Pump(60);
+            title.Text = "整理实验记录（改）";
+            Click(dialog, "保存事件");
+            Pump(120);
+            Require(events.Count == 1, "编辑不新增重复事件");
+            Require(events[0].Title == "整理实验记录（改）", "编辑后的标题已更新");
+            Require(store.Load()[0].Title == "整理实验记录（改）", "编辑结果写入本地文件");
+
+            // 删除：回调移除并刷新。
+            Require(remove(events[0].Id), "删除回调成功");
+            Require(events.Count == 0, "删除后列表清空");
+            Console.WriteLine("PASS 日程窗口新建/编辑/删除与本地持久化");
+
+            var bubble = new ReminderBubbleWindow("日程提醒", "15:00–16:00 · 整理实验记录", "还有约 30 分钟开始。",
+                delegate { }, delegate { }, delegate { }) { Owner = pet };
+            bubble.Show();
+            Pump(120);
+            Render(bubble, "reminder-bubble.png");
+            bubble.Close();
+            dialog.Close();
+        }
+        finally
+        {
+            pet.Close();
+            Pump(80);
+        }
+    }
+
+    private static void Render(FrameworkElement element, string name)
+    {
+        element.UpdateLayout();
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(element.ActualWidth * 2),
+            (int)Math.Ceiling(element.ActualHeight * 2), 192, 192, System.Windows.Media.PixelFormats.Pbgra32);
+        bitmap.Render(element);
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+        using (var file = File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, name))) encoder.Save(file);
+    }
+
+    private static void Click(Window root, string label)
+    {
+        Button button = Descendants(root).OfType<Button>().FirstOrDefault(item => (item.Content as string) == label);
+        if (button == null) throw new InvalidOperationException("找不到按钮：" + label);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int index = 0; index < count; index++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, index);
+            yield return child;
+            foreach (DependencyObject descendant in Descendants(child)) yield return descendant;
+        }
+    }
+
+    private static object Get(object target, string name)
+    {
+        return target.GetType().GetField(name, Flags).GetValue(target);
+    }
+
+    private static void Invoke(object target, string name, params object[] args)
+    {
+        target.GetType().GetMethod(name, Flags, null, Array.ConvertAll(args, x => x.GetType()), null).Invoke(target, args);
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException("FAILED: " + message);
+    }
+
+    private static void Pump(int milliseconds)
+    {
+        var clock = Stopwatch.StartNew();
+        do
+        {
+            var frame = new DispatcherFrame();
+            Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background,
+                new Action(delegate { frame.Continue = false; }));
+            Dispatcher.PushFrame(frame);
+            Thread.Sleep(5);
+        } while (clock.ElapsedMilliseconds < milliseconds);
+    }
+}

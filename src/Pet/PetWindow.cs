@@ -15,6 +15,10 @@ using Forms = System.Windows.Forms;
 
 internal sealed partial class PetWindow : Window
 {
+    /// <summary>计时器数字（倒计时显示）的字体定义；输入框需要与它保持一致。</summary>
+    internal static readonly FontFamily TimerFontFamily = new FontFamily("Consolas");
+    internal static readonly Brush TimerForeground = Brushes.Aquamarine;
+    internal const double TimerFontSize = 14.5;
     internal const int SingleClickDelayMilliseconds = 180;
     private readonly DispatcherTimer refresh = new DispatcherTimer();
     private readonly DispatcherTimer singleClick = new DispatcherTimer();
@@ -148,10 +152,10 @@ internal sealed partial class PetWindow : Window
         digits = new TextBlock
         {
             Text = "00:00:00",
-            FontFamily = new FontFamily("Consolas"),
+            FontFamily = TimerFontFamily,
             FontWeight = FontWeights.Bold,
-            FontSize = 14.5,
-            Foreground = Brushes.Aquamarine,
+            FontSize = TimerFontSize,
+            Foreground = TimerForeground,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -185,6 +189,8 @@ internal sealed partial class PetWindow : Window
         chatSetup.Click += delegate { OpenChat(true); };
         var gallery = new MenuItem { Header = "形象与表情…" };
         gallery.Click += delegate { OpenAppearance(); };
+        var reminders = new MenuItem { Header = "日程提醒…" };
+        reminders.Click += delegate { OpenReminders(); };
         actionsItem = new MenuItem { Header = "动作预览", ToolTip = "只显示适配当前立绘的动作" };
         idleItem = new MenuItem { Header = "空闲时随机动作", IsCheckable = true };
         idleItem.Click += delegate { SetIdleAnimationEnabled(idleItem.IsChecked); };
@@ -201,6 +207,7 @@ internal sealed partial class PetWindow : Window
         menu.Items.Add(chatSetup);
         menu.Items.Add(new Separator { Style = (Style)menu.FindResource("PetMenuSeparator") });
         menu.Items.Add(gallery);
+        menu.Items.Add(reminders);
         menu.Items.Add(actionsItem);
         entryItem = new MenuItem { Header = "预览角色入场" };
         entryItem.Click += delegate { QueueEntrance(); };
@@ -221,6 +228,7 @@ internal sealed partial class PetWindow : Window
         trayMenu.Items.Add("聊天设置…", null, delegate { OpenChat(true); });
         trayMenu.Items.Add(new Forms.ToolStripSeparator());
         trayMenu.Items.Add("形象与表情…", null, delegate { OpenAppearance(); });
+        trayMenu.Items.Add("日程提醒…", null, delegate { OpenReminders(); });
         trayActions = new Forms.ToolStripMenuItem("动作预览");
         trayActions.DropDown.Renderer = trayMenu.Renderer;
         trayActions.DropDown.BackColor = trayMenu.BackColor;
@@ -258,6 +266,7 @@ internal sealed partial class PetWindow : Window
         };
         Loaded += delegate { ApplyLayer(true); InitializeIdleAnimation(); };
         Loaded += delegate { RestoreProactiveChat(); };
+        Loaded += delegate { InitializeReminders(); };
         StateChanged += delegate { if (WindowState != WindowState.Normal) CancelIdleAnimation(); };
         // Keep single-click settings responsive instead of waiting the full Windows double-click interval.
         singleClick.Interval = TimeSpan.FromMilliseconds(Math.Min(SingleClickDelayMilliseconds, Forms.SystemInformation.DoubleClickTime));
@@ -271,6 +280,7 @@ internal sealed partial class PetWindow : Window
             CancelClickGesture();
             refresh.Stop();
             previewTimer.Stop();
+            CloseReminders();
             if (idleAnimator != null) idleAnimator.Dispose();
             CloseThoughtPreview();
             StopVisuals();

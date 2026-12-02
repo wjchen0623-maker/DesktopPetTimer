@@ -30,14 +30,18 @@ internal sealed partial class PetWindow
             trayEntry.DropDownItems.Add(trayItem);
         }
         entry.Items.Add(new Separator { Style = (Style)menu.FindResource("PetMenuSeparator") });
+        var reminderPreview = new MenuItem { Header = "提醒表现预览", ToolTip = "用当前特效和气泡样式模拟一次提醒，不保存数据" };
+        reminderPreview.Click += delegate { OpenReminderPreview(); };
+        entry.Items.Add(reminderPreview);
+        trayEntry.DropDownItems.Add("提醒表现预览", null, delegate { OpenReminderPreview(); });
         var close = new MenuItem { Header = "关闭预览" };
-        close.Click += delegate { CloseThoughtPreview(); };
+        close.Click += delegate { CloseThoughtPreview(); CloseReminderPreview(); };
         entry.Items.Add(close);
         trayEntry.DropDownItems.Add(new Forms.ToolStripSeparator());
-        trayEntry.DropDownItems.Add("关闭预览", null, delegate { CloseThoughtPreview(); });
+        trayEntry.DropDownItems.Add("关闭预览", null, delegate { CloseThoughtPreview(); CloseReminderPreview(); });
         menu.Items.Insert(3, entry); trayMenu.Items.Insert(3, trayEntry);
-        menu.Opened += delegate { entry.IsEnabled = !alerting && !previewing; };
-        trayMenu.Opening += delegate { trayEntry.Enabled = !alerting && !previewing; };
+        menu.Opened += delegate { entry.IsEnabled = !alerting && !previewing && !reminderShowing; };
+        trayMenu.Opening += delegate { trayEntry.Enabled = !alerting && !previewing && !reminderShowing; };
     }
 
     private static Forms.ToolStripMenuItem PreviewSubmenu(string label, Forms.ContextMenuStrip theme)
@@ -78,7 +82,8 @@ internal sealed partial class PetWindow
 
     private void OpenThoughtPreview(ThoughtPreviewState state, int shapeIndex = -1, int captionIndex = -1)
     {
-        if (!DevelopmentPreviewEnabled || alerting || previewing) return;
+        if (!DevelopmentPreviewEnabled || alerting || previewing || reminderShowing) return;
+        CloseReminderPreview();
         CancelClickGesture(); CancelIdleAnimation();
         if (thoughtPreview == null)
         {

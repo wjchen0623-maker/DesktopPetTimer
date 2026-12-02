@@ -35,7 +35,7 @@ internal static class SettingsLayoutCheck
         var defaults = Named<ToggleButton>(dialog, "默认展开更多设置");
         var layer = Named<ComboBox>(dialog, "桌宠显示位置");
         Require(!advanced.IsExpanded && !defaults.IsChecked.Value && layer.IsVisible, "Legacy prefs collapse extras and keep display layer visible");
-        Require(dialog.ActualWidth == 360 && dialog.ActualHeight <= 360, "Compact main view remains small");
+        Require(dialog.ActualWidth == 360 && dialog.ActualHeight <= 410, "Compact main view remains small");
         var heading = Find(dialog).OfType<TextBlock>().Single(t => t.Text == "自定义时长");
         var hint = Find(dialog).OfType<TextBlock>().Single(t => t.Text == "留空为 0 · 方向键可调整");
         Rect h = Bounds(heading, dialog), tipBounds = Bounds(hint, dialog);
@@ -68,8 +68,7 @@ internal static class SettingsLayoutCheck
         pet = new PetWindow(prefs); pet.Show(); dialog = Open(pet);
         Require(((Expander)Get(dialog, "advanced")).IsExpanded && !(bool)Get(pet, "alwaysOnTop"), "Default and layer survive recreation");
         defaults = Named<ToggleButton>(dialog, "默认展开更多设置"); Toggle(defaults);
-        Require(((Expander)Get(dialog, "advanced")).IsExpanded && defaults.Content.ToString() == "默认收起",
-            "Choosing collapsed default leaves current expanded pane open");
+        Require(((Expander)Get(dialog, "advanced")).IsExpanded && defaults.IsChecked == false, "Choosing collapsed default leaves current expanded pane open");
         dialog.Close(); pet.Close();
         pet = new PetWindow(prefs); pet.Show(); dialog = Open(pet);
         Require(!((Expander)Get(dialog, "advanced")).IsExpanded, "Collapsed default survives recreation");

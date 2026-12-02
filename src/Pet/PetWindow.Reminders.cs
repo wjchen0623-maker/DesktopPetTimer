@@ -1,0 +1,314 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Threading;
+using System.Media;
+
+internal sealed partial class PetWindow
+{
+    private ReminderStore reminderStore;
+    private List<ReminderEvent> reminderEvents = new List<ReminderEvent>();
+    private DispatcherTimer reminderTimer;
+    private ReminderBubbleWindow reminderBubble;
+    private ReminderDialog reminderDialog;
+    private ReminderBubbleWindow reminderPreview;
+    private bool reminderPreviewing;
+    private ReminderOccurrence reminderOccurrence;
+    private bool reminderShowing;
+
+    private string ReminderFolder { get { return Path.GetDirectoryName(Path.GetFullPath(preferencesPath)); } }
+
+    private void InitializeReminders()
+    {
+        reminderStore = new ReminderStore(ReminderFolder);
+        try
+        {
+            reminderEvents = reminderStore.Load();
+            reminderStore.RefreshMirrors(reminderEvents);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        LocationChanged += delegate { PositionBubbleWindow(reminderBubble ?? reminderPreview); };
+        SizeChanged += delegate { PositionBubbleWindow(reminderBubble ?? reminderPreview); };
+        reminderTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        reminderTimer.Tick += delegate { CheckReminders(); };
+        reminderTimer.Start();
+        // 启动时补上关机或休眠期间错过的提醒：每条约只弹最近一条。
+        CheckReminders();
+    }
+
+    /// <summary>到点检查：一次只展示一张卡片，其余排队，确认后再继续。</summary>
+    private void CheckReminders()
+    {
+        if (reminderStore == null || alerting || pressPoint.HasValue) return;
+        // 等待回应时仍检查当前事件的下一次追提醒或完成询问。其他事件在回应后重新取最新到期点。
+        var candidates = reminderOccurrence == null ? reminderEvents : new List<ReminderEvent> { reminderOccurrence.Event };
+        var now = DateTimeOffset.UtcNow;
+        var due = ReminderSchedule.Evaluate(candidates, now, TimeZoneInfo.Local);
+        if (due.Count == 0) return;
+        if (reminderPreviewing) CloseReminderPreview();
+        if (previewing) StopAlert();
+        var occurrence = due[0];
+        if (reminderBubble != null) EndReminder();
+        CancelClickGesture();
+        reminderOccurrence = occurrence;
+        reminderShowing = true;
+        RestoreForAlert();
+        StartReminderVisuals();
+        var bubble = new ReminderBubbleWindow(occurrence.Heading, occurrence.Message, occurrence.Detail,
+            AcknowledgeReminder, CompleteReminder, SnoozeReminder) { Owner = this, Topmost = true };
+        bubble.Closed += delegate { if (reminderBubble == bubble) { reminderBubble = null; EndReminder(); } };
+        reminderBubble = bubble;
+        PositionBubbleWindow(bubble);
+        bubble.Show();
+        PositionBubbleWindow(bubble);
+        ApplyLayer(true);
+        ReminderSchedule.MarkShown(occurrence.Event, occurrence, now);
+        if (!PersistReminders()) bubble.ShowSaveError(reminderStore.SaveError);
+    }
+
+    /// <summary>把提醒气泡放到角色头顶上方；顶部放不下时改到身体下方。</summary>
+    private void PositionBubbleWindow(Window window)
+    {
+        if (window == null) return;
+        PetChatAnchor anchor = ChatAnchor();
+        Rect work = anchor.WorkArea;
+        double width = window.Width > 0 ? window.Width : 300;
+        double height = window.ActualHeight > 0 ? window.ActualHeight : 170;
+        double x = anchor.Head.X - width / 2;
+        double y = anchor.Body.Top - height - 10;
+        if (y < work.Top + 8) y = anchor.Body.Bottom + 10;
+        window.Left = Math.Max(work.Left + 8, Math.Min(x, work.Right - width - 8));
+        window.Top = Math.Max(work.Top + 8, Math.Min(y, work.Bottom - height - 8));
+    }
+
+    /// <summary>开发预览：用当前特效和气泡样式模拟一次提醒，不保存、不修改真实日程。</summary>
+    private void OpenReminderPreview()
+    {
+        if (alerting || previewing || reminderShowing || reminderPreviewing) return;
+        CloseThoughtPreview();
+        CancelIdleAnimation();
+        CancelClickGesture();
+        reminderPreviewing = true;
+        RestoreForAlert();
+        StartVisuals();
+        if (playSound) SystemSounds.Exclamation.Play();
+        var bubble = new ReminderBubbleWindow("日程提醒（预览）", "15:00 要做的整理实验记录完成了吗？",
+            "开发预览：不会保存，也不会真正提醒。", CloseReminderPreview, CloseReminderPreview, CloseReminderPreview)
+        { Owner = this, Topmost = true };
+        bubble.Closed += delegate { if (reminderPreview == bubble) CloseReminderPreview(); };
+        reminderPreview = bubble;
+        PositionBubbleWindow(bubble);
+        bubble.Show();
+        PositionBubbleWindow(bubble);
+        ApplyLayer(true);
+    }
+
+    private void CloseReminderPreview()
+    {
+        if (!reminderPreviewing && reminderPreview == null) return;
+        ReminderBubbleWindow bubble = reminderPreview;
+        reminderPreview = null;
+        reminderPreviewing = false;
+        if (bubble != null) bubble.Close();
+        StopReminderVisuals();
+        ApplyLayer();
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(CheckReminders));
+    }
+
+    private void AcknowledgeReminder() { RespondToReminder(ReminderSchedule.Acknowledge); }
+    private void CompleteReminder() { RespondToReminder(ReminderSchedule.Complete); }
+    private void SnoozeReminder()
+    {
+        RespondToReminder(delegate(ReminderEvent evt, DateTimeOffset now)
+        {
+            ReminderSchedule.Snooze(evt, now, ReminderSchedule.DefaultSnoozeMinutes);
+        });
+    }
+
+    private void RespondToReminder(Action<ReminderEvent, DateTimeOffset> respond)
+    {
+        if (reminderOccurrence == null) return;
+        var evt = reminderOccurrence.Event;
+        var before = evt.Clone();
+        respond(evt, DateTimeOffset.UtcNow);
+        if (!PersistReminders())
+        {
+            evt.Status = before.Status;
+            evt.Muted = before.Muted;
+            evt.SnoozeUntilUtcTicks = before.SnoozeUntilUtcTicks;
+            evt.UpdatedUtcTicks = before.UpdatedUtcTicks;
+            reminderBubble.ShowSaveError(reminderStore.SaveError);
+            return;
+        }
+        if (reminderDialog != null) reminderDialog.RefreshList();
+        if (settingsDialog != null) settingsDialog.RefreshReminderSummary();
+        EndReminder();
+    }
+
+    private void EndReminder()
+    {
+        ReminderBubbleWindow bubble = reminderBubble;
+        reminderBubble = null;
+        reminderOccurrence = null;
+        reminderShowing = false;
+        if (bubble != null)
+        {
+            // 先清空字段，Closed 处理器据此识别“程序关闭”而不是用户关闭。
+            bubble.Close();
+        }
+        StopReminderVisuals();
+        ApplyLayer();
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(CheckReminders));
+    }
+
+    private void StartReminderVisuals()
+    {
+        StartVisuals();
+        if (playSound) SystemSounds.Exclamation.Play();
+    }
+
+    private void StopReminderVisuals()
+    {
+        if (alerting || previewing) return;
+        StopVisuals();
+    }
+
+    private bool PersistReminders()
+    {
+        return reminderStore != null && reminderStore.TrySave(reminderEvents);
+    }
+
+    private void CloseReminders()
+    {
+        CloseReminderPreview();
+        if (reminderTimer != null) { reminderTimer.Stop(); reminderTimer = null; }
+        reminderStore = null;
+        ReminderBubbleWindow bubble = reminderBubble;
+        reminderBubble = null;
+        reminderOccurrence = null;
+        reminderShowing = false;
+        if (bubble != null) bubble.Close();
+        if (reminderDialog != null) reminderDialog.Close();
+    }
+
+    private void OpenReminders()
+    {
+        CancelIdleAnimation();
+        if (reminderDialog != null) { reminderDialog.Activate(); return; }
+        var dialog = new ReminderDialog(reminderEvents, SaveReminder, DeleteReminder, DateTime.Now, digits.FontSize)
+        {
+            Owner = this,
+            Topmost = Topmost
+        };
+        reminderDialog = dialog;
+        dialog.WindowStartupLocation = WindowStartupLocation.Manual;
+        PositionNearPet(dialog);
+        AttachFollowPlacement(dialog);
+        dialog.Closed += delegate
+        {
+            if (reminderDialog == dialog) reminderDialog = null;
+            ApplyLayer();
+        };
+        dialog.Show();
+        ApplyLayer(true);
+    }
+
+    /// <summary>计时设置框里展示的“下一条日程”摘要。</summary>
+    private string ReminderSummary()
+    {
+        DateTime now = DateTime.Now;
+        ReminderEvent next = null;
+        foreach (ReminderEvent evt in reminderEvents)
+        {
+            if (evt == null || evt.Status != ReminderStatus.Pending) continue;
+            if (evt.LocalEnd < now) continue;
+            if (next == null || evt.LocalStart < next.LocalStart) next = evt;
+        }
+        if (next == null) return "暂无待办日程";
+        double minutes = (next.LocalStart - now).TotalMinutes;
+        string when = next.LocalStart.ToString("M/d H:mm", CultureInfo.CurrentCulture);
+        if (minutes > 1.5) return string.Format("下一条：{0} {1}（还有约 {2} 分钟）", when, next.Title, (int)Math.Round(minutes));
+        if (now < next.LocalEnd) return string.Format("下一条：{0} {1}（进行中）", when, next.Title);
+        return string.Format("下一条：{0} {1}", when, next.Title);
+    }
+
+    /// <summary>给聊天侧的最小只读信息：临近日程才返回，固定句式不消耗模型额度。</summary>
+    private ReminderChatHint ReminderHint()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        ReminderChatHint best = null;
+        foreach (ReminderEvent evt in reminderEvents)
+        {
+            ReminderChatHint hint = ReminderSchedule.BuildChatHint(evt, now, TimeZoneInfo.Local);
+            if (hint == null) continue;
+            if (best == null || hint.LocalStart < best.LocalStart) best = hint;
+        }
+        return best;
+    }
+
+    /// <summary>新增或更新一条事件；返回 false 时 error 为可读原因。</summary>
+    internal bool SaveReminder(ReminderEvent evt, out string error)
+    {
+        error = null;
+        if (evt == null) { error = "事件为空。"; return false; }
+        error = evt.Validate(DateTime.Now);
+        if (error != null) return false;
+        evt.UpdatedUtcTicks = DateTimeOffset.UtcNow.UtcTicks;
+        if (evt.CreatedUtcTicks == 0) evt.CreatedUtcTicks = evt.UpdatedUtcTicks;
+        int index = reminderEvents.FindIndex(item => item.Id == evt.Id);
+        ReminderEvent previous = index >= 0 ? reminderEvents[index] : null;
+        if (previous == null)
+        {
+            if (reminderEvents.Count >= ReminderStore.MaxEvents) { error = "最多保存 " + ReminderStore.MaxEvents + " 条日程。"; return false; }
+            reminderEvents.Add(evt);
+        }
+        else
+        {
+            if (!previous.HasSameSchedule(evt))
+            {
+                evt.Muted = false;
+                evt.LastFiredUtcTicks = evt.LastAskUtcTicks = evt.SnoozeUntilUtcTicks = 0;
+                evt.Status = ReminderStatus.Pending;
+            }
+            reminderEvents[index] = evt;
+        }
+        if (!PersistReminders())
+        {
+            if (previous == null) reminderEvents.Remove(evt); else reminderEvents[index] = previous;
+            error = "保存失败。" + reminderStore.SaveError;
+            return false;
+        }
+        if (reminderOccurrence != null && reminderOccurrence.Event == previous)
+        {
+            if (previous.HasSameSchedule(evt) && previous.Title == evt.Title) reminderOccurrence.Event = evt;
+            else EndReminder();
+        }
+        if (settingsDialog != null) settingsDialog.RefreshReminderSummary();
+        return true;
+    }
+
+    /// <summary>取消并移除一条事件；旧的提醒点随即失效。</summary>
+    internal bool DeleteReminder(string id)
+    {
+        int index = reminderEvents.FindIndex(item => item.Id == id);
+        if (index < 0) return false;
+        ReminderEvent removed = reminderEvents[index];
+        reminderEvents.RemoveAt(index);
+        if (PersistReminders())
+        {
+            if (reminderOccurrence != null && reminderOccurrence.Event.Id == id) EndReminder();
+            if (settingsDialog != null) settingsDialog.RefreshReminderSummary();
+            return true;
+        }
+        reminderEvents.Insert(index, removed);
+        return false;
+    }
+
+    internal string ReminderStorePath
+    {
+        get { return reminderStore == null ? "" : reminderStore.FilePath; }
+    }
+}

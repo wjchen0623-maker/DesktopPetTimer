@@ -16,14 +16,14 @@ internal sealed partial class PetWindow
     private void EnsureChatController()
     {
         if (chat != null) return;
-        chat = new ChatController(this, ChatAnchor, ChatFolder, CanOfferProactiveChat);
+        chat = new ChatController(this, ChatAnchor, ChatFolder, CanOfferProactiveChat, ReminderHint);
         if (alerting) chat.SetAlertActive(true);
     }
 
     private bool CanOfferProactiveChat()
     {
         if (!IsVisible || !IsEnabled || WindowState == WindowState.Minimized || deadline.HasValue || alerting || previewing ||
-            idleFrame != null || pressPoint.HasValue || singleClick.IsEnabled || sprite.ContextMenu.IsOpen || tray.ContextMenuStrip.Visible) return false;
+            reminderShowing || idleFrame != null || pressPoint.HasValue || singleClick.IsEnabled || sprite.ContextMenu.IsOpen || tray.ContextMenuStrip.Visible) return false;
         foreach (Window window in OwnedWindows) if (window.IsVisible) return false;
         return true;
     }

@@ -1,0 +1,312 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+/// <summary>
+/// 端到端可靠性检查：通过日程设置窗口创建事件，验证 JSON 权威存储、
+/// 按天 txt 镜像、重启恢复、到点提醒、收到/稍后/完成、改期与删除。
+/// </summary>
+internal static class ReminderReliabilityCheck
+{
+    private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+
+    [STAThread]
+    private static int Main()
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        try
+        {
+            Run();
+            app.Shutdown();
+            Console.WriteLine("All reminder reliability checks passed.");
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error);
+            app.Shutdown();
+            return 1;
+        }
+    }
+
+    private static void Run()
+    {
+        string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data");
+        if (Directory.Exists(root)) Directory.Delete(root, true);
+        Directory.CreateDirectory(root);
+        string prefs = Path.Combine(root, "prefs.txt");
+        File.WriteAllLines(prefs, new[] { "False", "False", "portrait-original", "0", "100", "False", "0", "False" });
+        DateTime today = DateTime.Today.AddDays(1); // 用明天，避免受当前时刻影响
+
+        // 1) 通过设置窗口创建三条事件，其中两条同一天但先存下午、后存上午。
+        PetWindow pet = OpenPet(prefs);
+        try
+        {
+            ReminderDialog dialog = OpenDialog(pet);
+            Fill(dialog, "下午整理", today, "15:00", "16:00", 1, 120, 30);
+            Fill(dialog, "上午会议", today, "9:00", "10:00", 0, 120, 30);
+            Fill(dialog, "后天事项", today.AddDays(2), "14:00", "15:00", 2, 60, 20);
+            dialog.Close();
+            Pump(60);
+
+            var store = new ReminderStore(root);
+            List<ReminderEvent> saved = store.Load();
+            Require(saved.Count == 3, "设置窗口保存的三条事件写入 JSON，实际 " + saved.Count);
+            string todayFile = Path.Combine(store.DaysDirectory, today.ToString("yyyy-MM-dd") + ".txt");
+            Require(File.Exists(todayFile), "按天 txt 已生成");
+            string text = File.ReadAllText(todayFile);
+            Require(text.IndexOf("上午会议", StringComparison.Ordinal) < text.IndexOf("下午整理", StringComparison.Ordinal),
+                "txt 按时间排序而不是按写入顺序");
+            Require(text.Contains("第一档") && text.Contains("第二档"), "txt 包含档位说明");
+            Require(text.Contains("状态：待提醒"), "txt 包含状态");
+            Console.WriteLine("PASS 设置窗口创建 → JSON 与按天 txt 正确");
+
+            // 2) 重启后事件与镜像恢复；删掉的镜像会自动重建。
+            File.Delete(todayFile);
+            pet.Close();
+            Pump(80);
+            pet = OpenPet(prefs);
+            Pump(250);
+            Require(File.Exists(todayFile), "重启后按天镜像自动重建");
+            var events = (List<ReminderEvent>)Get(pet, "reminderEvents");
+            Require(events.Count == 3, "重启后三条事件恢复");
+            Console.WriteLine("PASS 重启恢复事件与按天镜像");
+
+            // 3) 到点提醒 → 收到 → 重启不重复。
+            ReminderEvent due = AddDueEvent(pet, "到点事件");
+            Call(pet, "CheckReminders");
+            Pump(150);
+            Require(Get(pet, "reminderBubble") != null, "到点后显示提醒");
+            ClickSprite(pet);
+            Pump(250);
+            Require(Get(pet, "reminderBubble") == null && due.Muted, "收到后收起并记录进度");
+            string storePath = pet.ReminderStorePath;
+            Require(File.ReadAllText(storePath).Contains(due.Id), "提醒进度写入 JSON");
+
+            pet.Close();
+            Pump(80);
+            pet = OpenPet(prefs);
+            Pump(300);
+            Require(Get(pet, "reminderBubble") == null, "重启后已确认的提醒不再出现");
+            Console.WriteLine("PASS 到点提醒、收到与重启不重复");
+
+            // 4) 改期：旧时间点失效，改回当前仍会提醒。
+            DateTime now = DateTime.Now;
+            var moved = new ReminderEvent
+            {
+                Title = "改期事件", LocalStart = now.AddMinutes(-2), LocalEnd = now.AddMinutes(40),
+                Level = ReminderLevel.Repeat, LeadMinutes = 0, RepeatMinutes = 30
+            };
+            Save(pet, moved);
+            ReminderEvent later = moved.Clone();
+            later.LocalStart = now.AddHours(3);
+            later.LocalEnd = now.AddHours(4);
+            Save(pet, later);
+            Call(pet, "CheckReminders");
+            Pump(150);
+            Require(Get(pet, "reminderBubble") == null, "改到较晚时间后旧提醒点不再触发");
+
+            ReminderEvent back = later.Clone();
+            back.LocalStart = now.AddMinutes(-1);
+            back.LocalEnd = now.AddMinutes(30);
+            Save(pet, back);
+            Call(pet, "CheckReminders");
+            Pump(150);
+            Require(Get(pet, "reminderBubble") != null, "改回当前时间后重新提醒");
+            ClickSprite(pet);
+            Pump(250);
+            Console.WriteLine("PASS 改期后旧时间点失效");
+
+            // 5) 删除事件时同时清理当天的 txt。
+            DateTime farDay = today.AddDays(5);
+            var doomed = new ReminderEvent
+            {
+                Title = "待删除", LocalStart = farDay.AddHours(10), LocalEnd = farDay.AddHours(11),
+                Level = ReminderLevel.AtTime, LocalRemindAt = farDay.AddHours(10)
+            };
+            Save(pet, doomed);
+            string farFile = Path.Combine(store.DaysDirectory, farDay.ToString("yyyy-MM-dd") + ".txt");
+            Require(File.Exists(farFile), "删除前当天 txt 存在");
+            var doomedId = doomed.Id;
+            Require((bool)typeof(PetWindow).GetMethod("DeleteReminder", Flags).Invoke(pet, new object[] { doomedId }),
+                "删除事件成功");
+            Pump(60);
+            Require(!File.Exists(farFile), "删除唯一事件后当天 txt 被清理");
+            Require(new ReminderStore(root).Load().All(item => item.Id != doomedId), "JSON 中不再包含已删除事件");
+            Console.WriteLine("PASS 删除事件并清理空白天镜像");
+
+            // 6) 稍后提醒 → 到点 → 已完成，之后不再提醒。
+            ReminderEvent snooze = AddDueEvent(pet, "稍后事件");
+            Call(pet, "CheckReminders");
+            Pump(150);
+            Require(Get(pet, "reminderBubble") != null, "稍后测试：先出现提醒");
+            Call(pet, "SnoozeReminder");
+            Pump(150);
+            Require(snooze.SnoozeUntilUtcTicks > 0 && Get(pet, "reminderBubble") == null, "稍后生成提醒点并收起");
+            snooze.SnoozeUntilUtcTicks = DateTimeOffset.UtcNow.AddSeconds(-1).UtcTicks;
+            Call(pet, "CheckReminders");
+            Pump(150);
+            var occurrence = (ReminderOccurrence)Get(pet, "reminderOccurrence");
+            Require(occurrence != null && occurrence.Kind == ReminderOccurrenceKind.Snooze, "到点后显示的是稍后提醒");
+            Call(pet, "CompleteReminder");
+            Pump(150);
+            Require(snooze.Status == ReminderStatus.Done, "已完成写入事件状态");
+            Require(new ReminderStore(root).Load().Any(item => item.Id == snooze.Id && item.Status == ReminderStatus.Done),
+                "已完成状态落盘");
+            Call(pet, "CheckReminders");
+            Pump(150);
+            Require(Get(pet, "reminderBubble") == null, "完成后不再提醒");
+            Console.WriteLine("PASS 稍后提醒、到期与完成停止");
+
+            // 留一份可查看的存储证据。
+            Copy(storePath, "events.json");
+            foreach (string day in Directory.GetFiles(store.DaysDirectory, "*.txt"))
+                Copy(day, "day-" + Path.GetFileName(day));
+        }
+        finally
+        {
+            pet.Close();
+            Pump(80);
+        }
+    }
+
+    private static PetWindow OpenPet(string prefs)
+    {
+        var pet = new PetWindow(prefs);
+        pet.ShowActivated = false;
+        pet.Show();
+        Pump(160);
+        return pet;
+    }
+
+    private static ReminderDialog OpenDialog(PetWindow pet)
+    {
+        var events = (List<ReminderEvent>)Get(pet, "reminderEvents");
+        ReminderSaveHandler save = delegate(ReminderEvent evt, out string error)
+        {
+            object[] args = { evt, null };
+            bool ok = (bool)typeof(PetWindow).GetMethod("SaveReminder", Flags).Invoke(pet, args);
+            error = (string)args[1];
+            return ok;
+        };
+        double fontSize = ((TextBlock)Get(pet, "digits")).FontSize;
+        var dialog = new ReminderDialog(events, save, delegate { return false; }, DateTime.Now, fontSize) { Owner = pet };
+        dialog.ShowActivated = false;
+        dialog.Show();
+        Pump(150);
+        return dialog;
+    }
+
+    private static void Fill(ReminderDialog dialog, string title, DateTime day, string start, string end,
+        int levelIndex, int lead, int repeat)
+    {
+        ((TextBox)Get(dialog, "title")).Text = title;
+        ((TextBox)Get(dialog, "dateText")).Text = day.ToString("yyyy-MM-dd");
+        ((TextBox)Get(dialog, "start")).Text = start;
+        ((TextBox)Get(dialog, "end")).Text = end;
+        ((TextBox)Get(dialog, "remind")).Text = start;
+        ((ComboBox)Get(dialog, "level")).SelectedIndex = levelIndex;
+        ((TextBox)Get(dialog, "lead")).Text = lead.ToString();
+        ((TextBox)Get(dialog, "repeat")).Text = repeat.ToString();
+        Pump(40);
+        ClickButton(dialog, "保存事件");
+        Pump(120);
+    }
+
+    private static ReminderEvent AddDueEvent(PetWindow pet, string title)
+    {
+        var events = (List<ReminderEvent>)Get(pet, "reminderEvents");
+        DateTime now = DateTime.Now;
+        var evt = new ReminderEvent
+        {
+            Title = title,
+            LocalStart = now.AddMinutes(-2),
+            LocalEnd = now.AddMinutes(40),
+            Level = ReminderLevel.Repeat,
+            LocalRemindAt = now.AddMinutes(-2),
+            LeadMinutes = 0,
+            RepeatMinutes = 30,
+            Status = ReminderStatus.Pending
+        };
+        events.Add(evt);
+        return evt;
+    }
+
+    private static void Save(PetWindow pet, ReminderEvent evt)
+    {
+        object[] args = { evt, null };
+        bool ok = (bool)typeof(PetWindow).GetMethod("SaveReminder", Flags).Invoke(pet, args);
+        if (!ok) throw new InvalidOperationException("保存失败：" + args[1]);
+    }
+
+    private static void ClickSprite(PetWindow pet)
+    {
+        var sprite = (Image)Get(pet, "sprite");
+        sprite.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice,
+            Environment.TickCount, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
+        sprite.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice,
+            Environment.TickCount, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+    }
+
+    private static void ClickButton(DependencyObject root, string label)
+    {
+        var button = Descendants(root).OfType<Button>().FirstOrDefault(item => Equals(item.Content, label));
+        if (button == null) throw new InvalidOperationException("找不到按钮：" + label);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int index = 0; index < count; index++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, index);
+            yield return child;
+            foreach (DependencyObject descendant in Descendants(child)) yield return descendant;
+        }
+    }
+
+    private static void Copy(string source, string name)
+    {
+        try { File.Copy(source, Path.Combine(AppDomain.CurrentDomain.BaseDirectory, name), true); }
+        catch (IOException) { }
+    }
+
+    private static object Get(object target, string name)
+    {
+        return target.GetType().GetField(name, Flags).GetValue(target);
+    }
+
+    private static void Call(object target, string name, params object[] args)
+    {
+        target.GetType().GetMethod(name, Flags, null, Array.ConvertAll(args, x => x.GetType()), null).Invoke(target, args);
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException("FAILED: " + message);
+    }
+
+    private static void Pump(int milliseconds)
+    {
+        var clock = Stopwatch.StartNew();
+        do
+        {
+            var frame = new DispatcherFrame();
+            Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background,
+                new Action(delegate { frame.Continue = false; }));
+            Dispatcher.PushFrame(frame);
+            Thread.Sleep(5);
+        } while (clock.ElapsedMilliseconds < milliseconds);
+    }
+}
