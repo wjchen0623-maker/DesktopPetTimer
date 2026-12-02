@@ -39,6 +39,7 @@ internal static class ChatCheck
             Await(TestSession());
             Await(TestConversations());
             Await(TestSharedMemory());
+            Await(TestLongHistoryMemory());
             Await(TestStickers());
             Await(TestBackup());
             Await(TestFolderSync());
@@ -323,6 +324,51 @@ internal static class ChatCheck
         model.Calls.Last().SetResult("好的。");
         await request;
         return system;
+    }
+
+    static async Task TestLongHistoryMemory()
+    {
+        string folder = Path.Combine(root, "long-history");
+        var storage = new ChatStorage(folder);
+        var config = Config();
+        config.HistoryRounds = 20;
+        storage.SaveSettings(config);
+        const string firstMessage = "第一次聊天时提到过我喜欢无糖红茶。";
+        const string pinned = "用户喜欢无糖红茶。";
+        storage.SaveHistory(Enumerable.Range(0, 1200).Select(index => new ChatTurn
+        {
+            User = index == 0 ? firstMessage : "普通闲聊第 " + index + " 轮",
+            Assistant = "好的。"
+        }).ToList());
+        using (var session = new ChatSession(storage, new ControlledModel()))
+        {
+            Require(session.PrepareCurrentHistoryFolder() == folder && File.Exists(Path.Combine(folder, "history.json")),
+                "The default history shortcut resolves to the actual stored history");
+            session.Memory.Add(pinned, session.CurrentConversation.Id);
+        }
+
+        var model = new ControlledModel();
+        using (var session = new ChatSession(new ChatStorage(folder), model))
+        {
+            Require(session.History.Count == 1200 && session.History[0].User == firstMessage,
+                "Long local history survives reopening");
+            string context = await CaptureSystemMessage(session, model);
+            var messages = model.Messages.Last();
+            Require(context.Contains(pinned) && messages.Count == 42 && messages.All(message => !message.content.Contains(firstMessage)) &&
+                storage.LoadHistory().Count == 1201, "Pinned preferences reach the model when the old turn is out of context");
+
+            string conversation = session.CurrentConversation.Id;
+            for (int i = 0; i < 4; i++) session.Memory.Add(new string('偏', 400), conversation);
+            try
+            {
+                session.Memory.Add(new string('好', 400), conversation);
+                throw new InvalidOperationException("An oversized pin was accepted");
+            }
+            catch (ChatException) { }
+            Require(session.Memory.Notes.Count == 5 && storage.LoadMemory().Count == 5,
+                "A failed pin leaves both saved notes and permissions unchanged");
+        }
+        Console.WriteLine("PASS 1200 saved turns, bounded recent context, durable pinned memory and atomic budget rejection");
     }
 
     static async Task TestStickers()
@@ -792,8 +838,9 @@ internal static class ChatCheck
         ClickButton(emptyFull, "备份与恢复"); Pump(20);
         Require(LogicalDescendants(emptyFull).OfType<Button>().Any(button => button.IsVisible && Equals(button.Content, "导出备份")) &&
             LogicalDescendants(emptyFull).OfType<Button>().Any(button => button.IsVisible && Equals(button.Content, "恢复备份")) &&
-            LogicalDescendants(emptyFull).OfType<Button>().Any(button => button.IsVisible && Equals(button.Content, "同步到文件夹")),
-            "Backup, restore and folder sync commands can be reached from the complete chat window");
+            LogicalDescendants(emptyFull).OfType<Button>().Any(button => button.IsVisible && Equals(button.Content, "同步到文件夹")) &&
+            LogicalDescendants(emptyFull).OfType<Button>().Any(button => button.IsVisible && Equals(button.Content, "打开聊天记录文件夹")),
+            "History folder, backup, restore and sync can be reached from the complete chat window");
         SaveImage(emptyFull, "chat-backup.png");
         ClickButton(emptyFull, "WebDAV 同步"); Pump(25);
         var webDav = LogicalDescendants(emptyFull).OfType<ChatWebDavPanel>().Single();
@@ -891,6 +938,8 @@ internal static class ChatCheck
         fullInput.Text = "默认对话留着的草稿";
         ClickButton(conversationWindow, "新建对话"); Pump(30);
         Require(picker.Items.Count == 2 && session.History.Count == 0 && fullInput.Text == "", "The window opens an empty second conversation");
+        Require(session.PrepareCurrentHistoryFolder() == Path.Combine(root, "ui", "conversations", session.CurrentConversation.Id),
+            "The folder shortcut follows the selected conversation");
         ClickButton(conversationWindow, "重命名");
         ((TextBox)Get(conversationWindow, "conversationTitle")).Text = "研究笔记";
         ClickButton(conversationWindow, "保存名称"); Pump(20);
@@ -910,6 +959,11 @@ internal static class ChatCheck
         Require(fullInput.Text == "默认对话留着的草稿" && session.History.Count == 3, "The picker restores the previous conversation");
         picker.SelectedIndex = 1; Pump(20);
         Require(LogicalDescendants(memory).OfType<CheckBox>().Single().IsChecked == true, "Selecting the original conversation restores its checkmark");
+        ((TextBox)Get(memory, "editor")).Text = "闲聊时称我为搭档。";
+        ClickButton(memory, "添加并用于本对话"); Pump(20);
+        Require(session.Memory.ForConversation(session.CurrentConversation.Id).Contains("闲聊时称我为搭档。") &&
+            !session.Memory.ForConversation(ChatStorage.DefaultConversationId).Contains("闲聊时称我为搭档。"),
+            "Adding and using a note applies only to the selected conversation");
         ClickButton(conversationWindow, "返回聊天");
         ClickButton(conversationWindow, "切换气泡"); Pump(30);
         Require(((TextBlock)Get(bubble, "conversationTitle")).Text == "研究笔记" && Get(bubble, "reply") == null,

@@ -45,6 +45,8 @@ internal sealed class ChatSession : IDisposable
     internal TimeSpan WaitElapsed { get { return Busy ? requestClock.Elapsed : TimeSpan.Zero; } }
     internal DateTimeOffset Now { get { return utcNow(); } }
 
+    internal string PrepareCurrentHistoryFolder() { return storage.PrepareHistoryFolder(CurrentConversation.Id); }
+
     internal ChatSession(ChatStorage storage, IChatModelClient model, Func<DateTimeOffset> utcNow = null)
     {
         this.storage = storage;

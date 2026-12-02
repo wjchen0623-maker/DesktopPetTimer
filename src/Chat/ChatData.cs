@@ -386,6 +386,13 @@ internal sealed class ChatStorage
         }
         return valid;
     }
+
+    internal string PrepareHistoryFolder(string id)
+    {
+        string history = Path.GetFullPath(Path.Combine(root, ConversationFile(id, "history.json")));
+        return Directory.CreateDirectory(Path.GetDirectoryName(history)).FullName;
+    }
+
     internal void SaveHistory(List<ChatTurn> turns, string id = DefaultConversationId)
     {
         Write(ConversationFile(id, "history.json"), Json().Serialize(turns));

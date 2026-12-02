@@ -27,15 +27,18 @@ internal sealed class ChatMemoryLibrary
         Notes = storage.LoadMemory().AsReadOnly();
     }
 
-    internal void Add(string text)
+    internal void Add(string text, string conversationId = null)
     {
         text = (text ?? "").Trim();
         if (text.Length == 0 || text.Length > TextLimit)
             throw new ChatException("请填写一条记忆，最多 " + TextLimit + " 字。");
+        var ids = new List<string>();
+        if (conversationId != null) ids.Add(conversationId);
         var updated = new List<ChatMemoryNote>(Notes)
         {
-            new ChatMemoryNote { Id = Guid.NewGuid().ToString("N"), Text = text, ConversationIds = new List<string>() }
+            new ChatMemoryNote { Id = Guid.NewGuid().ToString("N"), Text = text, ConversationIds = ids }
         };
+        if (conversationId != null) ValidateBudget(updated, conversationId);
         Save(updated);
     }
 
@@ -50,8 +53,7 @@ internal sealed class ChatMemoryLibrary
         if (enabled) ids.Add(conversationId);
         else ids.RemoveAll(id => string.Equals(id, conversationId, StringComparison.OrdinalIgnoreCase));
         updated[index] = new ChatMemoryNote { Id = note.Id, Text = note.Text, ConversationIds = ids };
-        if (enabled && ChatStorage.Json().Serialize(ForConversation(updated, conversationId)).Length > ContextBudget)
-            throw new ChatException("当前对话的记忆内容超过上限，请减少勾选或添加较短的条目。");
+        if (enabled) ValidateBudget(updated, conversationId);
         Save(updated);
     }
 
@@ -65,6 +67,12 @@ internal sealed class ChatMemoryLibrary
     private static List<string> ForConversation(IEnumerable<ChatMemoryNote> notes, string conversationId)
     {
         return notes.Where(note => note.IsEnabled(conversationId)).Select(note => note.Text).ToList();
+    }
+
+    private static void ValidateBudget(List<ChatMemoryNote> notes, string conversationId)
+    {
+        if (ChatStorage.Json().Serialize(ForConversation(notes, conversationId)).Length > ContextBudget)
+            throw new ChatException("当前对话的记忆内容超过上限，请减少勾选或添加较短的条目。");
     }
 
     private void Save(List<ChatMemoryNote> notes)

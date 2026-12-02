@@ -1,4 +1,6 @@
 using System;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
@@ -51,6 +53,7 @@ internal sealed class ChatWindow : Window
         backupPanel = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 10) };
         backupPanel.Children.Add(ChatUi.Hint("备份包含对话、草稿和用到的表情。同步同一个中转目录可以合并两端的已发送记录。"));
         var transfer = new WrapPanel();
+        transfer.Children.Add(ChatUi.Button("打开聊天记录文件夹", OpenHistoryFolder));
         transfer.Children.Add(ChatUi.Button("导出备份", ExportBackup, true));
         transfer.Children.Add(ChatUi.Button("恢复备份", RestoreBackup));
         transfer.Children.Add(ChatUi.Button("同步到文件夹", SyncFolder));
@@ -151,6 +154,22 @@ internal sealed class ChatWindow : Window
         stop.Visibility = session.Busy ? Visibility.Visible : Visibility.Collapsed;
         retry.Visibility = session.State == ChatState.Error ? Visibility.Visible : Visibility.Collapsed;
         if (contentChanged) scroll.ScrollToEnd();
+    }
+
+    private void OpenHistoryFolder()
+    {
+        try
+        {
+            string folder = session.PrepareCurrentHistoryFolder();
+            var process = Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
+            if (process != null) process.Dispose();
+            backupFeedback.Text = folder;
+        }
+        catch (Exception error)
+        {
+            if (!(error is IOException || error is UnauthorizedAccessException || error is Win32Exception)) throw;
+            backupFeedback.Text = "暂时无法打开聊天记录文件夹，请检查本机数据目录的访问权限。";
+        }
     }
 
     private async void ExportBackup()

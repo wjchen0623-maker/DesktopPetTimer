@@ -18,13 +18,15 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         var body = new StackPanel();
         Content = body;
-        body.Children.Add(ChatUi.Hint("勾选当前对话可以使用的记忆。发送消息时，勾选内容会交给模型。"));
+        body.Children.Add(ChatUi.Hint("喜欢的称呼、习惯等可以保存成记忆。发送消息时，当前对话勾选的记忆会随消息交给模型，即使原话已超出近期聊天。"));
         var addRow = new DockPanel { Margin = new Thickness(0, 2, 0, 4) };
-        var add = ChatUi.Button("添加记忆", Add, true);
-        add.Margin = new Thickness(6, 0, 0, 0);
-        add.VerticalAlignment = VerticalAlignment.Center;
-        DockPanel.SetDock(add, Dock.Right);
-        addRow.Children.Add(add);
+        var actions = new StackPanel { Margin = new Thickness(6, 0, 0, 0) };
+        var add = ChatUi.Button("添加记忆", delegate { Add(null); });
+        add.ToolTip = "保存到记忆库，之后可以按对话勾选。";
+        actions.Children.Add(add);
+        actions.Children.Add(ChatUi.Button("添加并用于本对话", delegate { Add(conversationId); }, true));
+        DockPanel.SetDock(actions, Dock.Right);
+        addRow.Children.Add(actions);
         editor = ChatUi.Input("", true, 54);
         editor.MaxLength = ChatMemoryLibrary.TextLimit;
         System.Windows.Automation.AutomationProperties.SetName(editor, "新记忆内容");
@@ -74,9 +76,9 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         }
     }
 
-    private void Add()
+    private void Add(string useInConversation)
     {
-        if (!TryUpdate(delegate { library.Add(editor.Text); })) return;
+        if (!TryUpdate(delegate { library.Add(editor.Text, useInConversation); })) return;
         editor.Clear();
         RefreshNotes();
     }
