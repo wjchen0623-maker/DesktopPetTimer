@@ -176,7 +176,7 @@ internal sealed partial class PetWindow : Window
         };
         sprite.MouseLeave += delegate { wheelRemainder = 0; };
 
-        var menu = new ContextMenu { PlacementTarget = sprite, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
+        var menu = PetMenuPlacement.Create(this, sprite);
         menu.Resources.MergedDictionaries.Add(AppResources.Theme("DialogTheme.xaml"));
         menu.SetResourceReference(StyleProperty, "PetContextMenu");
         menu.Opened += delegate { CancelClickGesture(); CancelIdleAnimation(); };
@@ -223,6 +223,7 @@ internal sealed partial class PetWindow : Window
         trayMenu.Opening += delegate(object sender, System.ComponentModel.CancelEventArgs args)
         {
             args.Cancel = true;
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
             menu.IsOpen = true;
         };
         tray = new Forms.NotifyIcon

@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -137,11 +138,58 @@ internal static class ThoughtPreviewCheck
         Require(ReferenceEquals(Get(pet, "chat"), controller) && session.Draft.Contains("不能改动") && session.State == ChatState.Ready && session.History.Count == 0,
             "Preview leaves an existing conversation and draft untouched");
         Call(pet, "OpenChat", false); Pump(30); Require(Get(pet, "thoughtPreview") == null, "Explicit real chat closes preview");
+        CheckMenuPlacement(pet, menu, entry);
         randomChoice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
         old = (ThoughtPreviewWindow)Get(pet, "thoughtPreview");
         pet.Close(); cover.Close(); Pump(30);
         Require(!((DispatcherTimer)Get(old, "animation")).IsEnabled && Application.Current.Windows.Count == 0, "Owner exit cleans preview windows and timers");
         Console.WriteLine("PASS right-click/tray previews, all states, all exact outline/caption choices, random refresh, local retry, close, no chat/storage/timer side effects, placement/layers and alert/exit cleanup");
+    }
+    static Rect ScreenBounds(FrameworkElement element)
+    {
+        return new Rect(element.PointToScreen(new Point()), element.PointToScreen(new Point(element.ActualWidth, element.ActualHeight)));
+    }
+
+    static void CheckMenuPlacement(PetWindow pet, ContextMenu menu, MenuItem development)
+    {
+        var work = ((PetChatAnchor)Call(pet, "ChatAnchor")).WorkArea;
+        var display = Forms.Screen.FromHandle(Handle(pet)).WorkingArea;
+        var pixels = new Rect(display.X - 1, display.Y - 1, display.Width + 2, display.Height + 2);
+        var styles = (MenuItem)development.Items[0];
+        var cloud = (MenuItem)styles.Items[2];
+        var sprite = (Image)Get(pet, "sprite");
+        Require(ContextMenuService.GetPlacement(sprite) == PlacementMode.Custom && ContextMenuService.GetPlacementTarget(sprite) == pet,
+            "The actual sprite right-click uses the pet anchor");
+        foreach (int scale in new[] { 20, 100, 120 })
+        {
+            Call(pet, "SetScalePercent", scale);
+            double right = work.Right - pet.Width, bottom = work.Bottom - pet.Height;
+            foreach (var location in new[] { work.TopLeft, new Point(right, work.Top), new Point(work.Left, bottom),
+                new Point(right, bottom), new Point((work.Left + right) / 2, (work.Top + bottom) / 2) })
+            {
+                pet.Left = location.X; pet.Top = location.Y; Pump(25);
+                menu.IsOpen = true; Pump(30);
+                var body = ScreenBounds(sprite);
+                CheckPanel(menu, body, pixels, "root at " + location + " scale " + scale);
+                foreach (var group in new[] { development, styles, cloud })
+                {
+                    group.BringIntoView(); group.Focus(); group.IsSubmenuOpen = true; Pump(35);
+                    var popup = (Popup)group.Template.FindName("PART_Popup", group);
+                    string label = group.Header + " at " + location + " scale " + scale;
+                    Require(menu.IsOpen && popup.IsOpen && PresentationSource.FromVisual((Visual)popup.Child) != null,
+                        label + ": preview branch must be open");
+                    CheckPanel((FrameworkElement)popup.Child, body, pixels, label);
+                }
+                menu.IsOpen = false; Pump(25);
+            }
+        }
+        Console.WriteLine("PASS pet menu and three nested preview menus clear the sprite at all four corners and center at 20%, 100%, 120%");
+    }
+    static void CheckPanel(FrameworkElement panel, Rect body, Rect work, string label)
+    {
+        var bounds = ScreenBounds(panel);
+        Require(!bounds.IntersectsWith(body) && work.Contains(bounds),
+            label + ": menu " + bounds + " must clear pet " + body + " and fit " + work);
     }
     static void InvokeMenuItem(MenuItem item)
     {
