@@ -20,7 +20,7 @@ src/Pet/PetWindow.Idle.cs：将空闲动作接入窗口、菜单和优先级；�
 右键/托盘的“动作预览”随当前立绘生成子菜单；“空闲时随机动作”控制自动播放。切换形象会取消旧动作并拒绝尚未执行的旧预览命令。
 src/Pet/IdleAnimationSettingsPanel.cs：注入计时设置窗口的独立设置区，提供自动播放按钮与最短/最长分钟输入；回车仅保存动画间隔，方向键上下调整 1 分钟。与右键、托盘同步开关，不修改主倒计时。保存失败回滚状态并显示反馈。
 动画间隔保存在 preferences.txt 第 9、10 行；第 8 行继续表示启用状态。旧配置、缺失/非法范围统一回退 10–60 分钟，保留已有关闭状态。范围与开关均为本地设置，无额外后台轮询。
-src/UI/TimerDialog.cs：收起时约 360×338 DIPs，键盘提示与“自定义时长”同排，显示位置常驻在展开按钮上方。左侧按钮控制当前面板，右侧按钮保存下次默认展开状态，二者独立。时分秒支持左右切换、上下加减 1；展开后可保存/清除默认时长。默认秒数在 preferences.txt 第 7 行，旧配置或无效值按未设置（0）处理；本轮计时时长与默认值独立。
+src/UI/TimerDialog.cs：宽 360 DIPs，开始计时下方是日程入口，键盘提示与“自定义时长”同排，显示位置常驻在展开按钮上方。左侧按钮控制当前面板，右侧按钮保存下次默认展开状态，二者独立。时分秒支持左右切换、上下加减 1；展开后可保存/清除默认时长。默认秒数在 preferences.txt 第 7 行，旧配置或无效值按未设置（0）处理；本轮计时时长与默认值独立。
 默认展开状态追加保存在 preferences.txt 第 11 行；旧配置、非法布尔值按收起处理。写入失败时状态与按钮一同回滚并提示。SettingsLayoutCheck 验证标题提示排布、常驻层级选择、主题提示弹窗、两按钮独立行为、重开/重启及失败保存。
 src/UI/AppearanceDialog.cs：角色形象选择窗口。
 src/Properties/AssemblyInfo.cs：程序名称及版本等程序集信息。
@@ -37,10 +37,17 @@ src/Infrastructure/OwnedWindowLayers.cs：同步整个附属窗口树。先统�
 src/UI/AlertEffectsWindow.cs：独立特效窗口；粒子用渲染位移更新，避免逐帧重排布局。
 Assets/Characters/<角色ID>/：按角色保存立绘、逐动作图层、制作源件和预览。Assets/Shared/ 存放跨角色共用资源。目录说明见 Assets/Characters/README.md。
 Tests/：验证源码；不存放生成的测试 EXE。
+Tests/Reminders/ 集中放置调度与存储、日程窗口、重启可靠性、提醒交互和可选聊天接口五组检查。scripts/TestReminders.ps1 执行全部专项，日志在 build/reminder-tests/<本次运行>/test.log，截图和测试日程在对应检查的子目录。窗口检查通过 Tests/CheckDesktop.cs 在独立 Win32 桌面执行，可直接断言正式程序的原生置顶和恢复。其他窗口回归也可给 scripts/Test.ps1 加上 -IsolatedDesktop。
+
 tools/Compile.Common.ps1：唯一编译资源/引用/源码清单和受限构建目录清理。
 tools/Compile.Shader.ps1：调用 Windows 的 d3dcompiler_47.dll 编译 PS 2.0 混合着色器，336 字节结果嵌入 EXE；运行时无编译步骤、无新增安装依赖。该着色器兼容 WPF 软件渲染。
 bin/：当前可运行程序与配置。
 dist/：2026-11-14 重新生成的当前 1.0.0 安装包、使用说明和校验文件；安装包不自动随每次源码提交更新。
+
+事件提醒模块
+src/Reminders/ReminderEvent.cs 保存事件身份、本地时段、档位与回应进度。ReminderSchedule.cs 接受指定时钟和时区，仅在展示时记下已消费的提醒点。ReminderStore.cs 原子更新 Reminders/events.json，并重建 Days 中以日期命名的文本。DSH 交接版的 v1 JSON 可直接读取。
+src/Pet/PetWindow.Reminders.cs 在启动时和每 10 秒检查一次到期事件。一次展示一项，确认后重新计算其余事件的最新提醒点。倒计时响铃期间等待，正在运行的倒计时继续走时。修改日程时段或提醒规则会重新安排，修改标题则保留当前进度。
+src/UI/ReminderDialog.cs 管理新建、编辑、删除及日历输入。ReminderBubbleWindow.cs 显示提示并收取回应。附属窗口沿用计时设置的定位与角色层级，效果复用倒计时的视觉和声音配置。
 
 日常操作（PowerShell，在本目录执行）
   .\scripts\Build.ps1                 编译到 bin；运行中的 EXE 会被占用，日常更新用下一条。
