@@ -9,11 +9,8 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
-internal enum AlertEffect { Glow, Cards, Rabbits, Stars }
-
 internal sealed class AlertEffectsWindow : Window
 {
-    internal static readonly string[] Labels = { "柔光呼吸", "扑克牌散射", "兔子玩偶雨", "星光环绕" };
     private readonly Canvas canvas = new Canvas { IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
     private readonly ScaleTransform scaleTransform = new ScaleTransform(1, 1);
     private readonly List<Particle> particles = new List<Particle>();
@@ -23,10 +20,12 @@ internal sealed class AlertEffectsWindow : Window
     private readonly Window pet;
     private readonly Func<Rect> petBounds;
     private readonly Func<double> petScale;
-    private readonly AlertEffect effect;
+    private readonly PetAlertEffect effect;
     private readonly PetOutline outline;
     private readonly BitmapSource rabbit;
     private double nextEmission;
+    private double nextOrbitPhase;
+    private const double OrbitSpeed = 1.05;
     private Rect anchor = Rect.Empty;
     private bool stopped;
 
@@ -35,13 +34,13 @@ internal sealed class AlertEffectsWindow : Window
         internal FrameworkElement Visual;
         internal RotateTransform Rotation;
         internal TranslateTransform Translation;
-        internal double Born, Lifetime, X, Y, Vx, Vy, Spin, Floor;
+        internal double Born, Lifetime, X, Y, Vx, Vy, Spin, Floor, Phase;
     }
 
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr window, int index);
     [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr window, int index, int value);
 
-    internal AlertEffectsWindow(Window pet, Func<Rect> petBounds, AlertEffect effect, Func<double> petScale = null, PetOutline outline = null)
+    internal AlertEffectsWindow(Window pet, Func<Rect> petBounds, PetAlertEffect effect, Func<double> petScale = null, PetOutline outline = null)
     {
         this.pet = pet;
         this.petBounds = petBounds;
@@ -60,7 +59,7 @@ internal sealed class AlertEffectsWindow : Window
         Focusable = false;
         Content = canvas;
         canvas.RenderTransform = scaleTransform;
-        if (effect == AlertEffect.Rabbits) rabbit = AppResources.Image("Rabbit.png", 256);
+        if (effect.motion == "rabbits") rabbit = AppResources.Image(effect.image, 256);
         SourceInitialized += delegate
         {
             IntPtr handle = new WindowInteropHelper(this).Handle;
@@ -110,7 +109,7 @@ internal sealed class AlertEffectsWindow : Window
         canvas.Height = Height / scale;
         Rect previous = anchor;
         anchor = new Rect((pet.Left - Left) / scale + body.X, (pet.Top - Top) / scale + body.Y, body.Width, body.Height);
-        if (!previous.IsEmpty && effect != AlertEffect.Stars)
+        if (!previous.IsEmpty)
         {
             foreach (Particle particle in particles)
             {
@@ -128,7 +127,7 @@ internal sealed class AlertEffectsWindow : Window
         if (now >= nextEmission)
         {
             Emit(now);
-            nextEmission = now + (effect == AlertEffect.Cards ? 2.8 : 0.38);
+            nextEmission = now + (effect.motion == "cards" ? 2.8 : 0.38);
         }
         for (int i = particles.Count - 1; i >= 0; i--)
         {
@@ -142,7 +141,7 @@ internal sealed class AlertEffectsWindow : Window
             }
             double x = p.X + p.Vx * age;
             double y = p.Y + p.Vy * age;
-            if (effect == AlertEffect.Rabbits)
+            if (effect.motion == "rabbits")
             {
                 y = p.Y + 150 * age * age;
                 double landing = Math.Sqrt(Math.Max(0, (p.Floor - p.Y) / 150));
@@ -153,34 +152,38 @@ internal sealed class AlertEffectsWindow : Window
                     x = p.X + p.Vx * landing;
                 }
             }
-            else if (effect == AlertEffect.Cards) { if (outline == null) y += 28 * age * age; }
-            else
+            else if (effect.motion == "cards") { if (outline == null) y += 28 * age * age; }
+            else if (effect.motion == "orbit")
             {
-                x = anchor.X + anchor.Width / 2 + Math.Cos(p.X + age * 1.4) * (anchor.Width / 2 + 34);
-                y = anchor.Y + anchor.Height / 2 + Math.Sin(p.X + age * 1.4) * (anchor.Height / 2 + 24);
+                double angle = p.Phase + age * OrbitSpeed;
+                double left = Math.Max(0, anchor.Left - 32), right = Math.Min(canvas.Width, anchor.Right + 32) - p.Visual.Width;
+                double top = Math.Max(0, anchor.Top - 20), bottom = Math.Min(canvas.Height, anchor.Bottom + 20) - p.Visual.Height;
+                x = left + (right - left) * (1 + Math.Cos(angle)) / 2;
+                y = top + (bottom - top) * (1 + Math.Sin(angle)) / 2;
             }
+            else x += (effect.motion == "rise" ? 11 : 23) * Math.Sin(p.Phase + age * 2.4);
             // Render transforms do not invalidate the canvas layout on every animation frame.
-            bool outwardCards = effect == AlertEffect.Cards && outline != null;
+            bool outwardCards = effect.motion == "cards" && outline != null;
             // Outward cards leave the visible area naturally instead of piling up at its edges.
             p.Translation.X = outwardCards ? x : Math.Max(0, Math.Min(canvas.Width - p.Visual.Width, x));
             p.Translation.Y = outwardCards ? y : Math.Max(0, Math.Min(canvas.Height - p.Visual.Height, y));
-            p.Rotation.Angle = p.Spin * age;
+            p.Rotation.Angle = p.Spin * age + (effect.motion == "fall" ? 25 * Math.Sin(p.Phase + age * 3) : 0);
             p.Visual.Opacity = Math.Min(1, age * 7) * Math.Min(1, (p.Lifetime - age) * 2);
         }
     }
 
     private void Emit(double now)
     {
-        int count = effect == AlertEffect.Cards ? (outline == null ? 12 : 18) : 1;
+        int count = effect.motion == "cards" ? (outline == null ? 12 : 18) : 1;
         double offset = random.NextDouble();
         for (int index = 0; index < count && particles.Count < 40; index++)
         {
             FrameworkElement visual;
-            if (effect == AlertEffect.Cards) visual = MakeCard(index);
-            else if (effect == AlertEffect.Rabbits)
+            if (effect.motion == "cards") visual = MakeCard(index);
+            else if (effect.motion == "rabbits")
                 visual = new Image { Source = rabbit, Width = 44, Height = 52, Stretch = Stretch.Uniform };
             else
-                visual = new TextBlock { Text = "✦", FontSize = 28, Width = 32, Height = 36, Foreground = random.Next(2) == 0 ? Brushes.LightPink : Brushes.Gold };
+                visual = new Image { Source = effect.Sprite, Width = effect.size, Height = effect.size };
 
             var rotation = new RotateTransform();
             var translation = new TranslateTransform();
@@ -198,12 +201,13 @@ internal sealed class AlertEffectsWindow : Window
                 Rotation = rotation,
                 Translation = translation,
                 Born = now,
-                Lifetime = effect == AlertEffect.Rabbits ? 4.2 : 2.4,
+                Lifetime = effect.motion == "rabbits" ? 4.2 : (effect.motion == "cards" ? 2.4 : 3.6),
                 X = anchor.X + anchor.Width / 2 - visual.Width / 2,
                 Y = anchor.Y + anchor.Height * 0.45,
-                Spin = random.Next(-110, 111)
+                Spin = random.Next(-110, 111),
+                Phase = random.NextDouble() * Math.PI * 2
             };
-            if (effect == AlertEffect.Cards)
+            if (effect.motion == "cards")
             {
                 if (outline != null)
                 {
@@ -222,7 +226,7 @@ internal sealed class AlertEffectsWindow : Window
                     particle.Vy = Math.Sin(angle) * 88 - 25;
                 }
             }
-            else if (effect == AlertEffect.Rabbits)
+            else if (effect.motion == "rabbits")
             {
                 particle.X = anchor.X + random.NextDouble() * Math.Max(1, anchor.Width - 44);
                 particle.Y = Math.Max(0, anchor.Y - 72);
@@ -230,19 +234,33 @@ internal sealed class AlertEffectsWindow : Window
                 particle.Vx = random.Next(-12, 13);
                 particle.Spin = random.Next(-8, 9);
             }
-            else particle.X = random.NextDouble() * Math.PI * 2;
+            else if (effect.motion == "orbit")
+            {
+                // Distribute incoming motifs around one moving ellipse without stacking them.
+                particle.Phase = nextOrbitPhase + now * OrbitSpeed;
+                nextOrbitPhase = (nextOrbitPhase + Math.PI * (3 - Math.Sqrt(5))) % (2 * Math.PI);
+                particle.Spin = random.Next(-12, 13);
+            }
+            else
+            {
+                bool rising = effect.motion == "rise";
+                double side = random.Next(2) == 0 ? 0.10 : 0.90;
+                particle.X = anchor.X + side * anchor.Width - visual.Width / 2 + random.Next(-14, 15);
+                particle.Y = anchor.Y + anchor.Height * (rising ? 0.72 + offset * 0.20 : 0.03 + offset * 0.20);
+                particle.Vy = anchor.Height * (rising ? -0.20 : 0.22);
+                particle.Spin = rising ? random.Next(-8, 9) : random.Next(-26, 27);
+            }
             particles.Add(particle);
             canvas.Children.Add(visual);
         }
     }
 
-    private static FrameworkElement MakeCard(int index)
+    private FrameworkElement MakeCard(int index)
     {
-        string[] suits = { "♥", "♠", "♦", "♣" };
         var face = new StackPanel { Margin = new Thickness(3, 0, 3, 0) };
         Brush ink = index % 2 == 0 ? Brushes.Crimson : Brushes.Black;
         face.Children.Add(new TextBlock { Text = "A", FontSize = 10, Foreground = ink });
-        face.Children.Add(new TextBlock { Text = suits[index % 4], FontSize = 18, Foreground = ink, HorizontalAlignment = HorizontalAlignment.Center });
+        face.Children.Add(new TextBlock { Text = effect.suits[index % effect.suits.Length], FontSize = 18, Foreground = ink, HorizontalAlignment = HorizontalAlignment.Center });
         return new Border
         {
             Width = 30,

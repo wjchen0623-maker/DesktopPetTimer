@@ -200,6 +200,11 @@
     "SHA256": "d134afcb73c0b3ed5afc646f6defd249bc972cd7c4f54303cf36b306f9c37132"
   },
   {
+    "File": "Characters/sparxie/Animations/alerts/Rabbit.png",
+    "Bytes": 1188948,
+    "SHA256": "cb1e4ddf175d46902a80b99e4205c6b0f20f6e430e347fe859da429f57b17fe1"
+  },
+  {
     "File": "Characters/sparxie/Animations/encourage/AngryEncourageHD.png",
     "Bytes": 2272371,
     "SHA256": "e98a90c0c3d6a5bfa66bfa275fadacf2a351d5774c6e87c48aa71d1322d275d5"
@@ -338,10 +343,5 @@
     "File": "Shared/AppIcon.png",
     "Bytes": 2395248,
     "SHA256": "a51456ad7b90cba278e05d4e0d355a3389ab13d305137f01d7c2de9097219cc2"
-  },
-  {
-    "File": "Shared/Rabbit.png",
-    "Bytes": 1188948,
-    "SHA256": "cb1e4ddf175d46902a80b99e4205c6b0f20f6e430e347fe859da429f57b17fe1"
   }
 ]

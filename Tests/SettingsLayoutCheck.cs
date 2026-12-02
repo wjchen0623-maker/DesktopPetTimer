@@ -57,7 +57,7 @@ internal static class SettingsLayoutCheck
 
         Click(expand); Require(advanced.IsExpanded && !defaults.IsChecked.Value, "Manual expansion leaves default unchanged");
         Require(expand.Content.ToString().Contains("收起"), "Expand button describes its next action");
-        var effectTitle = Find(dialog).OfType<TextBlock>().Single(t => t.Text == "到时特效");
+        var effectTitle = Find(dialog).OfType<TextBlock>().Single(t => t.Text == "到时特效 · 火花");
         var sound = Find(dialog).OfType<CheckBox>().Single(c => Equals(c.Content, "到时播放提示音"));
         var titleBounds = Bounds(effectTitle, dialog); var soundBounds = Bounds(sound, dialog);
         Require(titleBounds.Right <= soundBounds.Left + 1 && Math.Abs(titleBounds.Top + titleBounds.Height / 2 -

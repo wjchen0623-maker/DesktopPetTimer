@@ -94,9 +94,9 @@ internal sealed partial class PetWindow
         PopulateActionChoices();
         var dialog = new TimerDialog(deadline.HasValue ? lastDuration : defaultDuration, deadline.HasValue, alwaysOnTop, playSound,
             SetLayer, delegate(bool value) { playSound = value; SavePreferences(); }, OpenAppearance,
-            alertEffect, SetEffect, PreviewEffect, scalePercent, SetScalePercent,
+            CurrentAlertEffect, SetEffect, PreviewEffect, scalePercent, SetScalePercent,
             wheelScalingEnabled, SetWheelScalingEnabled, defaultDuration, SetDefaultDuration, animationSettingsPanel,
-            settingsExpandedByDefault, SetSettingsExpandedDefault, OpenReminders, ReminderSummary) { Owner = this, Topmost = Topmost };
+            settingsExpandedByDefault, SetSettingsExpandedDefault, OpenReminders, ReminderSummary, appearance.Character) { Owner = this, Topmost = Topmost };
         settingsDialog = dialog;
         PetDialogPlacement.Place(dialog, ChatAnchor());
         AttachFollowPlacement(dialog);

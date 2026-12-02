@@ -46,7 +46,7 @@ internal static class CharacterPackCheck
         string path = Path.Combine(folder,"reader.petpack"), bad = Path.Combine(folder,"bad.petpack");
         string prefs = Path.Combine(folder,"settings.txt");
         File.WriteAllLines(prefs,new[] {"True","False","portrait-original","0","100","False","0","False"});
-        Fixture(path,"书房",false);
+        Fixture(path,"书房",false, includeAlerts: false);
         Fixture(bad,"损坏包",true);
         string installedFolder = Path.Combine(folder,"Characters");
         Directory.CreateDirectory(installedFolder);
@@ -86,6 +86,8 @@ internal static class CharacterPackCheck
         {
             Require(dialog.ImportPack(path),"Import through gallery");
             var installed = (PetAppearance)Get(pet,"appearance");
+            Require(installed.Character.AlertEffects.Length == 1 && installed.Character.AlertEffects[0].id == "soft-glow",
+                "An older pack has its own neutral reminder");
             Require(installed.Id=="pack:reader/archivist" && installed.Character.name=="书房","Select installed role immediately");
             var chatRoles = (IList<ChatCharacter>)Call(pet, "AvailableChatCharacters");
             Require(chatRoles.Any(role => role.Id == "reader" && role.Name == "书房"), "An imported role is available in the chat picker");
@@ -153,6 +155,81 @@ internal static class CharacterPackCheck
         Require((bool)Get(pet,"alerting") && !animator.IsPlaying && shift.Y==0,"Timer expiry preempts entrance and restores anchors");
         pet.Close();
         Console.WriteLine("PASS pack import, update, broken-pack isolation, persistence, scoped action choices, entrance playback, timer priority and exact restoration");
+        CheckRoleAlerts(folder);
+    }
+
+    static void CheckRoleAlerts(string folder)
+    {
+        var firefly = PetAppearance.All.First(p => p.Character.id == "firefly").Character;
+        var sparxie = PetAppearance.All[0].Character;
+        string prefs = Path.Combine(folder, "role-alerts.txt");
+        File.WriteAllLines(prefs, new[] { "True", "False", firefly.Appearances[0].Id, "2" });
+        var pet = new PetWindow(prefs);
+        pet.Show();
+        Call(pet, "StartCountdown", TimeSpan.FromHours(1));
+        var deadline = Get(pet, "deadline");
+        Call(pet, "OpenSettings");
+        var settings = (TimerDialog)Get(pet, "settingsDialog");
+        var picker = (ComboBox)Get(settings, "effects");
+        Require(picker.SelectedItem == firefly.AlertEffects[0], "Old global rabbit choice does not leak into Firefly");
+        var expected = new Dictionary<string, PetAlertEffect>();
+        Gallery(pet, delegate(AppearanceDialog gallery)
+        {
+            var roles = (ComboBox)Get(gallery, "character");
+            foreach (var role in PetAppearance.All.Select(p => p.Character).Distinct())
+            {
+                roles.SelectedItem = role;
+                Require(((TextBlock)Get(settings, "effectTitle")).Text.EndsWith(role.name) &&
+                    picker.Items.Cast<PetAlertEffect>().SequenceEqual(role.AlertEffects), "Live picker belongs to " + role.id);
+                if (role == sparxie) Require(((PetAlertEffect)picker.SelectedItem).id == "rabbits", "Legacy numeric option migrates to Sparxie");
+                foreach (var effect in role.AlertEffects)
+                {
+                    picker.SelectedItem = effect;
+                    Call(pet, "PreviewEffect");
+                    Pump(80);
+                    CheckPlaying(pet, effect);
+                }
+                expected.Add(role.id, (PetAlertEffect)picker.SelectedItem);
+            }
+            roles.SelectedItem = firefly;
+            CheckPlaying(pet, expected[firefly.id]);
+            Call(pet, "SetEffect", sparxie.AlertEffects[1]);
+            CheckPlaying(pet, expected[firefly.id]);
+        });
+        Require(deadline.Equals(Get(pet, "deadline")), "Effect previews and character switches preserve the countdown");
+        Call(pet, "SetAppearance", firefly.Appearances.Last());
+        CheckPlaying(pet, expected[firefly.id]);
+        Call(pet, "StartCountdown", TimeSpan.Zero);
+        Require((bool)Get(pet, "alerting"), "Countdown expired");
+        CheckPlaying(pet, expected[firefly.id]);
+        Call(pet, "SetAppearance", sparxie.Appearances[0]);
+        CheckPlaying(pet, expected[sparxie.id]);
+        pet.Close();
+
+        pet = new PetWindow(prefs);
+        pet.Show();
+        Call(pet, "OpenSettings");
+        picker = (ComboBox)Get(Get(pet, "settingsDialog"), "effects");
+        foreach (var role in PetAppearance.All.Select(p => p.Character).Distinct())
+        {
+            Call(pet, "SetAppearance", role.Appearances[0]);
+            Require(picker.SelectedItem == expected[role.id], "Restart restores " + role.id + " independently");
+        }
+        pet.Close();
+        Console.WriteLine("PASS role-specific picker, all effect previews, stale selection isolation, pose and live expiry switches, legacy migration and restart");
+    }
+
+    static void CheckPlaying(PetWindow pet, PetAlertEffect effect)
+    {
+        Require(((System.Windows.Media.Effects.DropShadowEffect)Get(pet, "glow")).Color == effect.Glow, "Correct outline colour: " + effect.id);
+        var overlay = (Window)Get(pet, "effectsWindow");
+        if (effect.motion == "glow") { Require(overlay == null, "Glow uses the character outline"); return; }
+        Require(overlay != null && ReferenceEquals(Get(overlay, "effect"), effect), "Playing current role's selection: " + effect.id);
+        if (effect.Sprite != null)
+        {
+            Pump(50);
+            Require(((Canvas)overlay.Content).Children.OfType<Image>().Any(i => i.Source == effect.Sprite), "Render the current role's motif: " + effect.id);
+        }
     }
 
     static void Gallery(PetWindow pet,Action<AppearanceDialog> run)
@@ -167,7 +244,7 @@ internal static class CharacterPackCheck
         if (error != null) throw error;
     }
 
-    static void Fixture(string path,string name,bool invalid,string id = "reader")
+    static void Fixture(string path,string name,bool invalid,string id = "reader", bool includeAlerts = true)
     {
         using (var file = File.Create(path))
         using (var zip = new ZipArchive(file,ZipArchiveMode.Create))
@@ -178,12 +255,16 @@ internal static class CharacterPackCheck
             var definition = json.Deserialize<Dictionary<string,object>>(manifest);
             definition["id"] = id;
             definition["name"] = name;
+            if (!includeAlerts) definition.Remove("alertEffects");
             if (invalid) definition["entrance"] = "missing.json";
             manifest = json.Serialize(definition);
             using (var w = new StreamWriter(zip.CreateEntry("pet.json").Open())) w.Write(manifest);
-            foreach (string resource in new[]{"Archivist.png","PeekEntrance.json","ArchivistNod.json","ArchivistNod-body.png","ArchivistNod-head.png"})
+            foreach (string resource in new[]{"Archivist.png","PeekEntrance.json","ArchivistAlerts.json","ArchivistNod.json","ArchivistNod-body.png","ArchivistNod-head.png"})
+            {
+                if (!includeAlerts && resource == "ArchivistAlerts.json") continue;
                 using (var output = zip.CreateEntry(resource,CompressionLevel.NoCompression).Open())
                 using (var input = AppResources.Open(resource)) input.CopyTo(output);
+            }
         }
     }
 }

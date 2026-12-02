@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Windows;
@@ -63,7 +64,7 @@ internal static class ScalingCheck
             Console.WriteLine("PASS all {0} appearances at all 11 sizes: uniform artwork/timer scaling, hit testing, anchors and active countdown", PetAppearance.All.Length);
 
             var dialog = new TimerDialog(TimeSpan.FromHours(3), true, false, false,
-                delegate { }, delegate { }, delegate { }, AlertEffect.Cards, delegate { }, delegate { },
+                delegate { }, delegate { }, delegate { }, PetAppearance.All[0].Character.AlertEffects[1], delegate { }, delegate { },
                 100, delegate(int size) { Call(pet, "SetScalePercent", size); });
             dialog.Show();
             ((Expander)Get(dialog, "advanced")).IsExpanded = true;
@@ -103,7 +104,7 @@ internal static class ScalingCheck
             Console.WriteLine("PASS themed slider thumb drag in both directions, 10% snapping, keyboard control and 20%-120% limits");
 
             Call(pet, "SetAppearance", PetAppearance.All[0]);
-            foreach (AlertEffect effect in new[] { AlertEffect.Cards, AlertEffect.Rabbits, AlertEffect.Stars })
+            foreach (var effect in PetAppearance.All[0].Character.AlertEffects.Where(e => e.motion != "glow"))
             {
                 Call(pet, "SetScalePercent", 100);
                 Call(pet, "SetEffect", effect);
@@ -132,7 +133,7 @@ internal static class ScalingCheck
                         Require(Math.Abs(length - factor) < 0.000001, "Particle visual size including rotation");
                         Require(Canvas.GetLeft(visual) >= 0 && Canvas.GetTop(visual) >= 0, "Particle canvas bounds");
                     }
-                    if (effect == AlertEffect.Cards && (percent == 20 || percent == 100 || percent == 120))
+                    if (effect.motion == "cards" && (percent == 20 || percent == 100 || percent == 120))
                         SaveComposite(pet, effects, "scaling-" + percent + "-cards.png");
                 }
                 Require(clock.IsRunning, "Effect clock survives resize");
@@ -149,7 +150,7 @@ internal static class ScalingCheck
             Require(pet.Left >= work.Left && pet.Top >= work.Top && pet.Left + pet.Width <= work.Right + 1 && pet.Top + pet.Height <= work.Bottom + 1,
                 "Enlarging at screen edge must remain on screen");
             Call(pet, "SetScalePercent", 20);
-            Call(pet, "SetEffect", AlertEffect.Glow);
+            Call(pet, "SetEffect", PetAppearance.All[0].Character.AlertEffects[0]);
             Call(pet, "SetLayer", false);
             Call(pet, "StartCountdown", TimeSpan.FromSeconds(2));
             Pump(2300);

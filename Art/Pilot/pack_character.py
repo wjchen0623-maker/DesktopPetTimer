@@ -62,6 +62,11 @@ def pack(manifest, destination):
                 raise ValueError("动作的 rest 必须与该姿态的 image 一致")
             for layer in rig["layers"]:
                 asset(layer["file"])
+    if definition.get("alertEffects"):
+        effects = json.loads(asset(definition["alertEffects"]).read_text(encoding="utf-8-sig"))
+        for effect in effects:
+            if effect.get("image"):
+                asset(effect["image"])
     if definition.get("entrance"):
         asset(definition["entrance"])
     destination.parent.mkdir(parents=True, exist_ok=True)

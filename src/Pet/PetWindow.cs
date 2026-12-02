@@ -55,7 +55,6 @@ internal sealed partial class PetWindow : Window
     private Point lastScalePosition;
     private bool alerting;
     private bool previewing;
-    private AlertEffect alertEffect = AlertEffect.Glow;
     private AlertEffectsWindow effectsWindow;
     private TimerDialog settingsDialog;
     private AppearanceDialog appearanceDialog;
@@ -286,6 +285,7 @@ internal sealed partial class PetWindow : Window
         appearance = selected;
         if (characterChanged)
         {
+            if (settingsDialog != null) settingsDialog.ShowAlertEffects(selected.Character, CurrentAlertEffect);
             CharacterTheme.Use(selected.Character);
             var previousIcon = appIcon;
             appIcon = CharacterTheme.Current.TrayIcon();
@@ -294,7 +294,7 @@ internal sealed partial class PetWindow : Window
         }
         UpdateIdleChecks();
         ApplyMotion();
-        if (alerting || previewing) StartVisuals();
+        if (AlertRaised) StartVisuals();
         SavePreferences();
         if (characterChanged) RebindChatAfterAppearance();
         if (chat != null || thoughtPreview != null)

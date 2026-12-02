@@ -146,7 +146,7 @@ internal static class WheelCheck
             Pump(20);
             SaveImage(dialog, "wheel-settings.png");
             dialog.Close();
-            Call(pet, "SetEffect", AlertEffect.Cards);
+            Call(pet, "SetEffect", PetAppearance.All[0].Character.AlertEffects[1]);
             Call(pet, "PreviewEffect");
             Pump(80);
             var effects = (AlertEffectsWindow)Get(pet, "effectsWindow");

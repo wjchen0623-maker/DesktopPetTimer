@@ -1,0 +1,22 @@
+[
+  {
+    "id": "turning-pages",
+    "label": "书页轻翻",
+    "motion": "fall",
+    "color": "#F5E8C9",
+    "accent": "#637B69",
+    "size": 35,
+    "shape": "M4,4 Q13,2 22,6 L28,23 Q23,24 21,29 Q15,24 8,24 Z",
+    "detail": "M9,9 Q15,8 20,11 M10,13 Q16,12 21,15 M11,17 Q16,16 20,18 M21,28 L20,22 Q23,21 27,23"
+  },
+  {
+    "id": "moon-bookmark",
+    "label": "月签巡页",
+    "motion": "orbit",
+    "color": "#8EA994",
+    "accent": "#F9E4AC",
+    "size": 32,
+    "shape": "M8,3 L24,3 24,29 16,23 8,29 Z",
+    "detail": "M17,7 Q12,12 18,15 Q20,16 22,14 Q19,20 14,17 Q8,12 14,8 Z M11,21 L15,20"
+  }
+]

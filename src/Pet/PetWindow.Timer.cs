@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Media;
 using System.Windows;
 using System.Windows.Controls;
@@ -60,6 +61,9 @@ internal sealed partial class PetWindow
         glowSprite.Width = sprite.Width; glowSprite.Height = sprite.Height;
         Canvas.SetLeft(glowSprite, Canvas.GetLeft(sprite)); Canvas.SetTop(glowSprite, Canvas.GetTop(sprite));
         glowSprite.Visibility = Visibility.Visible;
+        var effect = CurrentAlertEffect;
+        glow.Color = effect.Glow;
+        flash.Background = effect.Dial;
         var pulse = new DoubleAnimation(0.15, 0.95, TimeSpan.FromMilliseconds(800))
         {
             AutoReverse = true,
@@ -67,11 +71,11 @@ internal sealed partial class PetWindow
         };
         flash.BeginAnimation(OpacityProperty, pulse);
         glow.BeginAnimation(DropShadowEffect.OpacityProperty, pulse);
-        if (alertEffect != AlertEffect.Glow)
+        if (effect.motion != "glow")
         {
             effectsWindow = new AlertEffectsWindow(this,
                 delegate { return new Rect(Canvas.GetLeft(sprite), Canvas.GetTop(sprite), sprite.Width, sprite.Height); },
-                alertEffect, delegate { return ScaleFactor; }, alertEffect == AlertEffect.Cards ? appearance.CardOutline : null);
+                effect, delegate { return ScaleFactor; }, effect.motion == "cards" ? appearance.CardOutline : null);
             effectsWindow.Closed += delegate { effectsWindow = null; };
             effectsWindow.Show();
             // Showing an owned effect can also reorder its owner; keep the pair together.
@@ -90,9 +94,22 @@ internal sealed partial class PetWindow
         effectsWindow = null;
     }
 
-    private void SetEffect(AlertEffect selected)
+    private PetAlertEffect CurrentAlertEffect
     {
-        alertEffect = selected;
+        get
+        {
+            string id;
+            var role = appearance.Character;
+            selectedEffects.TryGetValue(role.id, out id);
+            return role.AlertEffects.FirstOrDefault(e => e.id == id) ?? role.AlertEffects[0];
+        }
+    }
+
+    private void SetEffect(PetAlertEffect selected)
+    {
+        var role = appearance.Character;
+        if (!role.AlertEffects.Contains(selected) || selected == CurrentAlertEffect) return;
+        selectedEffects[role.id] = selected.id;
         SavePreferences();
         if (AlertRaised) StartVisuals();
     }

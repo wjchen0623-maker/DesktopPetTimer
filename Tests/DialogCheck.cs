@@ -30,7 +30,7 @@ internal static class DialogCheck
     private static TimerDialog MakeDialog()
     {
         return new TimerDialog(TimeSpan.FromHours(3), false, true, true, delegate { }, delegate { },
-            delegate { }, AlertEffect.Rabbits, delegate { }, delegate { });
+            delegate { }, PetAppearance.All[0].Character.AlertEffects[2], delegate { }, delegate { });
     }
     private static void Run()
     {

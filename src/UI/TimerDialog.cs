@@ -17,6 +17,22 @@ internal sealed class TimerDialog : Window
     private readonly Expander advanced;
     private readonly Action refreshReminderSummary;
     private readonly Slider sizeSlider;
+    private readonly TextBlock effectTitle = new TextBlock { FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly ComboBox effects = new ComboBox();
+    private bool updatingEffects;
+
+    internal void ShowAlertEffects(PetCharacterPack character, PetAlertEffect selected)
+    {
+        updatingEffects = true;
+        try
+        {
+            effectTitle.Text = "到时特效 · " + character.name;
+            System.Windows.Automation.AutomationProperties.SetName(effects, effectTitle.Text);
+            effects.ItemsSource = character.AlertEffects;
+            effects.SelectedItem = selected ?? character.AlertEffects[0];
+        }
+        finally { updatingEffects = false; }
+    }
 
     internal void ShowScalePercent(int percent)
     {
@@ -36,12 +52,12 @@ internal sealed class TimerDialog : Window
 
     internal TimerDialog(TimeSpan previous, bool running, bool alwaysOnTop, bool playSound,
         Action<bool> changeLayer, Action<bool> changeSound, Action chooseAppearance = null,
-        AlertEffect effect = AlertEffect.Glow, Action<AlertEffect> changeEffect = null, Action previewEffect = null,
+        PetAlertEffect effect = null, Action<PetAlertEffect> changeEffect = null, Action previewEffect = null,
         int scalePercent = 100, Action<int> changeScale = null,
         bool wheelScalingEnabled = false, Action<bool> changeWheelScaling = null,
         TimeSpan? defaultDuration = null, Func<TimeSpan, bool> saveDefaultDuration = null, FrameworkElement animationSettings = null,
         bool expandedByDefault = false, Func<bool, bool> saveExpandedDefault = null, Action openReminders = null,
-        Func<string> reminderSummary = null)
+        Func<string> reminderSummary = null, PetCharacterPack character = null)
     {
         Title = "设置倒计时";
         Width = PreferredWidth;
@@ -184,7 +200,7 @@ internal sealed class TimerDialog : Window
         sound.Click += delegate { changeSound(sound.IsChecked == true); };
         DockPanel.SetDock(sound, Dock.Right);
         effectHeading.Children.Add(sound);
-        effectHeading.Children.Add(new TextBlock { Text = "到时特效", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        effectHeading.Children.Add(effectTitle);
         settings.Children.Add(effectHeading);
         var effectRow = new DockPanel();
         if (previewEffect != null)
@@ -194,10 +210,11 @@ internal sealed class TimerDialog : Window
             DockPanel.SetDock(preview, Dock.Right);
             effectRow.Children.Add(preview);
         }
-        var effects = new ComboBox { ItemsSource = AlertEffectsWindow.Labels, SelectedIndex = (int)effect };
+        ShowAlertEffects(character ?? PetAppearance.All[0].Character, effect);
         effects.SelectionChanged += delegate
         {
-            if (changeEffect != null) changeEffect((AlertEffect)effects.SelectedIndex);
+            var selected = effects.SelectedItem as PetAlertEffect;
+            if (!updatingEffects && changeEffect != null && selected != null) changeEffect(selected);
         };
         effectRow.Children.Add(effects);
         effectRow.ToolTip = "到时自动置顶；点击桌宠关闭提醒，并恢复原来的层级。";

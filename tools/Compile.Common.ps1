@@ -11,7 +11,7 @@ function Get-PetCompileInputs {
     # C# and existing packs address artwork by logical name. Keep those names
     # stable while admitting only the runtime part of each bundled character.
     $files = @{}
-    foreach ($relative in 'Assets/Shared/AppIcon.ico','Assets/Shared/Rabbit.png','Assets/Shared/PeekEntrance.json','src/UI/Themes/DialogTheme.xaml','src/Chat/ChatTheme.xaml') {
+    foreach ($relative in 'Assets/Shared/AppIcon.ico','Assets/Shared/PeekEntrance.json','src/UI/Themes/DialogTheme.xaml','src/Chat/ChatTheme.xaml') {
         $file = Get-Item -LiteralPath (Join-Path $ProjectRoot $relative) -ErrorAction Stop
         $files.Add($file.Name, $file.FullName)
     }
@@ -49,6 +49,18 @@ function Get-PetCompileInputs {
                 if ($files.ContainsKey($file.Name)) { throw "Duplicate embedded resource $($file.Name): $($files[$file.Name]) and $($file.FullName)" }
                 $files.Add($file.Name,$file.FullName)
                 $localFiles.Add($file.Name,$file)
+            }
+        }
+        if ($null -ne $pack.alertEffects) {
+            $catalog = $localFiles[[string]$pack.alertEffects]
+            if (!$catalog -or $catalog.Name -cne $pack.alertEffects) {
+                throw "Missing role-local alert effects '$($pack.alertEffects)' in $manifest"
+            }
+            $effects = Get-Content -LiteralPath $catalog.FullName -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
+            foreach ($effect in $effects) {
+                if ($null -ne $effect.image -and $localFiles[[string]$effect.image].Name -cne $effect.image) {
+                    throw "Missing role-local effect image '$($effect.image)' in $catalog"
+                }
             }
         }
         foreach ($pose in $pack.poses) {

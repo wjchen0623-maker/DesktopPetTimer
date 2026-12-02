@@ -105,7 +105,7 @@ internal static class ReminderWindowCheck
         PetWindow pet = OpenPet(folder, onTop);
         try
         {
-            Call(pet, "SetEffect", AlertEffect.Cards);
+            Call(pet, "SetEffect", PetAppearance.All[0].Character.AlertEffects[1]);
             ReminderEvent evt = AddDueEvent(pet, ReminderLevel.AtTime);
             Require(Get(pet, "reminderBubble") != null, "到点后显示提醒卡片");
             Require((bool)Get(pet, "reminderShowing"), "提醒态已建立");
@@ -114,6 +114,12 @@ internal static class ReminderWindowCheck
             Require(bubble.Topmost == pet.Topmost, "卡片与角色同层级");
             Require(pet.Topmost && NativeTopmost(pet) && NativeTopmost(bubble), "真实人物和气泡原生窗口随提醒置顶");
             Require(Get(pet, "effectsWindow") != null, "提醒复用计时器的到时特效");
+            var firefly = PetAppearance.All.First(p => p.Character.id == "firefly");
+            Call(pet, "SetAppearance", firefly);
+            var wing = firefly.Character.AlertEffects.Single(e => e.id == "wing-orbit");
+            Call(pet, "SetEffect", wing);
+            Require(ReferenceEquals(Get(Get(pet, "effectsWindow"), "effect"), wing) && Get(pet, "reminderBubble") == bubble,
+                "日程提醒期间换角色和特效，保留同一张待响应卡片");
             Require(ReminderTextOf(pet).Contains("完成了吗"), "气泡使用完成询问句式");
             Require(ReminderTextOf(pet).Contains(evt.LocalStart.ToString("H:mm")), "气泡包含时间点");
 
@@ -399,6 +405,10 @@ internal static class ReminderWindowCheck
             var preview = Get(pet, "reminderPreview") as Window;
             Require(preview != null && preview.IsVisible, "开发预览打开提醒气泡");
             Require(Get(pet, "effectsWindow") != null, "开发预览复用到时特效");
+            var sparkle = PetAppearance.All.First(p => p.Character.id == "sparkle");
+            Call(pet, "SetAppearance", sparkle);
+            Require(ReferenceEquals(Get(Get(pet, "effectsWindow"), "effect"), sparkle.Character.AlertEffects[0]) &&
+                Get(pet, "reminderPreview") == preview, "开发预览换人时同步换特效");
             Require(!(bool)Get(pet, "reminderShowing") && Get(pet, "reminderOccurrence") == null, "预览不建立真实提醒状态");
             Require(((System.Collections.Generic.List<ReminderEvent>)Get(pet, "reminderEvents")).Count == events, "预览不修改日程数据");
             Require(string.Join(" ", Descendants(preview).OfType<TextBlock>().Select(item => item.Text)).Contains("完成了吗"),

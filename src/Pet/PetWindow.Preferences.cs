@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Globalization;
 using System.Linq;
@@ -6,6 +7,8 @@ using System.Linq;
 internal sealed partial class PetWindow
 {
     private bool settingsExpandedByDefault;
+    private readonly Dictionary<string, string> selectedEffects = new Dictionary<string, string>(StringComparer.Ordinal);
+    private static readonly string[] legacyEffects = { "glow", "cards", "rabbits", "stars" };
     private int reminderVisibleCount = ReminderDialog.DefaultVisibleCount;
     private void LoadPreferences()
     {
@@ -19,8 +22,17 @@ internal sealed partial class PetWindow
             if (values.Length > 2) appearance = characters.Find(values[2]);
             int effectValue;
             if (values.Length > 3 && int.TryParse(values[3], out effectValue) &&
-                effectValue >= 0 && effectValue < AlertEffectsWindow.Labels.Length)
-                alertEffect = (AlertEffect)effectValue;
+                effectValue >= 0 && effectValue < legacyEffects.Length)
+                selectedEffects["sparxie"] = legacyEffects[effectValue];
+            if (values.Length > 14)
+            {
+                foreach (string entry in values[14].Split(','))
+                {
+                    string[] pair = entry.Split('=');
+                    if (pair.Length == 2 && pair[0].Length > 0 && pair[1].Length > 0)
+                        selectedEffects[pair[0]] = pair[1];
+                }
+            }
             int size;
             if (values.Length > 4 && int.TryParse(values[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out size))
                 scalePercent = PetScale.Normalize(size);
@@ -60,12 +72,15 @@ internal sealed partial class PetWindow
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(preferencesPath));
+            string legacy;
+            selectedEffects.TryGetValue("sparxie", out legacy);
             File.WriteAllLines(preferencesPath, new[] { alwaysOnTop.ToString(), playSound.ToString(), appearance.Id,
-                ((int)alertEffect).ToString(), scalePercent.ToString(CultureInfo.InvariantCulture), wheelScalingEnabled.ToString(),
+                Math.Max(0, Array.IndexOf(legacyEffects, legacy)).ToString(CultureInfo.InvariantCulture), scalePercent.ToString(CultureInfo.InvariantCulture), wheelScalingEnabled.ToString(),
                 ((int)defaultDuration.TotalSeconds).ToString(CultureInfo.InvariantCulture), idleAnimationEnabled.ToString(),
                 idleMinimumMinutes.ToString(CultureInfo.InvariantCulture), idleMaximumMinutes.ToString(CultureInfo.InvariantCulture),
                 settingsExpandedByDefault.ToString(), string.Join(",", disabledIdleActions.OrderBy(id => id, StringComparer.Ordinal)), startupEntrance.ToString(),
-                reminderVisibleCount.ToString(CultureInfo.InvariantCulture) });
+                reminderVisibleCount.ToString(CultureInfo.InvariantCulture),
+                string.Join(",", selectedEffects.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)) });
             return true;
         }
         catch (IOException) { }

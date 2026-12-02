@@ -1,4 +1,5 @@
 {
+  "alertEffects": "FireflyAlerts.json",
   "version": 1,
   "id": "firefly",
   "name": "流萤",

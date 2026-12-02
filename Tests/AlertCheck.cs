@@ -37,7 +37,7 @@ internal static class AlertCheck
             cover.Show(); cover.Activate(); Pump(40);
             var sprite = (Image)Get(pet, "sprite");
 
-            foreach (AlertEffect effect in Enum.GetValues(typeof(AlertEffect)))
+            foreach (var effect in PetAppearance.All[0].Character.AlertEffects)
             {
                 Call(pet, "SetEffect", effect);
                 Call(pet, "StartCountdown", TimeSpan.FromHours(4));
@@ -61,7 +61,7 @@ internal static class AlertCheck
                 if (state == "minimized") ShowWindow(Handle(pet), 6);
                 else if (state == "hidden") pet.Hide();
                 else { pet.Left = -10000; pet.Top = -10000; }
-                Pump(30); Expire(pet); CheckRaised(pet, cover, AlertEffect.Stars);
+                Pump(30); Expire(pet); CheckRaised(pet, cover, PetAppearance.All[0].Character.AlertEffects[3]);
                 Rect work = ((PetChatAnchor)Call(pet, "ChatAnchor")).WorkArea;
                 Require(pet.Left >= work.Left && pet.Top >= work.Top && pet.Left + pet.Width <= work.Right + 1 &&
                     pet.Top + pet.Height <= work.Bottom + 1, "Expired character stays within a connected monitor: " + state);
@@ -105,7 +105,7 @@ internal static class AlertCheck
                     if ((int)clock.Elapsed.TotalSeconds % 20 == 0) Console.WriteLine("Long countdown: " + (int)clock.Elapsed.TotalSeconds + "s elapsed");
                 }
                 while (!(bool)Get(pet, "alerting") && clock.Elapsed.TotalSeconds < seconds + 5) Pump(50);
-                CheckRaised(pet, cover, AlertEffect.Stars);
+                CheckRaised(pet, cover, PetAppearance.All[0].Character.AlertEffects[3]);
                 Click(sprite); Pump(250); CheckAcknowledged(pet, cover);
                 Console.WriteLine("PASS actual " + seconds + "-second background countdown and acknowledgement");
             }
@@ -118,7 +118,7 @@ internal static class AlertCheck
         typeof(PetWindow).GetField("deadline", Flags).SetValue(pet, DateTimeOffset.UtcNow.AddSeconds(-1));
         Call(pet, "UpdateCountdown"); Pump(100);
     }
-    static void CheckRaised(PetWindow pet, Window cover, AlertEffect effect)
+    static void CheckRaised(PetWindow pet, Window cover, PetAlertEffect effect)
     {
         Require((bool)Get(pet, "alerting"), "Countdown completed");
         Require(IsWindowVisible(Handle(pet)) && !IsIconic(Handle(pet)), "Character must actually be visible, not only marked Topmost");
@@ -127,7 +127,7 @@ internal static class AlertCheck
             " native=" + ((GetWindowLong(Handle(pet), -20) & 8) != 0) + " above=" + Above(pet, cover));
         Require(!pet.ShowInTaskbar, "Character stays absent from taskbar");
         var effects = Get(pet, "effectsWindow") as Window;
-        if (effect == AlertEffect.Glow) Require(effects == null, "Glow requires no extra window");
+        if (effect.motion == "glow") Require(effects == null, "Glow requires no extra window");
         else Require(effects != null && IsWindowVisible(Handle(effects)) && (GetWindowLong(Handle(effects), -20) & 8) != 0 &&
             Above(effects, pet), "Effect window remains visible above the character: visible=" + (effects != null && IsWindowVisible(Handle(effects))) +
             " topmost=" + (effects != null && (GetWindowLong(Handle(effects), -20) & 8) != 0) + " above=" + (effects != null && Above(effects, pet)));

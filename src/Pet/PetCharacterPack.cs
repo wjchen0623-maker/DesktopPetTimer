@@ -34,6 +34,8 @@ internal sealed class PetCharacterPack
     public CharacterThemeSpec theme { get; set; }
     public string chatPersona { get; set; }
     public string entrance { get; set; }
+    public string alertEffects { get; set; }
+    internal PetAlertEffect[] AlertEffects { get; private set; }
     public Pose[] poses { get; set; }
     internal PetAppearance[] Appearances { get; private set; }
     internal PetEntryMotion Entry { get; private set; }
@@ -47,6 +49,7 @@ internal sealed class PetCharacterPack
         PetPackAssets.Require(pack.chatPersona == null || pack.chatPersona.Length <= 3000, "角色包的聊天性格最多 3000 字。");
         PetPackAssets.Require(pack.poses != null && pack.poses.Length > 0 && pack.poses.Length <= 32, "请提供 1 至 32 个姿态。");
         pack.Assets = assets;
+        pack.AlertEffects = PetAlertEffect.Load(pack);
         if (pack.entrance != null)
         {
             pack.Entry = assets.Json<PetEntryMotion>(pack.entrance);
@@ -57,11 +60,11 @@ internal sealed class PetCharacterPack
         pack.Appearances = pack.poses.Select(p => pack.MakeAppearance(p,ids,actionIds)).ToArray();
         return pack;
     }
-    private static void CheckId(string value)
+    internal static void CheckId(string value)
     {
         PetPackAssets.Require(value != null && Regex.IsMatch(value,@"\A[a-z0-9][a-z0-9-]{0,63}\z"),"无效的角色、姿态或动作 ID：" + value);
     }
-    private static void CheckLabel(string value)
+    internal static void CheckLabel(string value)
     { PetPackAssets.Require(!string.IsNullOrWhiteSpace(value) && value.Length<=80,"缺少名称或名称过长。"); }
     private static bool Unit(double[] v,int n)
     { return v != null && v.Length == n && v.All(x => x >= 0 && x <= 1); }

@@ -1,0 +1,32 @@
+[
+  {
+    "id": "glow",
+    "label": "柔光呼吸",
+    "motion": "glow",
+    "color": "#FC83AD"
+  },
+  {
+    "id": "cards",
+    "label": "扑克牌散射",
+    "motion": "cards",
+    "color": "#EA537D",
+    "suits": ["♥", "♠", "♦", "♣"]
+  },
+  {
+    "id": "rabbits",
+    "label": "兔子玩偶雨",
+    "motion": "rabbits",
+    "color": "#F6A8C5",
+    "image": "Rabbit.png"
+  },
+  {
+    "id": "stars",
+    "label": "星光环绕",
+    "motion": "orbit",
+    "color": "#FFCF73",
+    "accent": "#BE567F",
+    "size": 28,
+    "shape": "M16,2 Q17,12 29,15 Q18,18 16,30 Q14,19 3,16 Q14,13 16,2 Z",
+    "detail": "M16,10 L18,16 16,21 14,16 Z"
+  }
+]
