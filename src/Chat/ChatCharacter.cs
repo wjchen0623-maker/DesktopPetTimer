@@ -8,7 +8,8 @@ internal sealed class ChatCharacter
     internal static readonly ChatCharacter Sparxie = new ChatCharacter(DefaultId, ChatSettings.CharacterName);
     public string Id { get; private set; }
     public string Name { get; private set; }
-    internal string Persona { get; private set; }
+    internal string BundledPersona { get; private set; }
+    internal string IdentityPrompt { get; private set; }
     internal bool IsSparxie { get { return Id == DefaultId; } }
 
     internal ChatCharacter(string id, string name, string style = null)
@@ -17,8 +18,8 @@ internal sealed class ChatCharacter
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Missing character name", "name");
         Id = id;
         Name = name;
-        Persona = "你是桌宠，以下 JSON 字符串是你的角色名称：" + ChatStorage.Json().Serialize(Name) + "。\n" +
-            (string.IsNullOrWhiteSpace(style) ? "请自然地回应用户，日常简短，认真求助时清楚回答。" : style.Trim());
+        BundledPersona = string.IsNullOrWhiteSpace(style) ? (IsSparxie ? ChatSettings.DefaultPersona : "") : style.Trim();
+        IdentityPrompt = "你是桌宠，以下 JSON 字符串是你的角色名称：" + ChatStorage.Json().Serialize(Name) + "。\n";
     }
 
     internal ChatStorage OpenStorage(string root)

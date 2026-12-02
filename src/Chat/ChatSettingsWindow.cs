@@ -19,15 +19,18 @@ internal sealed class ChatSettingsWindow : Window
     private readonly Dictionary<string, CheckBox> proactiveTopics = new Dictionary<string, CheckBox>();
     private readonly TextBox proactiveInterval, proactiveLimit, quietStart, quietEnd, customTopic;
     private readonly IChatModelClient modelClient;
-    private readonly Action<ChatSettings> save;
+    private readonly Action<ChatSettings, string> save;
+    private readonly string legacyPersona;
     private CancellationTokenSource operation;
     private bool closed;
 
-    internal ChatSettingsWindow(ChatSettings settings, IChatModelClient modelClient, Action<ChatSettings> save, bool showDefaultPersona = true)
+    internal ChatSettingsWindow(ChatSettings settings, ChatCharacter character, string defaultPersona,
+        IChatModelClient modelClient, Action<ChatSettings, string> save)
     {
         this.modelClient = modelClient;
         this.save = save;
-        Title = "聊天设置";
+        legacyPersona = settings.Persona;
+        Title = "聊天设置 · " + character.Name;
         Width = 500;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
@@ -54,18 +57,15 @@ internal sealed class ChatSettingsWindow : Window
         availableModels.SelectionChanged += delegate { if (availableModels.SelectedItem != null) modelName.Text = (string)availableModels.SelectedItem; };
         body.Children.Add(availableModels);
         body.Children.Add(ChatUi.Hint("模型列表不可用时可手动填写。测试对话会向接口发送一条简短请求。"));
-        persona = ChatUi.Input(settings.Persona, true, 110);
-        if (showDefaultPersona)
-        {
-            AddHeading(body, "默认性格");
-            System.Windows.Automation.AutomationProperties.SetName(persona, "默认性格");
-            body.Children.Add(persona);
-            var reset = ChatUi.Button("恢复默认人设", delegate { persona.Text = ChatSettings.DefaultPersona; });
-            reset.HorizontalAlignment = HorizontalAlignment.Left;
-            reset.Margin = new Thickness(0, 6, 0, 10);
-            body.Children.Add(reset);
-        }
-        else body.Children.Add(ChatUi.Hint("这个角色的会话性格可在完整聊天的「会话设置」中调整。"));
+        AddHeading(body, "默认性格");
+        persona = ChatUi.Input(defaultPersona, true, 110);
+        persona.MaxLength = ChatSettings.PersonaLimit;
+        System.Windows.Automation.AutomationProperties.SetName(persona, "默认性格");
+        body.Children.Add(persona);
+        var reset = ChatUi.Button("恢复默认人设", delegate { persona.Text = character.BundledPersona; });
+        reset.HorizontalAlignment = HorizontalAlignment.Left;
+        reset.Margin = new Thickness(0, 6, 0, 10);
+        body.Children.Add(reset);
         AddHeading(body, "对话显示");
         mode = new ComboBox { ItemsSource = new[] { "气泡聊天 · 跟随人物", "完整聊天窗口" }, SelectedIndex = settings.FullWindow ? 1 : 0 };
         body.Children.Add(mode);
@@ -167,7 +167,7 @@ internal sealed class ChatSettingsWindow : Window
             !int.TryParse(string.IsNullOrWhiteSpace(hideSeconds.Text) ? "0" : hideSeconds.Text, out hide) ||
             !int.TryParse(timeout.Text, out seconds)) throw new ChatException("历史轮数、停留时间和超时需要填写整数。");
         var settings = new ChatSettings { ServiceUrl = address.Text.Trim(), ApiKey = key.Password.Trim(), Model = modelName.Text.Trim(),
-            Persona = persona.Text.Trim(), HistoryRounds = history, AutoHideSeconds = hide, TimeoutSeconds = seconds, FullWindow = mode.SelectedIndex == 1,
+            Persona = legacyPersona, HistoryRounds = history, AutoHideSeconds = hide, TimeoutSeconds = seconds, FullWindow = mode.SelectedIndex == 1,
             ReminderTopics = reminderTopics.IsChecked == true,
             Proactive = ReadProactive() };
         settings.Validate(false);
@@ -217,7 +217,7 @@ internal sealed class ChatSettingsWindow : Window
 
     private void Save()
     {
-        try { save(Read()); Close(); }
+        try { save(Read(), persona.Text); Close(); }
         catch (Exception e) { status.Text = e is ChatException ? e.Message : "设置未能保存，请检查数据目录是否可写。"; }
     }
 }

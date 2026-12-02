@@ -64,11 +64,11 @@ internal sealed class ChatController : IDisposable
             if (!settings.IsVisible) settings.Show();
             settings.Activate(); return;
         }
-        settings = new ChatSettingsWindow(session.Settings, client, delegate(ChatSettings value)
+        settings = new ChatSettingsWindow(session.Settings, session.Character, session.DefaultPersona, client, delegate(ChatSettings value, string persona)
         {
-            session.SaveSettings(value);
+            session.SaveSettings(value, persona);
             useFull = value.FullWindow;
-        }, session.Character.IsSparxie);
+        });
         settings.Owner = full != null && full.IsVisible ? (Window)full : pet;
         settings.Topmost = anchor().Topmost;
         settings.Closed += delegate

@@ -21,10 +21,20 @@ internal sealed class ChatSession : IDisposable
     private readonly Stopwatch requestClock = new Stopwatch();
     private int generation;
     private bool disposed, historyNeedsSaving;
+    private ChatRoleSettings roleSettings;
     internal event EventHandler Changed;
     internal ChatSettings Settings { get; private set; }
     internal ChatCharacter Character { get; private set; }
-    internal string DefaultPersona { get { return Character.IsSparxie ? Settings.Persona : Character.Persona; } }
+    internal string DefaultPersona
+    {
+        get
+        {
+            // Before a role-local preference exists, preserve the original Sparxie customization.
+            if (roleSettings == null && Character.IsSparxie && Settings.Persona != ChatSettings.DefaultPersona)
+                return Settings.Persona;
+            return (roleSettings == null ? null : roleSettings.Persona) ?? Character.BundledPersona;
+        }
+    }
     internal ChatState State { get; private set; }
     internal string Draft { get; set; }
     internal string DraftStickerId { get; set; }
@@ -62,6 +72,7 @@ internal sealed class ChatSession : IDisposable
         if (Character.Id != storage.CharacterId) throw new ArgumentException("The chat storage belongs to another character.", "storage");
         this.utcNow = utcNow ?? delegate { return DateTimeOffset.UtcNow; };
         Settings = this.sharedStorage.LoadSettings();
+        roleSettings = storage.LoadRoleSettings();
         conversations = storage.LoadConversations();
         Conversations = conversations.AsReadOnly();
         CurrentConversation = FindConversation(storage.LoadActiveConversation()) ?? conversations[0];
@@ -143,11 +154,25 @@ internal sealed class ChatSession : IDisposable
         Notify();
     }
 
-    internal void SaveSettings(ChatSettings settings)
+    internal void SaveSettings(ChatSettings settings, string persona = null)
     {
+        if (persona != null) persona = persona.Trim();
+        if (persona != null && persona.Length > ChatSettings.PersonaLimit) throw new ChatException("默认性格最多 4000 字。");
+        bool changePersona = persona != null && persona != DefaultPersona;
         sharedStorage.SaveSettings(settings);
         Settings = settings.Snapshot();
-        Notify();
+        try
+        {
+            if (changePersona)
+            {
+                var updated = new ChatRoleSettings { Persona = persona.Length == 0 || persona == Character.BundledPersona ? null : persona };
+                storage.SaveRoleSettings(updated);
+                roleSettings = updated;
+            }
+        }
+        catch (IOException) { throw new ChatException("通用聊天设置已保存。默认性格保存失败，请检查角色数据文件夹后重试。"); }
+        catch (UnauthorizedAccessException) { throw new ChatException("通用聊天设置已保存。默认性格保存失败，请检查角色数据文件夹的权限后重试。"); }
+        finally { Notify(); }
     }
 
     internal void SaveConversationPersona(string persona)
@@ -180,7 +205,8 @@ internal sealed class ChatSession : IDisposable
     private ChatSettings ConversationSettings()
     {
         var settings = Settings.Snapshot();
-        settings.Persona = CurrentOptions.Persona ?? DefaultPersona;
+        string persona = CurrentOptions.Persona ?? DefaultPersona;
+        settings.Persona = persona.Length == 0 ? "请自然地回应用户，日常简短，认真求助时清楚回答。" : persona;
         return settings;
     }
 
@@ -339,7 +365,7 @@ internal sealed class ChatSession : IDisposable
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
             {
                 timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
-                var text = await WaitForReply(model.ReplyAsync(settings, ChatContext.BuildOpening(settings, topic), timeout.Token), timeout.Token);
+                var text = await WaitForReply(model.ReplyAsync(settings, ChatContext.BuildOpening(settings, topic, Character.IdentityPrompt), timeout.Token), timeout.Token);
                 text = (text ?? "").Trim();
                 return !timeout.IsCancellationRequested && text.Length > 0 && text.Length <= 160 ? text : null;
             }
@@ -408,7 +434,7 @@ internal sealed class ChatSession : IDisposable
         try
         {
             string reply = await WaitForReply(model.ReplyAsync(settings,
-                ChatContext.Build(settings, history, text, sentAt, TimeZoneInfo.Local, memories, Stickers, stickerId, profile), cancellation.Token), cancellation.Token);
+                ChatContext.Build(settings, history, text, sentAt, TimeZoneInfo.Local, memories, Stickers, stickerId, profile, Character.IdentityPrompt), cancellation.Token), cancellation.Token);
             if (disposed || current != generation) return;
             cancellation.Token.ThrowIfCancellationRequested();
             string replySticker;

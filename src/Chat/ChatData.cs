@@ -101,6 +101,11 @@ internal sealed class ChatConversation
     internal ChatConversation(string id, string title) { Id = id; Title = title; }
 }
 
+internal sealed class ChatRoleSettings
+{
+    public string Persona { get; set; }
+}
+
 internal sealed class ChatConversationOptions
 {
     public string Persona { get; set; }
@@ -233,6 +238,19 @@ internal sealed class ChatStorage
         var stored = settings.Snapshot();
         stored.ProtectedApiKey = ProtectLocalSecret(settings.ApiKey, entropy);
         Write("settings.json", Json().Serialize(stored));
+    }
+
+    internal ChatRoleSettings LoadRoleSettings()
+    {
+        var settings = Read<ChatRoleSettings>("role-settings.json");
+        if (settings != null && (string.IsNullOrWhiteSpace(settings.Persona) || settings.Persona.Length > ChatSettings.PersonaLimit))
+            settings.Persona = null;
+        return settings;
+    }
+
+    internal void SaveRoleSettings(ChatRoleSettings settings)
+    {
+        Write("role-settings.json", Json().Serialize(settings));
     }
 
     internal List<ChatConversation> LoadConversations(bool strict = false)

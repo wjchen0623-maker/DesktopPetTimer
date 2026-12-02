@@ -42,6 +42,7 @@ internal static class ChatCheck
             Await(TestUserProfile());
             TestSparxieStorageMigration();
             Await(TestCharacterChatStorage());
+            Await(TestRoleDefaultPersonas());
             Await(TestSharedMemory());
             Await(TestLongHistoryMemory());
             Await(TestStickers());
@@ -450,6 +451,59 @@ internal static class ChatCheck
             Require(session.History.Count == 2, "A wrong-role sync cannot alter local history");
         }
         Console.WriteLine("PASS stable character storage, shared settings and profile, role backup and synchronization separation");
+    }
+
+    static async Task TestRoleDefaultPersonas()
+    {
+        string folder = Path.Combine(root, "role-personas");
+        var shared = new ChatStorage(folder);
+        var config = Config();
+        const string originalSparxie = "原有火花自定义性格";
+        const string localPersona = "临时角色的自定义性格";
+        const string packPersona = "角色包预填风格";
+        config.Persona = originalSparxie;
+        config.Proactive.Enabled = true;
+        config.Proactive.QuietStartHour = config.Proactive.QuietEndHour = 0;
+        shared.SaveSettings(config);
+        var character = new ChatCharacter("future-role", "临时角色");
+        var role = character.OpenStorage(folder);
+        var model = new ControlledModel();
+        using (var session = new ChatSession(role, model, character: character, sharedStorage: shared))
+        {
+            Require(session.DefaultPersona == "" && (await CaptureSystemMessage(session, model)).Contains(character.Name),
+                "A new role can leave the default blank and still chat under its own identity");
+            session.SaveSettings(session.Settings, "");
+            Require(!File.Exists(Path.Combine(folder, "characters", "role-future-role", "role-settings.json")),
+                "Saving general settings while the default is blank leaves the role open to future bundled defaults");
+            session.SaveSettings(session.Settings, localPersona);
+            string context = await CaptureSystemMessage(session, model);
+            Require(context.Contains(localPersona) && context.Contains(character.Name) && !context.Contains(originalSparxie),
+                "A role-local default and its identity both reach normal chat");
+            session.SaveConversationPersona("当前会话的独立性格");
+            Task<string> opening = session.GenerateOpeningAsync(ChatTopic.Next(session.Settings.Proactive, null), CancellationToken.None);
+            string prompt = model.Messages.Last()[0].content;
+            model.Calls.Last().SetResult("聊点什么？");
+            Require(await opening == "聊点什么？" && prompt.Contains(character.Name) && prompt.Contains("当前会话的独立性格") &&
+                !prompt.Contains(localPersona), "Proactive openings use the current conversation override ahead of the role default");
+        }
+
+        character = new ChatCharacter(character.Id, character.Name, packPersona);
+        using (var session = new ChatSession(role, new ControlledModel(), character: character, sharedStorage: shared))
+        using (var sparxie = new ChatSession(ChatCharacter.Sparxie.OpenStorage(folder), new ControlledModel(), sharedStorage: shared))
+        {
+            Require(session.DefaultPersona == localPersona && sparxie.DefaultPersona == originalSparxie,
+                "Local role overrides survive restart and pack updates while the original Sparxie setting remains independent");
+            session.SaveSettings(session.Settings, character.BundledPersona);
+            sparxie.SaveSettings(sparxie.Settings, ChatCharacter.Sparxie.BundledPersona);
+        }
+        character = new ChatCharacter(character.Id, character.Name, "更新后的默认性格");
+        using (var session = new ChatSession(role, new ControlledModel(), character: character, sharedStorage: shared))
+        using (var sparxie = new ChatSession(ChatCharacter.Sparxie.OpenStorage(folder), new ControlledModel(), sharedStorage: shared))
+        {
+            Require(session.DefaultPersona == character.BundledPersona && sparxie.DefaultPersona == ChatSettings.DefaultPersona,
+                "Reset follows later pack defaults and does not resurrect the original Sparxie customization");
+        }
+        Console.WriteLine("PASS role default persona fallback, isolation, persistence, proactive override and pack updates");
     }
 
     static async Task TestSharedMemory()
@@ -1100,7 +1154,7 @@ internal static class ChatCheck
         Require(duration.Text == "0", "Keep-visible shortcut selects the persistent setting");
         var persona = (TextBox)Get(settings, "persona"); persona.Text = "自定义人设：温和，称呼用户为搭档。";
         Call(settings, "Save"); Pump(40);
-        Require(session.Settings.Persona.StartsWith("自定义人设"), "Settings UI saves persona: " + ((TextBlock)Get(settings, "status")).Text);
+        Require(session.DefaultPersona.StartsWith("自定义人设"), "Settings UI saves persona: " + ((TextBlock)Get(settings, "status")).Text);
         Require(storage.LoadSettings().AutoHideSeconds == 0, "Keep-visible selection is saved");
         controller.Open(); Pump(20);
         request = session.SendAsync("关闭后不要重新弹出来"); Pump(20);
@@ -1232,13 +1286,27 @@ internal static class ChatCheck
         Require(!ReferenceEquals(original, switched) && !window.IsVisible && otherWindow.IsVisible &&
             otherWindow.Title == "和流萤聊天" && session.History.Count == 0 && !session.HasDraft,
             "The full chat picker opens a separate character session and window");
+        switched.OpenSettings(); Pump(25);
+        var settings = (ChatSettingsWindow)Get(switched, "settings");
+        var persona = LogicalDescendants(settings).OfType<TextBox>().Single(item =>
+            System.Windows.Automation.AutomationProperties.GetName(item) == "默认性格");
+        Require(persona.IsVisible && !persona.IsReadOnly && persona.Text == session.Character.BundledPersona,
+            "Firefly has an editable default-persona field, using its own bundled text when available");
+        ClickButton(settings, "展开话题与主动搭话"); Pump(25);
+        Require(((CheckBox)Get(settings, "proactiveEnabled")).IsVisible, "Firefly exposes the proactive controls too");
+        persona.Text = "流萤的本地性格";
+        ClickButton(settings, "保存设置"); Pump(25);
+        Require(!settings.IsVisible && session.DefaultPersona == "流萤的本地性格" &&
+            File.Exists(Path.Combine(chat, "characters", "role-firefly", "role-settings.json")),
+            "Firefly saves its persona from the actual settings window to its own role directory");
         var appearance = (PetAppearance)Get(pet, "appearance");
         var anotherPose = appearance.Character.Appearances.First(item => item.Id != appearance.Id);
         Call(pet, "SetAppearance", anotherPose); Pump(20);
         Require(ReferenceEquals(switched, Get(pet, "chat")), "Switching pose within a character keeps the conversation live");
         PickChatCharacter(otherWindow, ChatCharacter.DefaultId); Pump(40);
         var restored = (ChatSession)Get(Get(pet, "chat"), "session");
-        Require(restored.History.Single().User == "旧火花消息" && restored.Draft == "留在火花的草稿",
+        Require(restored.History.Single().User == "旧火花消息" && restored.Draft == "留在火花的草稿" &&
+            restored.DefaultPersona == restored.Character.BundledPersona,
             "Switching back restores the existing character's history and draft");
         pet.Close(); Pump(25);
         Console.WriteLine("PASS production chat character picker, independent windows, same-role poses and legacy restoration");

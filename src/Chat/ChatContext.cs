@@ -11,9 +11,9 @@ internal static class ChatContext
 
     internal static IList<ChatMessage> Build(ChatSettings settings, IList<ChatTurn> history, string input,
         DateTimeOffset sentAt, TimeZoneInfo zone, IList<string> memories = null, ChatStickerLibrary stickers = null,
-        string inputStickerId = null, ChatUserProfile profile = null)
+        string inputStickerId = null, ChatUserProfile profile = null, string identity = null)
     {
-        string prompt = settings.Persona + "\n你正在桌面宠物中与用户聊天。请直接输出回复正文，不要附加内部分析或动作标记。" +
+        string prompt = identity + settings.Persona + "\n你正在桌面宠物中与用户聊天。请直接输出回复正文，不要附加内部分析或动作标记。" +
             "\n【客户端时间信息】\n本次用户消息发送时的电脑时间：" + LocalTime(sentAt, zone) +
             "；时区：" + zone.Id + "。" +
             "\n以本次电脑时间判断现在；历史消息中的‘今天、明天、今晚’应相对于那条消息的日期理解。" +
@@ -55,9 +55,9 @@ internal static class ChatContext
         return messages;
     }
 
-    internal static IList<ChatMessage> BuildOpening(ChatSettings settings, ChatTopic topic)
+    internal static IList<ChatMessage> BuildOpening(ChatSettings settings, ChatTopic topic, string identity = null)
     {
-        string prompt = settings.Persona + "\n你是桌宠，用户已开启主动搭话。请写一句自然的开场邀请，最多两句、80 个字。" +
+        string prompt = identity + settings.Persona + "\n你是桌宠，用户已开启主动搭话。请写一句自然的开场邀请，最多两句、80 个字。" +
             "只输出要说的话。不要假定用户在做什么、经历了什么或是什么心情，不要声称看见了用户的屏幕。";
         string theme = "话题：" + topic.Label + "。" + topic.Guide;
         if (topic.Id == ChatTopic.CustomId) theme += "\n用户填写的主题内容：" + ChatStorage.Json().Serialize(settings.Proactive.CustomTopic);
