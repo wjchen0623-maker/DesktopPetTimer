@@ -32,6 +32,7 @@ internal static class ReminderWindowCheck
             RunScenario(true);
             RestartKeepsProgress();
             QueueAndCountdown();
+            LivePollAndUnansweredReminder();
             ReminderDuringDraftAndEditing();
             DialogEntryAndFollow();
             ReminderPreview();
@@ -287,6 +288,42 @@ internal static class ReminderWindowCheck
             pet.Close();
             Pump(80);
         }
+    }
+
+    private static void LivePollAndUnansweredReminder()
+    {
+        var pet = OpenPet(NewFolder("live-poll"), false);
+        try
+        {
+            DateTime start = DateTime.Now.AddMinutes(-1);
+            var evt = new ReminderEvent { Title = "核对记录", Level = ReminderLevel.RepeatWithAsk, LeadMinutes = 0,
+                RepeatMinutes = 5, LocalStart = start, LocalEnd = start.AddMinutes(10) };
+            Require(SaveEvent(pet, evt), "通过桌宠的保存入口创建日程");
+            var wait = Stopwatch.StartNew();
+            while (Get(pet, "reminderBubble") == null && wait.Elapsed < TimeSpan.FromSeconds(15)) Pump(50);
+            var bubble = (Window)Get(pet, "reminderBubble");
+            Require(bubble != null && NativeTopmost(bubble), "真实轮询自动展示到期日程");
+            var renamed = evt.Clone();
+            renamed.Title = "核对观测记录";
+            Require(SaveEvent(pet, renamed) && ReminderTextOf(pet).Contains(renamed.Title), "改标题后仍可回应当前事件");
+            long slot = renamed.LastFiredUtcTicks;
+            Call(pet, "CheckRemindersAt", new DateTimeOffset(start.AddMinutes(6)));
+            Require(ReferenceEquals(bubble, Get(pet, "reminderBubble")) && renamed.LastFiredUtcTicks > slot,
+                "未回应时复用当前气泡并展示下一提醒点");
+            Call(pet, "CheckRemindersAt", new DateTimeOffset(start.AddMinutes(11)));
+            Require(((ReminderOccurrence)Get(pet, "reminderOccurrence")).Kind == ReminderOccurrenceKind.Ask,
+                "未回应时照常切换到完成询问");
+            Call(pet, "StartCountdown", TimeSpan.FromMilliseconds(300));
+            Pump(600);
+            Require((bool)Get(pet, "alerting") && bubble.IsVisible, "日程展示期间倒计时独立到期");
+            ClickSprite(pet);
+            Require(renamed.Muted && (bool)Get(pet, "alerting") && Get(pet, "reminderBubble") == null,
+                "第一次点击只确认可见日程");
+            ClickSprite(pet);
+            Require(!(bool)Get(pet, "alerting") && !NativeTopmost(pet), "第二次点击确认倒计时并沉底");
+            Console.WriteLine("PASS 真实轮询、未回应时追提醒和询问、改标题、两个提醒分别确认");
+        }
+        finally { pet.Close(); Pump(80); }
     }
 
     private static void ReminderDuringDraftAndEditing()

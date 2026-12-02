@@ -137,7 +137,7 @@ internal static class ReminderSchedule
         return due;
     }
 
-    private static ReminderOccurrence Build(ReminderEvent evt, ReminderOccurrenceKind kind, DateTimeOffset at,
+    internal static ReminderOccurrence Build(ReminderEvent evt, ReminderOccurrenceKind kind, DateTimeOffset at,
         long reminderSlotTicks, long askSlotTicks, DateTimeOffset now, TimeZoneInfo zone)
     {
         string startClock = evt.LocalStart.ToString("H:mm", CultureInfo.CurrentCulture);

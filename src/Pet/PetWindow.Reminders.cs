@@ -40,33 +40,37 @@ internal sealed partial class PetWindow
     }
 
     /// <summary>到点检查：一次只展示一张卡片，其余排队，确认后再继续。</summary>
-    private void CheckReminders()
+    private void CheckReminders() { CheckRemindersAt(DateTimeOffset.UtcNow); }
+
+    private void CheckRemindersAt(DateTimeOffset now)
     {
         if (reminderStore == null || alerting || pressPoint.HasValue) return;
         // 等待回应时仍检查当前事件的下一次追提醒或完成询问。其他事件在回应后重新取最新到期点。
         var candidates = reminderOccurrence == null ? reminderEvents : new List<ReminderEvent> { reminderOccurrence.Event };
-        var now = DateTimeOffset.UtcNow;
         var due = ReminderSchedule.Evaluate(candidates, now, TimeZoneInfo.Local);
         if (due.Count == 0) return;
         if (reminderPreviewing) CloseReminderPreview();
         if (previewing) StopAlert();
         var occurrence = due[0];
-        if (reminderBubble != null) EndReminder();
         CancelClickGesture();
         reminderOccurrence = occurrence;
         reminderShowing = true;
         RestoreForAlert();
         StartReminderVisuals();
-        var bubble = new ReminderBubbleWindow(occurrence.Heading, occurrence.Message, occurrence.Detail,
-            AcknowledgeReminder, CompleteReminder, SnoozeReminder) { Owner = this, Topmost = true };
-        bubble.Closed += delegate { if (reminderBubble == bubble) { reminderBubble = null; EndReminder(); } };
-        reminderBubble = bubble;
-        PositionBubbleWindow(bubble);
-        bubble.Show();
-        PositionBubbleWindow(bubble);
+        if (reminderBubble == null)
+        {
+            var bubble = new ReminderBubbleWindow(occurrence.Heading, occurrence.Message, occurrence.Detail,
+                AcknowledgeReminder, CompleteReminder, SnoozeReminder) { Owner = this, Topmost = true };
+            bubble.Closed += delegate { if (reminderBubble == bubble) { reminderBubble = null; EndReminder(); } };
+            bubble.SizeChanged += delegate { PositionBubbleWindow(bubble); };
+            reminderBubble = bubble;
+            PositionBubbleWindow(bubble);
+            bubble.Show();
+        }
+        else reminderBubble.SetText(occurrence.Heading, occurrence.Message, occurrence.Detail);
         ApplyLayer(true);
         ReminderSchedule.MarkShown(occurrence.Event, occurrence, now);
-        if (!PersistReminders()) bubble.ShowSaveError(reminderStore.SaveError);
+        if (!PersistReminders()) reminderBubble.ShowSaveError(reminderStore.SaveError);
     }
 
     /// <summary>把提醒气泡放到角色头顶上方；顶部放不下时改到身体下方。</summary>
@@ -98,7 +102,7 @@ internal sealed partial class PetWindow
         var bubble = new ReminderBubbleWindow("日程提醒（预览）", "15:00 要做的整理实验记录完成了吗？",
             "开发预览：不会保存，也不会真正提醒。", CloseReminderPreview, CloseReminderPreview, CloseReminderPreview)
         { Owner = this, Topmost = true };
-        bubble.Closed += delegate { if (reminderPreview == bubble) CloseReminderPreview(); };
+        bubble.Closed += delegate { if (reminderPreview == bubble) { reminderPreview = null; CloseReminderPreview(); } };
         reminderPreview = bubble;
         PositionBubbleWindow(bubble);
         bubble.Show();
@@ -283,7 +287,12 @@ internal sealed partial class PetWindow
         }
         if (reminderOccurrence != null && reminderOccurrence.Event == previous)
         {
-            if (previous.HasSameSchedule(evt) && previous.Title == evt.Title) reminderOccurrence.Event = evt;
+            if (previous.HasSameSchedule(evt))
+            {
+                reminderOccurrence = ReminderSchedule.Build(evt, reminderOccurrence.Kind, reminderOccurrence.Due,
+                    reminderOccurrence.ReminderSlotTicks, reminderOccurrence.AskSlotTicks, DateTimeOffset.UtcNow, TimeZoneInfo.Local);
+                reminderBubble.SetText(reminderOccurrence.Heading, reminderOccurrence.Message, reminderOccurrence.Detail);
+            }
             else EndReminder();
         }
         if (settingsDialog != null) settingsDialog.RefreshReminderSummary();

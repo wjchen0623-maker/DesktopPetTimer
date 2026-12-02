@@ -11,6 +11,7 @@ using System.Windows.Media.Effects;
 internal sealed class ReminderBubbleWindow : Window
 {
     private readonly TextBlock saveError;
+    private readonly TextBlock headingText, messageText, detailText;
     internal ReminderBubbleWindow(string heading, string message, string detail,
         Action acknowledge, Action complete, Action snooze)
     {
@@ -28,36 +29,32 @@ internal sealed class ReminderBubbleWindow : Window
         Resources.MergedDictionaries.Add(AppResources.Theme("DialogTheme.xaml"));
 
         var content = new StackPanel();
-        content.Children.Add(new TextBlock
+        headingText = new TextBlock
         {
-            Text = heading ?? "日程提醒",
             FontSize = 12,
             FontWeight = FontWeights.SemiBold,
             Foreground = (Brush)FindResource("Accent"),
-        });
-        content.Children.Add(new TextBlock
+        };
+        content.Children.Add(headingText);
+        messageText = new TextBlock
         {
-            Text = message ?? "",
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 6, 0, 0),
             Foreground = (Brush)FindResource("Ink"),
             FontSize = 15
-        });
-        if (!string.IsNullOrEmpty(detail))
+        };
+        content.Children.Add(messageText);
+        detailText = new TextBlock
         {
-            content.Children.Add(new TextBlock
-            {
-                Text = detail,
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 4, 0, 0),
-                Foreground = (Brush)FindResource("Muted"),
-                FontSize = 12
-            });
-        }
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0),
+            Foreground = (Brush)FindResource("Muted"), FontSize = 12
+        };
+        content.Children.Add(detailText);
 
         saveError = new TextBlock { Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap,
             Foreground = (Brush)FindResource("Error"), FontSize = 12 };
         content.Children.Add(saveError);
+        SetText(heading, message, detail);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
         var accept = new Button { Content = "收到", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 6, 0), FontSize = 12 };
         accept.SetResourceReference(FrameworkElement.StyleProperty, "PrimaryButton");
@@ -101,5 +98,14 @@ internal sealed class ReminderBubbleWindow : Window
     {
         saveError.Text = "提醒进度未保存。" + reason;
         saveError.Visibility = Visibility.Visible;
+    }
+
+    internal void SetText(string heading, string message, string detail)
+    {
+        headingText.Text = heading;
+        messageText.Text = message;
+        detailText.Text = detail;
+        detailText.Visibility = string.IsNullOrEmpty(detail) ? Visibility.Collapsed : Visibility.Visible;
+        saveError.Visibility = Visibility.Collapsed;
     }
 }
