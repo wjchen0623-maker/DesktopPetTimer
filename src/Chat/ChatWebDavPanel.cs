@@ -18,7 +18,7 @@ internal sealed class ChatWebDavPanel : StackPanel
         this.session = session;
         Visibility = Visibility.Collapsed;
         Margin = new Thickness(0, 6, 0, 4);
-        Children.Add(ChatUi.Hint("选择一个已存在的 WebDAV 文件夹。测试只读取目录信息，点击同步才会传输聊天记录和表情附件。"));
+        Children.Add(ChatUi.Hint("WebDAV 连接 · 全局。选择已存在的文件夹，点击同步时仅传输当前角色的数据。"));
         address = AddField("HTTPS WebDAV 文件夹地址", 2048);
         user = AddField("WebDAV 账号", 256);
         Children.Add(ChatUi.Hint("WebDAV 口令或应用密码"));

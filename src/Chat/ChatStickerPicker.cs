@@ -38,6 +38,7 @@ internal sealed class ChatStickerPicker : StackPanel
         if (allowImport)
         {
             var importButton = ChatUi.Button("导入图片", ChooseImage);
+            importButton.ToolTip = "导入当前角色的聊天表情库";
             importButton.HorizontalAlignment = HorizontalAlignment.Left;
             palette.Children.Add(importButton);
             importForm = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0) };

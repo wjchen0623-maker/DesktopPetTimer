@@ -19,6 +19,7 @@ internal sealed class ChatSettings
     public int HistoryRounds { get; set; }
     public int AutoHideSeconds { get; set; }
     public int TimeoutSeconds { get; set; }
+    public bool DefaultUseUserProfile { get; set; }
     public bool FullWindow { get; set; }
     public ChatProactiveSettings Proactive { get; set; }
     /// <summary>允许聊天用固定句式提到临近的日程事件；不额外申请模型请求。</summary>
@@ -37,6 +38,7 @@ internal sealed class ChatSettings
     {
         ServiceUrl = Model = ApiKey = ProtectedApiKey = "";
         Persona = DefaultPersona;
+        DefaultUseUserProfile = true;
         HistoryRounds = 6;
         AutoHideSeconds = 0;
         TimeoutSeconds = 60;
@@ -117,10 +119,8 @@ internal sealed class ChatRoleSettings
 internal sealed class ChatConversationOptions
 {
     public string Persona { get; set; }
-    public bool UseUserProfile { get; set; }
+    public bool? UseUserProfile { get; set; }
     public bool BlockReminderOpenings { get; set; }
-
-    public ChatConversationOptions() { UseUserProfile = true; }
 }
 
 internal sealed class ChatMessage
@@ -164,11 +164,16 @@ internal sealed class ChatStorage
             FileAccess.ReadWrite, FileShare.None, 65536, FileOptions.DeleteOnClose);
     }
 
-    internal string LoadSyncFolder() { return Read<string>("last-sync-folder.json"); }
+    internal string LoadSyncFolder()
+    {
+        ChatStorageMigration.RestoreSharedSyncSetting(root, "last-sync-folder.json");
+        return Read<string>("last-sync-folder.json");
+    }
     internal void SaveSyncFolder(string directory) { Write("last-sync-folder.json", Json().Serialize(directory)); }
 
     internal ChatWebDavSettings LoadWebDavSettings()
     {
+        ChatStorageMigration.RestoreSharedSyncSetting(root, "webdav-settings.json");
         var settings = Read<ChatWebDavSettings>("webdav-settings.json") ?? new ChatWebDavSettings();
         if (!settings.RememberPassword) return settings;
         try { settings.Password = ReadLocalSecret(settings.ProtectedPassword, webDavEntropy); }
@@ -325,7 +330,7 @@ internal sealed class ChatStorage
     internal ChatConversationOptions LoadConversationOptions(string id)
     {
         string file = ConversationFile(id, "conversation-settings.json");
-        var options = Read<ChatConversationOptions>(file) ?? new ChatConversationOptions { UseUserProfile = !File.Exists(Path.Combine(root, file)) };
+        var options = Read<ChatConversationOptions>(file) ?? new ChatConversationOptions { UseUserProfile = File.Exists(Path.Combine(root, file)) ? (bool?)false : null };
         if (string.IsNullOrWhiteSpace(options.Persona) || options.Persona.Length > ChatSettings.PersonaLimit) options.Persona = null;
         return options;
     }

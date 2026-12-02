@@ -114,6 +114,7 @@ internal sealed partial class PetWindow : Window
         this.preferencesPath = preferencesPath;
         characters = new PetCharacterLibrary(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(preferencesPath)),"Characters"));
         LoadPreferences();
+        lastLooks[appearance.Character.id] = appearance.Id;
         Title = "甜梦计时";
         CharacterTheme.Use(appearance.Character);
         appIcon = CharacterTheme.Current.TrayIcon();
@@ -128,8 +129,8 @@ internal sealed partial class PetWindow : Window
         Topmost = alwaysOnTop;
         ShowActivated = false;
         ShowInTaskbar = false;
-        Left = SystemParameters.WorkArea.Right - Width - 16;
-        Top = SystemParameters.WorkArea.Bottom - Height - 16;
+        Left = Math.Max(SystemParameters.WorkArea.Left, SystemParameters.WorkArea.Right - Width - 16);
+        Top = Math.Max(SystemParameters.WorkArea.Top, SystemParameters.WorkArea.Bottom - Height - 16);
         UseLayoutRounding = true;
 
         art = new Canvas { Width = PetScale.BaseWidth, Height = PetScale.BaseHeight, RenderTransform = motion };
@@ -287,6 +288,7 @@ internal sealed partial class PetWindow : Window
         CancelIdleAnimation();
         selected.Arrange(sprite, screen, digits, 280, 420, 10);
         appearance = selected;
+        lastLooks[selected.Character.id] = selected.Id;
         if (appearanceDialog != null) appearanceDialog.ReflectSelection(selected);
         if (characterChanged)
         {

@@ -64,7 +64,7 @@ internal sealed partial class ReminderDialog : Window
         this.saveQuiet = saveQuiet;
         this.now = now;
 
-        Title = "日程提醒";
+        Title = "日程提醒 · 全局";
         ShowInTaskbar = false;
         Width = 540;
         SizeToContent = SizeToContent.Height;

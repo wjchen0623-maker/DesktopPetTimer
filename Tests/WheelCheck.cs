@@ -42,14 +42,14 @@ internal static class WheelCheck
             Pump(30);
             Call(pet, "StartCountdown", TimeSpan.FromMinutes(5));
             object deadline = Get(pet, "deadline");
-            for (int percent = 30; percent <= 120; percent += 10)
+            for (int percent = 30; percent <= 240; percent += 10)
             {
                 Wheel(pet, 120);
                 Size(pet, percent, "Native wheel up");
             }
             Wheel(pet, 120);
-            Size(pet, 120, "Upper bound");
-            for (int percent = 110; percent >= 20; percent -= 10)
+            Size(pet, 240, "Upper bound");
+            for (int percent = 230; percent >= 20; percent -= 10)
             {
                 Wheel(pet, -120);
                 Size(pet, percent, "Native wheel down");
@@ -73,16 +73,16 @@ internal static class WheelCheck
             Size(pet, 120, "Two detents");
             Wheel(pet, 3000);
             Wheel(pet, -120);
-            Size(pet, 110, "No backlog at maximum");
+            Size(pet, 230, "No backlog at maximum");
             Wheel(pet, 60);
             Call(pet, "SetWheelScalingEnabled", false);
             Wheel(pet, -120);
-            Size(pet, 110, "Disabled wheel passes through");
+            Size(pet, 230, "Disabled wheel passes through");
             Call(pet, "SetWheelScalingEnabled", true);
             Wheel(pet, 60);
-            Size(pet, 110, "Toggle resets fractional detents");
+            Size(pet, 230, "Toggle resets fractional detents");
             Wheel(pet, 60);
-            Size(pet, 120, "Re-enabled wheel accumulates normally");
+            Size(pet, 240, "Re-enabled wheel accumulates normally");
             Console.WriteLine("PASS high-resolution wheel fractions, rapid scrolling, direction reversal and toggle reset");
 
             Call(pet, "SetScalePercent", 100);

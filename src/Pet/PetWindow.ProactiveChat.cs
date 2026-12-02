@@ -60,7 +60,7 @@ internal sealed partial class PetWindow
         if (chat != null && chat.BackupBusy) throw new ChatException("请等当前备份或同步结束后再切换角色。");
         var next = characters.Appearances.FirstOrDefault(item => item.Character.id == id);
         if (next == null) throw new ChatException("这个角色已不可用，请重新打开聊天窗口。");
-        SetAppearance(next);
+        SetAppearance(RememberedLook(next.Character));
         EnsureChatController();
         chat.OpenConversationList();
     }

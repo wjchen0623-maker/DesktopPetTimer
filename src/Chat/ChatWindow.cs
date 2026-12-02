@@ -59,7 +59,7 @@ internal sealed class ChatWindow : Window
         if (characters != null && characters.Count > 1 && selectCharacter != null)
             body.Children.Add(CharacterPicker(characters, selectCharacter));
         backupPanel = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 10) };
-        backupPanel.Children.Add(ChatUi.Hint("备份包含对话、草稿和用到的表情。同步同一个中转目录可以合并两端的已发送记录。"));
+        backupPanel.Children.Add(ChatUi.Hint("备份和同步只包含当前角色的聊天数据。同步目录和 WebDAV 连接由所有角色共用。"));
         var transfer = new WrapPanel();
         transfer.Children.Add(ChatUi.Button("打开聊天记录文件夹", OpenHistoryFolder));
         transfer.Children.Add(ChatUi.Button("导出备份", ExportBackup, true));
@@ -233,7 +233,14 @@ internal sealed class ChatWindow : Window
         string directory;
         using (var picker = new Forms.FolderBrowserDialog { Description = "选择用于交换聊天同步包的中转文件夹", ShowNewFolderButton = true })
         {
-            if (Directory.Exists(session.LastSyncFolder)) picker.SelectedPath = session.LastSyncFolder;
+            try
+            {
+                string previous = session.LastSyncFolder;
+                if (Directory.Exists(previous)) picker.SelectedPath = previous;
+            }
+            catch (IOException) { backupFeedback.Text = "未能读取上次的目录，请重新选择。"; }
+            catch (UnauthorizedAccessException) { backupFeedback.Text = "无法访问上次的目录，请重新选择。"; }
+            catch (ChatException e) { backupFeedback.Text = e.Message; }
             if (picker.ShowDialog(new FormsOwner(this)) != Forms.DialogResult.OK) return;
             directory = picker.SelectedPath;
         }

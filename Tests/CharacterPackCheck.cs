@@ -81,6 +81,13 @@ internal static class CharacterPackCheck
                 }
             }
         });
+        Gallery(pet, delegate(AppearanceDialog dialog)
+        {
+            var roles = (ComboBox)Get(dialog, "character");
+            var first = PetAppearance.All[0].Character;
+            roles.SelectedItem = first;
+            Require(Get(pet,"appearance") == first.Appearances.Last(), "Gallery remembers the last pose of each role");
+        });
         Require(deadline.Equals(Get(pet,"deadline")),"Switching bundled roles preserves the countdown");
         Gallery(pet,delegate(AppearanceDialog dialog)
         {
@@ -150,6 +157,10 @@ internal static class CharacterPackCheck
         Require(ReferenceEquals(shift,screen.RenderTransform) && Math.Abs(shift.Y - .84*sprite.Height)<.01,"Digits and artwork share the exact entry offset");
         animator.Cancel();
         Require(shift.X==0 && shift.Y==0 && ReferenceEquals(sprite.Source,selected.Image) && !animator.PlayNow(),"Disabled selections survive update and restart");
+        var firstRole = PetAppearance.All[0].Character;
+        Call(pet, "SelectChatCharacter", firstRole.id);
+        Require(Get(pet, "appearance") == firstRole.Appearances.Last(), "Chat role picker restores the saved pose after restart");
+        Call(pet, "SetAppearance", selected);
         Require((bool)Call(pet,"PlayEntrance"),"Entrance can be replayed");
         Pump(clip.Duration+120);
         Require(!animator.IsPlaying && shift.Y==0 && ReferenceEquals(sprite.Source,selected.Image),"Natural entrance returns to standing");

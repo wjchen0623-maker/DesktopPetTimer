@@ -15,14 +15,16 @@ internal sealed class AppearanceDialog : Window
     private readonly TextBlock digits;
     private readonly Action<PetAppearance> apply;
     private readonly PetCharacterLibrary library;
+    private readonly Func<PetCharacterPack, PetAppearance> rememberedLook;
     private readonly TextBlock packageStatus;
     private bool populating;
     private IEnumerable<PetAppearance> Looks { get { return library == null ? PetAppearance.All : library.Appearances; } }
 
     internal AppearanceDialog(PetAppearance current, Action<PetAppearance> apply, PetCharacterLibrary library = null,
-        bool startup = false, Func<bool,bool> setStartup = null)
+        bool startup = false, Func<bool,bool> setStartup = null, Func<PetCharacterPack, PetAppearance> rememberedLook = null)
     {
         this.apply = apply;
+        this.rememberedLook = rememberedLook ?? (pack => pack.Appearances[0]);
         this.library = library;
         Title = "形象与表情";
         Width = 400;
@@ -82,7 +84,7 @@ internal sealed class AppearanceDialog : Window
         });
         form.Children.Add(new TextBlock
         {
-            Text = "选择后立即切换，当前倒计时会继续。",
+            Text = "每个角色单独记住立绘和姿势。切换时倒计时继续。",
             FontSize = 12,
             Foreground = (Brush)FindResource("Muted"),
             Margin = new Thickness(0, 6, 0, 12)
@@ -92,7 +94,7 @@ internal sealed class AppearanceDialog : Window
         form.Children.Add(packageStatus);
         if (setStartup != null)
         {
-            var entry = new CheckBox { Content = "启动时播放当前角色的入场动作", IsChecked = startup, Margin = new Thickness(0,0,0,12) };
+            var entry = new CheckBox { Content = "启动时播放角色入场动作 · 全局", IsChecked = startup, Margin = new Thickness(0,0,0,12) };
             entry.Click += delegate
             {
                 bool requested = entry.IsChecked == true;
@@ -109,7 +111,7 @@ internal sealed class AppearanceDialog : Window
         character.SelectionChanged += delegate
         {
             var pack = character.SelectedItem as PetCharacterPack;
-            if (!populating && pack != null) Select(pack.Appearances[0]);
+            if (!populating && pack != null) Select(this.rememberedLook(pack));
         };
         style.SelectionChanged += delegate
         {
@@ -157,7 +159,7 @@ internal sealed class AppearanceDialog : Window
         {
             var old = expression.SelectedItem as PetAppearance;
             var pack = library.Import(path);
-            Select(pack.Appearances.FirstOrDefault(p => old != null && p.Id == old.Id) ?? pack.Appearances[0]);
+            Select(pack.Appearances.FirstOrDefault(p => old != null && p.Id == old.Id) ?? rememberedLook(pack));
             Status("已载入「" + pack.name + "」。");
             return true;
         }

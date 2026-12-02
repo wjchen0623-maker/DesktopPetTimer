@@ -41,6 +41,7 @@ internal static class ChatCheck
             Await(TestConversationPersonas());
             Await(TestUserProfile());
             TestSparxieStorageMigration();
+            Await(TestSharedPreferences());
             Await(TestCharacterChatStorage());
             Await(TestRoleDefaultPersonas());
             Await(TestSharedMemory());
@@ -316,14 +317,14 @@ internal static class ChatCheck
         using (var session = new ChatSession(storage, model))
         {
             var context = await CaptureSystemMessage(session, model);
-            Require(session.CurrentOptions.UseUserProfile && context.Contains("旧设置保留性格") &&
+            Require(session.UsesUserProfile && context.Contains("旧设置保留性格") &&
                 !context.Contains("【用户确认的基础画像】"), "Legacy settings gain the default and an empty profile adds no context");
             session.SaveUserProfile(new ChatUserProfile { Interests = interest, Communication = "先看结论" });
             session.SaveConversationPersona("独立性格");
             context = await CaptureSystemMessage(session, model);
             Require(context.Contains(interest) && context.Contains("独立性格"), "The default profile and persona are separate context inputs");
             session.CreateConversation();
-            Require(session.CurrentOptions.UseUserProfile && (await CaptureSystemMessage(session, model)).Contains(interest),
+            Require(session.UsesUserProfile && (await CaptureSystemMessage(session, model)).Contains(interest),
                 "A new conversation uses the current profile by default");
             session.SetUserProfileEnabled(false);
             session.SaveUserProfile(new ChatUserProfile { Interests = update });
@@ -391,6 +392,59 @@ internal static class ChatCheck
         Console.WriteLine("PASS Spark role-directory migration, preservation, idempotence and collision preflight");
     }
 
+    static async Task TestSharedPreferences()
+    {
+        string folder = Path.Combine(output, "shared-prefs");
+        string exchange = Directory.CreateDirectory(Path.Combine(folder, "exchange")).FullName;
+        var shared = new ChatStorage(folder);
+        var a = ChatCharacter.Sparxie.OpenStorage(folder);
+        var firefly = new ChatCharacter("firefly", "流萤");
+        var b = firefly.OpenStorage(folder);
+        a.SaveWebDavSettings(new ChatWebDavSettings { Address = "https://example.test/old", UserName = "old" });
+        b.SaveWebDavSettings(new ChatWebDavSettings { Address = "https://example.test/new", UserName = "new",
+            RememberPassword = true, Password = "fixture-only" });
+        File.SetLastWriteTimeUtc(Path.Combine(folder, "characters", "role-sparxie", "webdav-settings.json"), DateTime.UtcNow.AddDays(-2));
+        a.SaveSyncFolder(exchange);
+        var config = Config();
+        config.DefaultUseUserProfile = false;
+        shared.SaveSettings(config);
+        shared.SaveUserProfile(new ChatUserProfile { Interests = "画像开关探针" });
+        using (var first = new ChatSession(a, new ControlledModel(), sharedStorage: shared))
+        {
+            Require(first.LoadWebDavSettings().UserName == "new" && first.LoadWebDavSettings().Password == "fixture-only" &&
+                first.LastSyncFolder == exchange, "Shared sync choices import the newest saved value independently");
+            first.SaveWebDavSettings(new ChatWebDavSettings { Address = "https://example.test/edit", UserName = "updated" });
+            exchange = Directory.CreateDirectory(Path.Combine(folder, "new-exchange")).FullName;
+            await first.SyncFolderAsync(exchange);
+            Require(!first.UsesUserProfile, "New role inherits a disabled global profile");
+            first.SetUserProfileEnabled(true);
+            Require(first.UsesUserProfile, "A conversation can explicitly enable its profile");
+        }
+        ChatCharacter.Sparxie.OpenStorage(folder);
+        var model = new ControlledModel();
+        using (var second = new ChatSession(b, model, character: firefly, sharedStorage: shared))
+        {
+            Require(second.LoadWebDavSettings().UserName == "updated" && second.LastSyncFolder == exchange &&
+                string.IsNullOrEmpty(second.LoadWebDavSettings().Password) && second.History.Count == 0,
+                "A second role sees shared sync settings, with its own empty history");
+            Require(!(await CaptureSystemMessage(second, model)).Contains("画像开关探针"), "Global off excludes the profile from the request");
+            config.DefaultUseUserProfile = true;
+            second.SaveSettings(config);
+            Require((await CaptureSystemMessage(second, model)).Contains("画像开关探针"), "Inherited conversations follow subsequent global changes");
+            second.SetUserProfileEnabled(false);
+            Require(!(await CaptureSystemMessage(second, model)).Contains("画像开关探针"), "Explicit off overrides global on");
+            second.SetUserProfileEnabled(null);
+            Require(second.UsesUserProfile && !second.CurrentOptions.UseUserProfile.HasValue, "Following the default clears a prior override");
+            second.CreateConversation();
+            Require(second.UsesUserProfile && !second.CurrentOptions.UseUserProfile.HasValue, "New conversations start in inherit mode");
+            config.DefaultUseUserProfile = false;
+            second.SaveSettings(config);
+        }
+        using (var first = new ChatSession(a, new ControlledModel(), sharedStorage: shared))
+            Require(first.UsesUserProfile && !first.Settings.DefaultUseUserProfile, "Returning to the first role restores its explicit choice");
+        Console.WriteLine("PASS shared sync migration and edits, isolated histories, global profile inheritance and three-way overrides");
+    }
+
     static async Task TestCharacterChatStorage()
     {
         string folder = Path.Combine(root, "character-chat");
@@ -438,7 +492,7 @@ internal static class ChatCheck
         var revision = new ChatCharacter(character.Id, "更新后的测试角色");
         using (var session = new ChatSession(revision.OpenStorage(folder), new ControlledModel(), character: revision, sharedStorage: shared))
         {
-            Require(session.History.Count == 2 && session.CurrentOptions.UseUserProfile && session.Memory.Notes.Count == 1 &&
+            Require(session.History.Count == 2 && session.UsesUserProfile && session.Memory.Notes.Count == 1 &&
                 session.PrepareCurrentHistoryFolder() == Path.Combine(folder, "characters", "role-test-imported"),
                 "A role revision with the same stable ID reopens the same local data");
             File.Copy(legacyPack, rolePack, true);
@@ -1209,12 +1263,13 @@ internal static class ChatCheck
         ClickButton(options, "编辑用户画像");
         ((TextBox)Get(options, "preferredName")).Text = "搭档";
         ClickButton(options, "保存用户画像");
-        var useProfile = (CheckBox)Get(options, "useProfile");
-        Require(session.CurrentOptions.UseUserProfile && session.UserProfile.PreferredName == "搭档",
+        var useProfile = (ComboBox)Get(options, "useProfile");
+        Require(session.UsesUserProfile && session.UserProfile.PreferredName == "搭档",
             "The profile saved from the window applies by default");
-        useProfile.IsChecked = false;
-        useProfile.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Require(!session.CurrentOptions.UseUserProfile, "The active conversation can turn off the profile from its settings");
+        useProfile.SelectedIndex = 2;
+        Require(!session.UsesUserProfile, "The active conversation can turn off the profile from its settings");
+        useProfile.SelectedIndex = 0;
+        Require(session.UsesUserProfile && !session.CurrentOptions.UseUserProfile.HasValue, "The UI restores global inheritance");
         ClickButton(conversationWindow, "返回聊天");
         ClickButton(conversationWindow, "共享记忆"); Pump(20);
         var memory = (ChatMemoryPanel)Get(conversationWindow, "memory");
@@ -1303,6 +1358,7 @@ internal static class ChatCheck
             "Firefly has an editable default-persona field, using its own bundled text when available");
         ClickButton(settings, "展开话题与主动搭话"); Pump(25);
         Require(((CheckBox)Get(settings, "proactiveEnabled")).IsVisible, "Firefly exposes the proactive controls too");
+        ((CheckBox)Get(settings, "defaultUseProfile")).IsChecked = false;
         persona.Text = "流萤的本地性格";
         ClickButton(settings, "保存设置"); Pump(25);
         Require(!settings.IsVisible && session.DefaultPersona == "流萤的本地性格" &&
@@ -1314,6 +1370,8 @@ internal static class ChatCheck
         Require(ReferenceEquals(switched, Get(pet, "chat")), "Switching pose within a character keeps the conversation live");
         PickChatCharacter(otherWindow, ChatCharacter.DefaultId); Pump(40);
         var restored = (ChatSession)Get(Get(pet, "chat"), "session");
+        Require(!restored.UsesUserProfile && !restored.Settings.DefaultUseUserProfile,
+            "The global profile switch in Firefly's settings applies when returning to Sparxie");
         Require(restored.History.Single().User == "旧火花消息" && restored.Draft == "留在火花的草稿" &&
             restored.DefaultPersona == restored.Character.BundledPersona,
             "Switching back restores the existing character's history and draft");

@@ -7,7 +7,10 @@ internal sealed class ChatConversationPanel : ScrollViewer
 {
     private readonly ChatSession session;
     private readonly TextBox persona;
-    private readonly CheckBox useProfile, allowReminders;
+    private readonly ComboBox useProfile;
+    private readonly ComboBoxItem inheritProfile = new ComboBoxItem();
+    private readonly CheckBox allowReminders;
+    private bool refreshing;
     private readonly StackPanel profileEditor;
     private readonly TextBox preferredName, interests, communication;
     private readonly TextBlock feedback;
@@ -20,7 +23,7 @@ internal sealed class ChatConversationPanel : ScrollViewer
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         var body = new StackPanel();
         Content = body;
-        body.Children.Add(ChatUi.Hint("填写这个会话里桌宠的说话方式。留空时使用默认性格。"));
+        body.Children.Add(ChatUi.Hint("当前会话的性格，留空时沿用角色默认性格。"));
         persona = ChatUi.Input("", true, 90);
         persona.MaxLength = ChatSettings.PersonaLimit;
         System.Windows.Automation.AutomationProperties.SetName(persona, "本会话的性格");
@@ -29,13 +32,16 @@ internal sealed class ChatConversationPanel : ScrollViewer
         actions.Children.Add(ChatUi.Button("保存性格", delegate { Save(persona.Text); }, true));
         actions.Children.Add(ChatUi.Button("使用默认性格", delegate { Save(null); }));
         body.Children.Add(actions);
-        useProfile = new CheckBox { Content = "本会话使用用户画像", Margin = new Thickness(0, 8, 0, 2) };
-        useProfile.Click += delegate
+        body.Children.Add(ChatUi.Hint("用户画像 · 当前会话"));
+        useProfile = new ComboBox { Margin = new Thickness(0, 2, 0, 2),
+            ItemsSource = new object[] { inheritProfile, "始终使用", "始终关闭" } };
+        System.Windows.Automation.AutomationProperties.SetName(useProfile, "本会话使用用户画像");
+        useProfile.SelectionChanged += delegate
         {
-            bool enabled = useProfile.IsChecked == true;
-            TrySave(delegate { session.SetUserProfileEnabled(enabled); },
-                enabled ? "本会话已启用用户画像。" : "本会话已关闭用户画像。");
-            useProfile.IsChecked = session.CurrentOptions.UseUserProfile;
+            if (refreshing || useProfile.SelectedIndex < 0) return;
+            bool? choice = useProfile.SelectedIndex == 0 ? (bool?)null : useProfile.SelectedIndex == 1;
+            TrySave(delegate { session.SetUserProfileEnabled(choice); }, "已保存本会话的画像设置。");
+            RefreshProfileChoice();
         };
         body.Children.Add(useProfile);
         allowReminders = new CheckBox { Content = "允许日程邀请进入本会话（接受后写入）", Margin = new Thickness(0, 4, 0, 2) };
@@ -45,7 +51,7 @@ internal sealed class ChatConversationPanel : ScrollViewer
             allowReminders.IsChecked = !session.CurrentOptions.BlockReminderOpenings;
         };
         body.Children.Add(allowReminders);
-        body.Children.Add(ChatUi.Hint("会话默认使用用户画像，可在这里关闭。已填写的画像会随启用会话的普通消息发给模型。"));
+        body.Children.Add(ChatUi.Hint("画像内容全局共用。启用后，画像会随本会话的普通消息发给模型。"));
         var editProfile = ChatUi.Button("编辑用户画像", ToggleProfile);
         editProfile.HorizontalAlignment = HorizontalAlignment.Left;
         body.Children.Add(editProfile);
@@ -64,14 +70,26 @@ internal sealed class ChatConversationPanel : ScrollViewer
 
     internal void ShowCurrent()
     {
+        inheritProfile.Content = session.Settings.DefaultUseUserProfile ? "跟随全局（已开启）" : "跟随全局（已关闭）";
         if (!string.Equals(conversationId, session.CurrentConversation.Id, StringComparison.Ordinal))
         {
             conversationId = session.CurrentConversation.Id;
             allowReminders.IsChecked = !session.CurrentOptions.BlockReminderOpenings;
             persona.Text = session.CurrentOptions.Persona ?? "";
-            useProfile.IsChecked = session.CurrentOptions.UseUserProfile;
+            RefreshProfileChoice();
             feedback.Text = "";
         }
+    }
+
+    private void RefreshProfileChoice()
+    {
+        refreshing = true;
+        try
+        {
+            bool? value = session.CurrentOptions.UseUserProfile;
+            useProfile.SelectedIndex = !value.HasValue ? 0 : value.Value ? 1 : 2;
+        }
+        finally { refreshing = false; }
     }
 
     private void Save(string value)

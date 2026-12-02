@@ -12,7 +12,7 @@ internal sealed class IdleAnimationSettingsPanel : StackPanel
     private readonly TextBox minimum, maximum;
     private readonly TextBlock status;
     private readonly StackPanel choices = new StackPanel();
-    private readonly Expander actionGroup = new Expander { Header = "参与自动播放的动作", Margin = new Thickness(0, 5, 0, 0) };
+    private readonly Expander actionGroup = new Expander { Header = "参与自动播放的动作 · 当前角色", Margin = new Thickness(0, 5, 0, 0) };
     private readonly Func<bool, bool> changeEnabled;
     private readonly Func<int, int, bool> saveInterval;
     private bool enabled;

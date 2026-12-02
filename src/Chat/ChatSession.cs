@@ -49,12 +49,13 @@ internal sealed class ChatSession : IDisposable
     internal ChatStickerLibrary Stickers { get; private set; }
     internal ChatConversation CurrentConversation { get; private set; }
     internal ChatConversationOptions CurrentOptions { get; private set; }
+    internal bool UsesUserProfile { get { return CurrentOptions.UseUserProfile ?? Settings.DefaultUseUserProfile; } }
     internal ChatUserProfile UserProfile { get; private set; }
     internal IList<ChatConversation> Conversations { get; private set; }
     internal IList<ChatTurn> History { get { return historyView; } }
     internal bool Busy { get { return State == ChatState.Waiting; } }
     internal bool BackupBusy { get; private set; }
-    internal string LastSyncFolder { get; private set; }
+    internal string LastSyncFolder { get { return sharedStorage.LoadSyncFolder(); } }
     internal bool HasDraft { get { return !string.IsNullOrWhiteSpace(Draft) || !string.IsNullOrEmpty(DraftStickerId); } }
     internal int RequestVersion { get { return generation; } }
     internal TimeSpan WaitElapsed { get { return Busy ? requestClock.Elapsed : TimeSpan.Zero; } }
@@ -83,7 +84,6 @@ internal sealed class ChatSession : IDisposable
         Memory = new ChatMemoryLibrary(storage);
         UserProfile = this.sharedStorage.LoadUserProfile();
         Stickers = new ChatStickerLibrary(storage);
-        LastSyncFolder = storage.LoadSyncFolder();
         Notice = storage.Notice ?? this.sharedStorage.Notice;
         State = ChatState.Ready;
     }
@@ -182,7 +182,7 @@ internal sealed class ChatSession : IDisposable
         SaveConversationOptions(persona.Length == 0 ? null : persona, CurrentOptions.UseUserProfile);
     }
 
-    internal void SetUserProfileEnabled(bool enabled)
+    internal void SetUserProfileEnabled(bool? enabled)
     {
         SaveConversationOptions(CurrentOptions.Persona, enabled);
     }
@@ -192,7 +192,7 @@ internal sealed class ChatSession : IDisposable
         SaveConversationOptions(CurrentOptions.Persona, CurrentOptions.UseUserProfile, !enabled);
     }
 
-    private void SaveConversationOptions(string persona, bool enabled, bool? blockReminderOpenings = null)
+    private void SaveConversationOptions(string persona, bool? enabled, bool? blockReminderOpenings = null)
     {
         var options = new ChatConversationOptions { Persona = persona, UseUserProfile = enabled,
             BlockReminderOpenings = blockReminderOpenings ?? CurrentOptions.BlockReminderOpenings };
@@ -244,7 +244,7 @@ internal sealed class ChatSession : IDisposable
                 using (var transport = new ChatFolderSyncTransport(directory, storage.CharacterId))
                 {
                     var result = new ChatSyncService(storage).Synchronize(transport);
-                    storage.SaveSyncFolder(directory);
+                    sharedStorage.SaveSyncFolder(directory);
                     return result;
                 }
             });
@@ -256,8 +256,8 @@ internal sealed class ChatSession : IDisposable
         }
     }
 
-    internal ChatWebDavSettings LoadWebDavSettings() { return storage.LoadWebDavSettings(); }
-    internal void SaveWebDavSettings(ChatWebDavSettings settings) { storage.SaveWebDavSettings(settings); }
+    internal ChatWebDavSettings LoadWebDavSettings() { return sharedStorage.LoadWebDavSettings(); }
+    internal void SaveWebDavSettings(ChatWebDavSettings settings) { sharedStorage.SaveWebDavSettings(settings); }
 
     internal async Task CheckWebDavAsync(ChatWebDavSettings settings)
     {
@@ -323,7 +323,6 @@ internal sealed class ChatSession : IDisposable
             Stickers = stickers;
             if (reloadHistory)
             {
-                LastSyncFolder = storage.LoadSyncFolder();
                 history.Clear();
                 history.AddRange(updatedHistory);
             }
@@ -430,7 +429,7 @@ internal sealed class ChatSession : IDisposable
         }
         DateTimeOffset sentAt = utcNow().ToUniversalTime();
         var memories = Memory.ForConversation(CurrentConversation.Id);
-        var profile = CurrentOptions.UseUserProfile ? UserProfile : null;
+        var profile = UsesUserProfile ? UserProfile : null;
         int current = ++generation;
         var cancellation = new CancellationTokenSource();
         pending = cancellation;

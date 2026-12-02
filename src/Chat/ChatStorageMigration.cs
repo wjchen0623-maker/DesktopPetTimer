@@ -8,8 +8,7 @@ internal static class ChatStorageMigration
     private static readonly string[] RoleFiles =
     {
         "history.json", "draft.json", "draft.txt", "title.json", "conversation-settings.json", "sync-state.json",
-        "default-transfer-id.json", "active-conversation.json", "shared-memory.json", "last-sync-folder.json",
-        "webdav-settings.json", "chat-backup.lock"
+        "default-transfer-id.json", "active-conversation.json", "shared-memory.json", "chat-backup.lock"
     };
     private static readonly string[] RoleFolders = { "conversations", "stickers" };
 
@@ -42,6 +41,28 @@ internal static class ChatStorageMigration
                 }
             }
         }
+    }
+
+    // Preserve existing global values. For split layouts, import the most recently saved
+    // copy of each preference independently. The encrypted password stays encrypted.
+    internal static void RestoreSharedSyncSetting(string root, string name)
+    {
+        string target = Path.Combine(root, name);
+        string roles = Path.Combine(root, "characters");
+        if (File.Exists(target) || !Directory.Exists(roles)) return;
+        var source = Directory.EnumerateDirectories(roles, "role-*")
+            .Select(folder => new FileInfo(Path.Combine(folder, name))).Where(file => file.Exists)
+            .OrderByDescending(file => file.LastWriteTimeUtc).ThenBy(file => file.FullName, StringComparer.Ordinal)
+            .FirstOrDefault();
+        if (source == null) return;
+        string pending = Path.Combine(root, Guid.NewGuid().ToString("N") + ".tmp");
+        try
+        {
+            File.Copy(source.FullName, pending);
+            try { File.Move(pending, target); }
+            catch (IOException) { if (!File.Exists(target)) throw; }
+        }
+        finally { if (File.Exists(pending)) File.Delete(pending); }
     }
 
     private static IEnumerable<string> LegacyEntries(string root)

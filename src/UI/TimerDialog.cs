@@ -67,6 +67,10 @@ internal sealed class TimerDialog : Window
         ShowInTaskbar = false;
         var form = new StackPanel { Margin = new Thickness(16, 12, 16, 14) };
         var settings = new StackPanel();
+        var scopeHint = new TextBlock { Text = "计时、显示、提示音和动画间隔全局共用。特效与动作按角色保存。",
+            TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 2, 0, 4) };
+        scopeHint.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        settings.Children.Add(scopeHint);
         DialogTheme.Apply(this, form, true);
         // Presets are temporarily hidden. Define TIMER_PRESETS to restore this optional section.
 #if TIMER_PRESETS
@@ -172,7 +176,7 @@ internal sealed class TimerDialog : Window
                 IsSnapToTickEnabled = true, IsMoveToPointEnabled = true,
                 TickPlacement = TickPlacement.BottomRight,
                 Value = PetScale.Normalize(scalePercent),
-                ToolTip = "20%–120%，每档 10%；人物与特效同步缩放。"
+                ToolTip = "20%–240%，每档 10%。人物与特效同步缩放。"
             };
             System.Windows.Automation.AutomationProperties.SetName(sizeSlider, "人物大小百分比");
             sizeSlider.ValueChanged += delegate
@@ -190,7 +194,7 @@ internal sealed class TimerDialog : Window
         var layer = new ComboBox { SelectedIndex = alwaysOnTop ? 0 : 1 };
         layer.Items.Add("始终置顶");
         layer.Items.Add("保持底层");
-        layer.ToolTip = "置顶时显示在其他应用上方；底层时允许其他应用遮挡。";
+        layer.ToolTip = "所有角色共用此设置。置顶时显示在其他应用上方。";
         System.Windows.Automation.AutomationProperties.SetName(layer, "桌宠显示位置");
         layer.SelectedIndex = alwaysOnTop ? 0 : 1;
         layer.SelectionChanged += delegate { changeLayer(layer.SelectedIndex == 0); };

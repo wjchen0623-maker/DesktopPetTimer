@@ -22,7 +22,7 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         var body = new StackPanel();
         Content = body;
-        body.Children.Add(ChatUi.Hint("喜欢的称呼、习惯等可以保存成记忆。发送消息时，当前对话勾选的记忆会随消息交给模型，即使原话已超出近期聊天。"));
+        body.Children.Add(ChatUi.Hint("此记忆库属于当前角色。勾选的记忆只随当前会话的消息发送给模型。"));
         var addRow = new DockPanel { Margin = new Thickness(0, 2, 0, 4) };
         var actions = new StackPanel { Margin = new Thickness(6, 0, 0, 0) };
         var add = ChatUi.Button("添加记忆", delegate { Add(null); });
@@ -102,7 +102,7 @@ internal sealed class ChatMemoryPanel : ScrollViewer
 
     private void Remove(string id)
     {
-        if (!DialogTheme.Message(Window.GetWindow(this), "删除记忆", "从所有对话的共享记忆中删除这条内容？", "删除")) return;
+        if (!DialogTheme.Message(Window.GetWindow(this), "删除记忆", "从当前角色的所有对话中删除这条记忆？", "删除")) return;
         if (TryUpdate(delegate { library.Remove(id); })) RefreshNotes();
     }
 

@@ -8,6 +8,7 @@ internal sealed partial class PetWindow
 {
     private bool settingsExpandedByDefault;
     private readonly Dictionary<string, string> selectedEffects = new Dictionary<string, string>(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> lastLooks = new Dictionary<string, string>(StringComparer.Ordinal);
     private static readonly string[] legacyEffects = { "glow", "cards", "rabbits", "stars" };
     private int reminderVisibleCount = ReminderDialog.DefaultVisibleCount;
     private void LoadPreferences()
@@ -24,15 +25,8 @@ internal sealed partial class PetWindow
             if (values.Length > 3 && int.TryParse(values[3], out effectValue) &&
                 effectValue >= 0 && effectValue < legacyEffects.Length)
                 selectedEffects["sparxie"] = legacyEffects[effectValue];
-            if (values.Length > 14)
-            {
-                foreach (string entry in values[14].Split(','))
-                {
-                    string[] pair = entry.Split('=');
-                    if (pair.Length == 2 && pair[0].Length > 0 && pair[1].Length > 0)
-                        selectedEffects[pair[0]] = pair[1];
-                }
-            }
+            if (values.Length > 14) ReadRoleChoices(values[14], selectedEffects);
+            if (values.Length > 15) ReadRoleChoices(values[15], lastLooks);
             int size;
             if (values.Length > 4 && int.TryParse(values[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out size))
                 scalePercent = PetScale.Normalize(size);
@@ -58,6 +52,32 @@ internal sealed partial class PetWindow
         catch (UnauthorizedAccessException) { }
     }
 
+    private static void ReadRoleChoices(string value, Dictionary<string, string> choices)
+    {
+        foreach (string entry in value.Split(','))
+        {
+            string[] pair = entry.Split('=');
+            if (pair.Length == 2 && pair[0].Length > 0 && pair[1].Length > 0)
+                choices[pair[0]] = pair[1];
+        }
+    }
+
+    private static string WriteRoleChoices(Dictionary<string, string> choices)
+    {
+        return string.Join(",", choices.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value));
+    }
+
+    private PetAppearance RememberedLook(PetCharacterPack role)
+    {
+        string id;
+        if (lastLooks.TryGetValue(role.id, out id))
+        {
+            var pose = role.Appearances.FirstOrDefault(p => p.Id == id || "pack:" + role.id + "/" + p.Id == id);
+            if (pose != null) return pose;
+        }
+        return role.Appearances[0];
+    }
+
     private bool SetDefaultDuration(TimeSpan duration)
     {
         TimeSpan previous = defaultDuration;
@@ -80,7 +100,7 @@ internal sealed partial class PetWindow
                 idleMinimumMinutes.ToString(CultureInfo.InvariantCulture), idleMaximumMinutes.ToString(CultureInfo.InvariantCulture),
                 settingsExpandedByDefault.ToString(), string.Join(",", disabledIdleActions.OrderBy(id => id, StringComparer.Ordinal)), startupEntrance.ToString(),
                 reminderVisibleCount.ToString(CultureInfo.InvariantCulture),
-                string.Join(",", selectedEffects.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)) });
+                WriteRoleChoices(selectedEffects), WriteRoleChoices(lastLooks) });
             return true;
         }
         catch (IOException) { }

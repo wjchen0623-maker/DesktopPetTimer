@@ -206,7 +206,7 @@ internal sealed partial class PetWindow
             return;
         }
         CancelIdleAnimation();
-        var dialog = new AppearanceDialog(appearance, SetAppearance,characters,startupEntrance,SetStartupEntrance)
+        var dialog = new AppearanceDialog(appearance, SetAppearance, characters, startupEntrance, SetStartupEntrance, RememberedLook)
         {
             Owner = this, Topmost = Topmost
         };

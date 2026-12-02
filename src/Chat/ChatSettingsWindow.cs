@@ -14,7 +14,7 @@ internal sealed class ChatSettingsWindow : Window
     private readonly ComboBox mode, availableModels;
     private readonly TextBlock status;
     private readonly Button fetch, test;
-    private readonly CheckBox proactiveEnabled;
+    private readonly CheckBox proactiveEnabled, defaultUseProfile;
     private readonly CheckBox reminderTopics, historyTopics, modelGreetings;
     private readonly Dictionary<string, CheckBox> proactiveTopics = new Dictionary<string, CheckBox>();
     private readonly TextBox proactiveInterval, proactiveLimit, quietStart, quietEnd, customTopic;
@@ -38,7 +38,7 @@ internal sealed class ChatSettingsWindow : Window
         var body = new StackPanel { Margin = new Thickness(22, 14, 22, 20) };
         DialogTheme.Apply(this, body);
         ChatUi.Resources(this, false);
-        AddHeading(body, "模型连接");
+        AddHeading(body, "模型连接 · 全局");
         body.Children.Add(ChatUi.Hint("兼容 Chat Completions 接口。填写服务地址、API Key 和模型名称。"));
         address = AddField(body, "接口地址", settings.ServiceUrl, 40);
         body.Children.Add(ChatUi.Hint("可填 https://服务商地址/v1，或完整的 …/chat/completions 地址。"));
@@ -57,7 +57,7 @@ internal sealed class ChatSettingsWindow : Window
         availableModels.SelectionChanged += delegate { if (availableModels.SelectedItem != null) modelName.Text = (string)availableModels.SelectedItem; };
         body.Children.Add(availableModels);
         body.Children.Add(ChatUi.Hint("模型列表不可用时可手动填写。测试对话会向接口发送一条简短请求。"));
-        AddHeading(body, "默认性格");
+        AddHeading(body, "默认性格 · 当前角色");
         persona = ChatUi.Input(defaultPersona, true, 110);
         persona.MaxLength = ChatSettings.PersonaLimit;
         System.Windows.Automation.AutomationProperties.SetName(persona, "默认性格");
@@ -66,7 +66,11 @@ internal sealed class ChatSettingsWindow : Window
         reset.HorizontalAlignment = HorizontalAlignment.Left;
         reset.Margin = new Thickness(0, 6, 0, 10);
         body.Children.Add(reset);
-        AddHeading(body, "对话显示");
+        AddHeading(body, "用户画像 · 全局");
+        defaultUseProfile = new CheckBox { Content = "默认在聊天中使用用户画像", IsChecked = settings.DefaultUseUserProfile };
+        body.Children.Add(defaultUseProfile);
+        body.Children.Add(ChatUi.Hint("跟随全局的会话会立即采用保存后的设置。"));
+        AddHeading(body, "对话显示 · 全局");
         mode = new ComboBox { ItemsSource = new[] { "气泡聊天 · 跟随人物", "完整聊天窗口" }, SelectedIndex = settings.FullWindow ? 1 : 0 };
         body.Children.Add(mode);
         var numbers = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = new Thickness(0, 10, 0, 0) };
@@ -98,7 +102,7 @@ internal sealed class ChatSettingsWindow : Window
         body.Children.Add(proactiveOptionsButton);
         body.Children.Add(proactiveOptions);
         var proactive = settings.Proactive;
-        proactiveEnabled = new CheckBox { Content = "开启桌宠主动搭话", IsChecked = proactive.Enabled, Margin = new Thickness(0, 4, 0, 2) };
+        proactiveEnabled = new CheckBox { Content = "开启桌宠主动搭话 · 全局", IsChecked = proactive.Enabled, Margin = new Thickness(0, 4, 0, 2) };
         proactiveOptions.Children.Add(proactiveEnabled);
         reminderTopics = new CheckBox
         {
@@ -171,7 +175,7 @@ internal sealed class ChatSettingsWindow : Window
             !int.TryParse(string.IsNullOrWhiteSpace(hideSeconds.Text) ? "0" : hideSeconds.Text, out hide) ||
             !int.TryParse(timeout.Text, out seconds)) throw new ChatException("历史轮数、停留时间和超时需要填写整数。");
         var settings = new ChatSettings { ServiceUrl = address.Text.Trim(), ApiKey = key.Password.Trim(), Model = modelName.Text.Trim(),
-            Persona = legacyPersona, HistoryRounds = history, AutoHideSeconds = hide, TimeoutSeconds = seconds, FullWindow = mode.SelectedIndex == 1,
+            Persona = legacyPersona, DefaultUseUserProfile = defaultUseProfile.IsChecked == true, HistoryRounds = history, AutoHideSeconds = hide, TimeoutSeconds = seconds, FullWindow = mode.SelectedIndex == 1,
             ReminderTopics = reminderTopics.IsChecked == true, ReminderHistoryTopics = historyTopics.IsChecked == true,
             ReminderModelGreetings = modelGreetings.IsChecked == true,
             Proactive = ReadProactive() };

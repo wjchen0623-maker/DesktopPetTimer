@@ -25,7 +25,7 @@ internal sealed partial class ReminderDialog
         row.Children.Add(new TextBlock { Text = " 至 ", VerticalAlignment = VerticalAlignment.Center });
         row.Children.Add(to);
         panel.Children.Add(row);
-        panel.Children.Add(new TextBlock { Text = "时段内的普通提醒会跳过。重要日程仍按时提醒。", TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text = "所有角色共用此时段。普通提醒会跳过，重要日程仍按时提醒。", TextWrapping = TextWrapping.Wrap });
         var errorText = new TextBlock { Foreground = (Brush)dialog.FindResource("Error"), TextWrapping = TextWrapping.Wrap };
         panel.Children.Add(errorText);
         var apply = new Button { Content = "保存设置", IsDefault = true, HorizontalAlignment = HorizontalAlignment.Right,

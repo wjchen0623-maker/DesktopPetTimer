@@ -3,7 +3,7 @@ using System;
 internal static class PetScale
 {
     internal const int Minimum = 20;
-    internal const int Maximum = 120;
+    internal const int Maximum = 240;
     internal const int Step = 10;
     internal const double BaseWidth = 300;
     internal const double BaseHeight = 440;
