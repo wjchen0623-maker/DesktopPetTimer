@@ -87,6 +87,8 @@ internal static class ReminderDialogCheck
 
             // 空标题：保存被拒绝且显示可读错误。
             var title = (TextBox)Get(dialog, "title");
+            var placeholder = (TextBlock)title.Template.FindName("Zero", title);
+            Require(placeholder.Text == "", "空标题不显示计时器的数字占位");
             title.Text = "";
             Click(dialog, "保存事件");
             Pump(80);
@@ -172,9 +174,22 @@ internal static class ReminderDialogCheck
             // 删除：回调移除并刷新。
             Require(remove(events[0].Id), "删除回调成功");
             Require(events.Count == 0, "删除后列表清空");
+            title.Text = "跨午夜观测";
+            dateText.Text = chosen.ToString("yyyy-MM-dd");
+            ((TextBox)Get(dialog, "start")).Text = "23:50";
+            ((TextBox)Get(dialog, "end")).Text = "00:20";
+            level.SelectedIndex = 0;
+            remindBox.Text = "25:00";
+            Click(dialog, "保存事件");
+            Require(events.Count == 0 && errorBlock.IsVisible, "无效的定点时间要先修正");
+            remindBox.Text = "";
+            Click(dialog, "保存事件");
+            var overnight = store.Load().Single();
+            Require(overnight.LocalRemindAt == chosen.AddHours(23).AddMinutes(50) &&
+                overnight.LocalEnd == chosen.AddDays(1).AddMinutes(20), "跨午夜时段与默认提醒时刻能通过表单保存");
             Console.WriteLine("PASS 日程窗口新建/编辑/删除与本地持久化");
 
-            var bubble = new ReminderBubbleWindow("日程提醒", "15:00–16:00 · 整理实验记录", "还有约 30 分钟开始。",
+            var bubble = new ReminderBubbleWindow("完成询问", "今天 15:00 的整理实验记录完成了吗？", "这段时间的事，做完了就告诉我。",
                 delegate { }, delegate { }, delegate { }) { Owner = pet };
             bubble.Show();
             Pump(120);

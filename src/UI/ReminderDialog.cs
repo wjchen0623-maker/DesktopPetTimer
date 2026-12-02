@@ -58,15 +58,7 @@ internal sealed class ReminderDialog : Window
 
         var root = new StackPanel { Margin = new Thickness(16, 12, 16, 16) };
         DialogTheme.Apply(this, root);
-
-        root.Children.Add(new TextBlock
-        {
-            Text = "提前安排未来几天的事，桌宠会按档位提醒；回应后及时收住。",
-            TextWrapping = TextWrapping.Wrap,
-            Foreground = (Brush)FindResource("Muted"),
-            FontSize = 12,
-            Margin = new Thickness(0, 0, 0, 8)
-        });
+        Resources["EmptyInputHint"] = "";
 
         listPanel = new StackPanel();
         var listHost = new ScrollViewer
