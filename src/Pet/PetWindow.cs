@@ -245,7 +245,7 @@ internal sealed partial class PetWindow : Window
             source.AddHook(HandleWheelMessage);
         };
         Loaded += delegate { ApplyLayer(true); InitializeIdleAnimation(); };
-        Loaded += delegate { RestoreProactiveChat(); };
+        Loaded += delegate { InitializeChat(); };
         Loaded += delegate { InitializeReminders(); };
         StateChanged += delegate { if (WindowState != WindowState.Normal) CancelIdleAnimation(); };
         // Keep single-click settings responsive instead of waiting the full Windows double-click interval.

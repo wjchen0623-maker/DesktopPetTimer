@@ -40,6 +40,7 @@ internal static class ChatCheck
             Await(TestConversations());
             Await(TestConversationPersonas());
             Await(TestUserProfile());
+            TestSparxieStorageMigration();
             Await(TestCharacterChatStorage());
             Await(TestSharedMemory());
             Await(TestLongHistoryMemory());
@@ -339,6 +340,56 @@ internal static class ChatCheck
         Console.WriteLine("PASS default-enabled user profile, legacy settings, per-conversation opt-out, persistence and corrections");
     }
 
+    static void TestSparxieStorageMigration()
+    {
+        string chat = Path.Combine(root, "legacy-chat-layout");
+        string target = Path.Combine(chat, "characters", "role-sparxie");
+        var legacy = new ChatStorage(chat);
+        legacy.SaveSettings(Config());
+        legacy.SaveUserProfile(new ChatUserProfile { Interests = "共同画像" });
+        legacy.SaveHistory(new List<ChatTurn> { new ChatTurn { User = "原始消息", Assistant = "原始回复" } });
+        legacy.SaveDraft("原始草稿");
+        string transferId = legacy.DefaultBackupId();
+        string conversationId = Guid.NewGuid().ToString("N");
+        legacy.SaveConversationTitle(new ChatConversation(conversationId, "迁移会话"));
+        legacy.SaveConversationOptions(conversationId, new ChatConversationOptions { Persona = "原会话性格" });
+        legacy.SaveActiveConversation(conversationId);
+        new ChatMemoryLibrary(legacy).Add("原会话记忆", conversationId);
+        Directory.CreateDirectory(Path.Combine(chat, "stickers"));
+        File.WriteAllText(Path.Combine(chat, "history.json.unreadable-20261202000000000"), "原异常记录副本");
+        using (legacy.OpenBackupLock()) { }
+        var firefly = new ChatCharacter("firefly", "流萤").OpenStorage(chat);
+        firefly.SaveDraft("流萤自己的草稿");
+
+        var migrated = ChatCharacter.Sparxie.OpenStorage(chat);
+        Require(migrated.PrepareHistoryFolder(ChatStorage.DefaultConversationId) == target &&
+            migrated.LoadHistory().Single().User == "原始消息" && migrated.LoadDraft() == "原始草稿" &&
+            migrated.DefaultBackupId(false) == transferId, "Default history, draft and portable ID move into the Spark character directory");
+        Require(migrated.LoadActiveConversation() == conversationId && migrated.LoadConversations().Any(item => item.Title == "迁移会话") &&
+            migrated.LoadConversationOptions(conversationId).Persona == "原会话性格" &&
+            new ChatMemoryLibrary(migrated).ForConversation(conversationId).Single() == "原会话记忆",
+            "Migration preserves conversation identity, local options and memory permissions");
+        Require(Directory.Exists(Path.Combine(target, "stickers")) && File.Exists(Path.Combine(target, "chat-backup.lock")) &&
+            File.Exists(Path.Combine(target, "history.json.unreadable-20261202000000000")) &&
+            !Directory.Exists(Path.Combine(chat, "conversations")) && !File.Exists(Path.Combine(chat, "history.json")),
+            "Legacy directories and retained error copies are moved with the role");
+        Require(legacy.LoadUserProfile().Interests == "共同画像" && legacy.LoadSettings().Model == Config().Model &&
+            firefly.LoadDraft() == "流萤自己的草稿" && ChatCharacter.Sparxie.OpenStorage(chat).LoadHistory().Count == 1,
+            "Shared settings and other roles stay intact, and reopening is idempotent");
+
+        legacy.SaveHistory(new List<ChatTurn> { new ChatTurn { User = "另一份原始消息", Assistant = "" } });
+        legacy.SaveDraft("待迁移草稿");
+        try
+        {
+            ChatCharacter.Sparxie.OpenStorage(chat);
+            throw new InvalidOperationException("Conflicting legacy data should not be overwritten");
+        }
+        catch (ChatException error) { Require(error.Message.Contains("同名"), "A conflicting migration reports both layouts"); }
+        Require(legacy.LoadHistory().Single().User == "另一份原始消息" && migrated.LoadHistory().Single().User == "原始消息" &&
+            legacy.LoadDraft() == "待迁移草稿" && migrated.LoadDraft() == "原始草稿", "Collision preflight preserves both sets");
+        Console.WriteLine("PASS Spark role-directory migration, preservation, idempotence and collision preflight");
+    }
+
     static async Task TestCharacterChatStorage()
     {
         string folder = Path.Combine(root, "character-chat");
@@ -357,7 +408,7 @@ internal static class ChatCheck
         string legacyPack = Path.Combine(exchange, ChatFolderSyncTransport.FileName);
         string rolePack = Path.Combine(exchange, ChatFolderSyncTransport.FileNameFor(character.Id));
         string roleBackup = Path.Combine(folder, "role-backup.zip");
-        using (var legacy = new ChatSession(shared, new ControlledModel()))
+        using (var legacy = new ChatSession(ChatCharacter.Sparxie.OpenStorage(folder), new ControlledModel(), sharedStorage: shared))
         using (var session = new ChatSession(role, model, character: character, sharedStorage: shared))
         {
             Require(legacy.History[0].User == "火花旧记录" && session.History.Count == 0 && session.Settings.Model == config.Model,
@@ -844,14 +895,16 @@ internal static class ChatCheck
             "The default quiet period spans midnight and ends at the configured hour");
         string folder = Path.Combine(root, "proactive");
         string prefs = Path.Combine(folder, "pet.txt");
-        var storage = new ChatStorage(Path.Combine(folder, "Chat"));
-        storage.SaveSettings(Config());
+        string chat = Path.Combine(folder, "Chat");
+        var shared = new ChatStorage(chat);
+        shared.SaveSettings(Config());
+        var storage = ChatCharacter.Sparxie.OpenStorage(chat);
         storage.SaveHistory(new List<ChatTurn> { new ChatTurn { User = "私有的历史消息", Assistant = "私有回复" } });
         var pet = new PetWindow(prefs); pet.Show(); Pump(30);
         Require(Get(pet, "chat") == null, "Startup creates no chat controller when proactive chat is disabled");
         var fake = new ControlledModel();
         var clock = new DateTimeOffset(new DateTime(2026, 6, 14, 11, 50, 0));
-        var session = new ChatSession(storage, fake, delegate { return clock; });
+        var session = new ChatSession(storage, fake, delegate { return clock; }, sharedStorage: shared);
         session.Memory.Add("私有记忆也只属于普通请求。");
         session.Memory.SetEnabled(session.Memory.Notes[0].Id, session.CurrentConversation.Id, true);
         Func<PetChatAnchor> anchor = delegate { return (PetChatAnchor)CallResult(pet, "ChatAnchor"); };
@@ -873,7 +926,7 @@ internal static class ChatCheck
         var choices = (Dictionary<string, CheckBox>)Get(settings, "proactiveTopics");
         foreach (var choice in choices) choice.Value.IsChecked = choice.Key == "study" || choice.Key == "gossip";
         Call(settings, "Save"); Pump(25);
-        Require(storage.HasProactiveConsent() && session.Settings.Proactive.DailyLimit == 2, "Settings save consent, topics and the daily cap");
+        Require(shared.HasProactiveConsent() && session.Settings.Proactive.DailyLimit == 2, "Settings save consent, topics and the daily cap");
         clock = clock.AddMinutes(5);
         Await(controller.CheckProactiveAsync());
         Require(fake.Calls.Count == 0, "Quiet hours block a due request");
@@ -918,7 +971,7 @@ internal static class ChatCheck
         clock = clock.AddMinutes(5);
         Await(controller.CheckProactiveAsync());
         Require(fake.Calls.Count == 3, "The daily cap applies only to proactive requests");
-        using (var reopened = new ChatSession(new ChatStorage(Path.Combine(folder, "Chat")), new ControlledModel(), delegate { return clock; }))
+        using (var reopened = new ChatSession(ChatCharacter.Sparxie.OpenStorage(chat), new ControlledModel(), delegate { return clock; }, sharedStorage: shared))
         {
             Task<string> capped = reopened.GenerateOpeningAsync(ChatTopic.Next(reopened.Settings.Proactive, null), CancellationToken.None);
             Await(capped);
@@ -1165,6 +1218,9 @@ internal static class ChatCheck
         storage.SaveHistory(new List<ChatTurn> { new ChatTurn { User = "旧火花消息", Assistant = "原来的回复" } });
         var pet = new PetWindow(Path.Combine(folder, "preferences.txt"));
         pet.Show(); Pump(30);
+        string chat = Path.Combine(folder, "Chat");
+        Require(!File.Exists(Path.Combine(chat, "history.json")) && File.Exists(Path.Combine(chat, "characters", "role-sparxie", "history.json")),
+            "The production window migrates Spark history at startup");
         Call(pet, "OpenChat", false); Pump(30);
         var original = (ChatController)Get(pet, "chat");
         var window = (ChatWindow)Get(original, "full");

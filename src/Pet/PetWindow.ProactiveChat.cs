@@ -7,6 +7,15 @@ internal sealed partial class PetWindow
 {
     private string ChatFolder { get { return Path.Combine(Path.GetDirectoryName(preferencesPath), "Chat"); } }
 
+    private void InitializeChat()
+    {
+        try { ChatCharacter.Sparxie.OpenStorage(ChatFolder); }
+        catch (ChatException) { }
+        catch (IOException) { }
+        catch (System.UnauthorizedAccessException) { }
+        RestoreProactiveChat();
+    }
+
     private void RestoreProactiveChat()
     {
         try { if (new ChatStorage(ChatFolder).HasProactiveConsent()) EnsureChatController(); }
@@ -20,7 +29,7 @@ internal sealed partial class PetWindow
         if (chat != null) return;
         var character = DescribeChatCharacter(appearance.Character);
         var shared = new ChatStorage(ChatFolder);
-        var local = character.IsSparxie ? shared : character.OpenStorage(ChatFolder);
+        var local = character.OpenStorage(ChatFolder);
         var session = new ChatSession(local, new ChatModelClient(), character: character, sharedStorage: shared);
         chat = new ChatController(this, ChatAnchor, session, new ChatModelClient(), CanOfferProactiveChat,
             ReminderHint, AvailableChatCharacters, SelectChatCharacter);

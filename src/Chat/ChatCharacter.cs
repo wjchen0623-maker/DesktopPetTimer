@@ -23,6 +23,9 @@ internal sealed class ChatCharacter
 
     internal ChatStorage OpenStorage(string root)
     {
-        return new ChatStorage(IsSparxie ? root : Path.Combine(root, "characters", "role-" + Id), Id);
+        root = Path.GetFullPath(root);
+        string folder = Path.Combine(root, "characters", "role-" + Id);
+        if (IsSparxie) ChatStorageMigration.MoveLegacySparxie(root, folder);
+        return new ChatStorage(folder, Id);
     }
 }
