@@ -14,10 +14,8 @@
     "label": "狐面花阵",
     "motion": "scatter",
     "color": "#FFF0D9",
-    "accent": "#BB3C50",
     "size": 36,
-    "shape": "M4,3 L13,9 Q16,8 19,9 L28,3 26,16 Q26,23 16,29 Q6,23 6,16 Z",
-    "detail": "M6,6 L11,10 8,12 Z M26,6 L24,12 21,10 Z M8,16 Q11,15 14,18 Q11,20 8,16 Z M24,16 Q21,15 18,18 Q21,20 24,16 Z M14,23 L18,23 16,25 Z"
+    "images": ["SparkleFoxMask.png"]
   },
   {
     "id": "gilded-fan",

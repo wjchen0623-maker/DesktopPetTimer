@@ -70,6 +70,8 @@ def pack(manifest, destination):
         for effect in effects:
             if effect.get("image"):
                 asset(effect["image"])
+            for name in effect.get("images") or ():
+                asset(name)
     if definition.get("entrance"):
         asset(definition["entrance"])
     destination.parent.mkdir(parents=True, exist_ok=True)

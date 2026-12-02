@@ -227,10 +227,12 @@ internal static class CharacterPackCheck
         Require(((System.Windows.Media.Effects.DropShadowEffect)Get(pet, "glow")).Color == effect.Glow, "Correct outline colour: " + effect.id);
         var overlay = (Window)Get(pet, "effectsWindow");
         Require(overlay != null && ReferenceEquals(Get(overlay, "effect"), effect), "Playing current role's selection: " + effect.id);
-        if (effect.Sprite != null)
+        if (effect.Sprite != null || effect.Textures != null)
         {
             Pump(50);
-            Require(((Canvas)overlay.Content).Children.OfType<Image>().Any(i => i.Source == effect.Sprite), "Render the current role's motif: " + effect.id);
+            var rendered = ((Canvas)overlay.Content).Children.OfType<Image>().Select(i => i.Source).ToArray();
+            Require(effect.Textures == null ? rendered.Contains(effect.Sprite) : effect.Textures.All(rendered.Contains),
+                "Render every motif of the current effect: " + effect.id);
         }
     }
 

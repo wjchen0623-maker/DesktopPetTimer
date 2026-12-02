@@ -17,7 +17,7 @@
     "label": "兔偶散射",
     "motion": "rabbits",
     "color": "#F6A8C5",
-    "image": "Rabbit.png"
+    "images": ["SparxieSparklyRabbit.png", "SparxieFireShroom.png"]
   },
   {
     "id": "stars",

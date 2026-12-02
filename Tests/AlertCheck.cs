@@ -171,6 +171,13 @@ internal static class AlertCheck
         var particles = ((IList)Get(overlay, "particles")).Cast<object>().ToArray();
         var anchor = (Rect)Get(overlay, "anchor");
         Require(ReferenceEquals(Get(overlay, "outline"), outline) && particles.Length == 18, "Full silhouette burst: " + context);
+        if (effect.id == "rabbits")
+            Require(effect.Textures != null && effect.Textures.Length == 2 &&
+                effect.Textures[0] == AppResources.Image("SparxieSparklyRabbit.png") &&
+                effect.Textures[1] == AppResources.Image("SparxieFireShroom.png"), "Both official rabbit motifs: " + context);
+        if (effect.id == "fox-mask")
+            Require(effect.Textures != null && effect.Textures.Length == 1 &&
+                effect.Textures[0] == AppResources.Image("SparkleFoxMask.png"), "Official fox mask: " + context);
         var edge = new Point[720];
         for (int i = 0; i < edge.Length; i++)
         {
@@ -186,10 +193,10 @@ internal static class AlertCheck
         {
             var particle = particles[i];
             var visual = (FrameworkElement)Get(particle, "Visual");
-            if (effect.Sprite != null)
+            if (effect.Textures != null)
+                Require(visual is Image && ((Image)visual).Source == effect.Textures[i % effect.Textures.Length], "Alternating role textures: " + context);
+            else if (effect.Sprite != null)
                 Require(visual is Image && ((Image)visual).Source == effect.Sprite, "Role motif: " + context);
-            else if (effect.motion == "rabbits")
-                Require(visual is Image && ((Image)visual).Source == AppResources.Image(effect.image, 256), "Rabbit artwork: " + context);
             else
                 Require(visual is Border && visual.Width == 30 && visual.Height == 43, "Original card face: " + context);
 

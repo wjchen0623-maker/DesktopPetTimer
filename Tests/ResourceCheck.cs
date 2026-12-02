@@ -19,8 +19,12 @@ internal static class ResourceCheck
             var icon = AppResources.Image("AppIcon.ico");
             Require(icon.IsFrozen && icon.PixelWidth == 256 && ReferenceEquals(icon, AppResources.Image("AppIcon.ico")), "Cached high-resolution ICO image");
             Require(!typeof(PetWindow).Assembly.GetManifestResourceNames().Contains("AppIcon.png"), "Full-size icon master is not embedded twice");
-            var rabbit = AppResources.Image("Rabbit.png", 256);
-            Require(rabbit.PixelWidth == 256 && rabbit.IsFrozen && ReferenceEquals(rabbit, AppResources.Image("Rabbit.png", 256)), "Rabbit decoded once at effect resolution");
+            foreach (string name in new[] { "SparxieSparklyRabbit.png", "SparxieFireShroom.png", "SparkleFoxMask.png" })
+            {
+                var motif = AppResources.Image(name);
+                Require(motif.PixelWidth == 256 && motif.PixelHeight == 256 && motif.IsFrozen &&
+                    ReferenceEquals(motif, AppResources.Image(name)), "Motif decoded once at effect resolution: " + name);
+            }
             foreach (var look in PetAppearance.All)
                 Require(look.Image.PixelWidth >= 1024 && look.Image.IsFrozen && ReferenceEquals(look.Image, AppResources.Image(look.ResourceName)), "Original artwork resolution preserved: " + look.Id);
             Console.WriteLine("PASS cached themes/icon/effect image and all {0} original-resolution character images", PetAppearance.All.Length);

@@ -125,6 +125,11 @@
     "SHA256": "5d319efadb835af008064a44a336c436891e1944a74513167283c620c820e2d3"
   },
   {
+    "File": "Characters/sparkle/Animations/alerts/SparkleFoxMask.png",
+    "Bytes": 85518,
+    "SHA256": "6b5f71cfdd5c0117000ba9ecf1451e860a814bd6ae44e4992d94f0b8eade72bb"
+  },
+  {
     "File": "Characters/sparkle/Portraits/Standard/SparkleClassicHandheld.png",
     "Bytes": 1332099,
     "SHA256": "90d31c7f70abc605252a215b2e6d3c8bdcffc2254036466efd0bb7ccf1aa2690"
@@ -195,6 +200,11 @@
     "SHA256": "8fbe2735e2312627b01f01851b82b9ae3167ca89b108389c0bc5a559aeddda91"
   },
   {
+    "File": "Characters/sparkle/Sources/References/SparkleOfficialFoxMaskCrop.png",
+    "Bytes": 88211,
+    "SHA256": "e450895be855a68a2aebaa3e124fd8f2538cb50486d7375503bbe96c3c87d224"
+  },
+  {
     "File": "Characters/sparkle/Sources/References/SparkleOfficialFrontCrop.png",
     "Bytes": 1173708,
     "SHA256": "c85ca0c807cb3b32230e2057424209cd6eb61f9662cfd8cf99cc80867b35c520"
@@ -210,9 +220,14 @@
     "SHA256": "d134afcb73c0b3ed5afc646f6defd249bc972cd7c4f54303cf36b306f9c37132"
   },
   {
-    "File": "Characters/sparxie/Animations/alerts/Rabbit.png",
-    "Bytes": 1188948,
-    "SHA256": "cb1e4ddf175d46902a80b99e4205c6b0f20f6e430e347fe859da429f57b17fe1"
+    "File": "Characters/sparxie/Animations/alerts/SparxieFireShroom.png",
+    "Bytes": 34757,
+    "SHA256": "487835092628c6bad438c12891d7f05b3587ef384ea0cf9ba57dc724ef76cd7e"
+  },
+  {
+    "File": "Characters/sparxie/Animations/alerts/SparxieSparklyRabbit.png",
+    "Bytes": 32859,
+    "SHA256": "502f176c02a43eb4bf2da4cef421628c90bff0ad36913f6b64e4b23c1580110a"
   },
   {
     "File": "Characters/sparxie/Animations/encourage/AngryEncourageHD.png",
@@ -315,6 +330,11 @@
     "SHA256": "55d3428db98336bfa3788ae194da54cf8cf5c0ff4bb83b9b9e52e0b25ed9e5c8"
   },
   {
+    "File": "Characters/sparxie/Sources/References/SparxieOfficialDuoItem.png",
+    "Bytes": 95427,
+    "SHA256": "4c58a4d4555c51b84f481cb69c542d34d6567d43a6b660bd382263b75ac1e029"
+  },
+  {
     "File": "Characters/sparxie/Sources/References/SparxieSweetDreamReference.jpg",
     "Bytes": 171524,
     "SHA256": "46eaec5f21854751f899092ac9a14633184b106608a297f8dba5f5b79ea13c47"
@@ -328,6 +348,11 @@
     "File": "Characters/sparxie/Sources/point/AngryPoint.png",
     "Bytes": 2679648,
     "SHA256": "a6b4d7e7b51b91df44a154ddd94f1bceb4f79abe4a6666252df3515afd6765b3"
+  },
+  {
+    "File": "Characters/sparxie/Sources/Static/Rabbit.png",
+    "Bytes": 1188948,
+    "SHA256": "cb1e4ddf175d46902a80b99e4205c6b0f20f6e430e347fe859da429f57b17fe1"
   },
   {
     "File": "Characters/sparxie/Sources/stomp/AngryStomp.png",

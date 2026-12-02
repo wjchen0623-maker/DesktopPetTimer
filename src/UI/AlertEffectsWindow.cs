@@ -6,7 +6,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 internal sealed class AlertEffectsWindow : Window
@@ -22,7 +21,6 @@ internal sealed class AlertEffectsWindow : Window
     private readonly Func<double> petScale;
     private readonly PetAlertEffect effect;
     private readonly PetOutline outline;
-    private readonly BitmapSource rabbit;
     private double nextEmission;
     private const int BurstCount = 18;
     // Covers standoff + maximum travel + half the diagonal of the largest 56-DIP motif.
@@ -61,7 +59,6 @@ internal sealed class AlertEffectsWindow : Window
         Focusable = false;
         Content = canvas;
         canvas.RenderTransform = scaleTransform;
-        if (effect.motion == "rabbits") rabbit = AppResources.Image(effect.image, 256);
         SourceInitialized += delegate
         {
             IntPtr handle = new WindowInteropHelper(this).Handle;
@@ -155,10 +152,12 @@ internal sealed class AlertEffectsWindow : Window
         {
             FrameworkElement visual;
             if (effect.motion == "cards") visual = MakeCard(index);
-            else if (effect.motion == "rabbits")
-                visual = new Image { Source = rabbit, Width = 44, Height = 52, Stretch = Stretch.Uniform };
             else
-                visual = new Image { Source = effect.Sprite, Width = effect.size, Height = effect.size };
+            {
+                bool rabbits = effect.motion == "rabbits";
+                var source = effect.Textures == null ? (ImageSource)effect.Sprite : effect.Textures[index % effect.Textures.Length];
+                visual = new Image { Source = source, Width = rabbits ? 44 : effect.size, Height = rabbits ? 52 : effect.size };
+            }
 
             var rotation = new RotateTransform();
             var translation = new TranslateTransform();

@@ -65,8 +65,11 @@ function Get-PetCompileInputs {
             }
             $effects = Get-Content -LiteralPath $catalog.FullName -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
             foreach ($effect in $effects) {
-                if ($null -ne $effect.image -and $localFiles[[string]$effect.image].Name -cne $effect.image) {
-                    throw "Missing role-local effect image '$($effect.image)' in $catalog"
+                $effectImages = if ($null -ne $effect.image) { @($effect.image) + @($effect.images) } else { $effect.images }
+                foreach ($name in $effectImages) {
+                    if ($null -ne $name -and $localFiles[[string]$name].Name -cne $name) {
+                        throw "Missing role-local effect image '$name' in $catalog"
+                    }
                 }
             }
         }
