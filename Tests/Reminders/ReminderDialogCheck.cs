@@ -85,6 +85,13 @@ internal static class ReminderDialogCheck
             dialog.Show();
             Pump(150);
 
+            foreach (var sample in new[] { new[] { "03:14", "05:00" }, new[] { "03:00", "04:00" }, new[] { "23:14", "01:00" } })
+            {
+                var time = DateTime.Today.Add(TimeSpan.Parse(sample[0]));
+                Invoke(dialog, "ResetEditor", time);
+                Require(((TextBox)Get(dialog, "start")).Text == sample[0] && ((TextBox)Get(dialog, "end")).Text == sample[1],
+                    "按当前分钟和向上取整后的整点生成默认时段");
+            }
             // 空标题：保存被拒绝且显示可读错误。
             var title = (TextBox)Get(dialog, "title");
             var placeholder = (TextBlock)title.Template.FindName("Zero", title);

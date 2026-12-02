@@ -134,9 +134,9 @@ internal sealed class ReminderDialog : Window
         Grid.SetColumn(timeColumn, 2);
         timeColumn.Children.Add(Caption("时间", "结束早于开始按次日计算"));
         var timeInputs = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
-        start = TimeBox("15:00", "开始时间"); DockPanel.SetDock(start, Dock.Left); timeInputs.Children.Add(start);
+        start = TimeBox("", "开始时间"); DockPanel.SetDock(start, Dock.Left); timeInputs.Children.Add(start);
         timeInputs.Children.Add(new TextBlock { Text = " – ", VerticalAlignment = VerticalAlignment.Center });
-        end = TimeBox("16:00", "结束时间"); timeInputs.Children.Add(end);
+        end = TimeBox("", "结束时间"); timeInputs.Children.Add(end);
         timeColumn.Children.Add(timeInputs);
         dateRow.Children.Add(timeColumn);
         form.Children.Add(dateRow);
@@ -199,13 +199,13 @@ internal sealed class ReminderDialog : Window
         DockPanel.SetDock(saveButton, Dock.Right);
         actions.Children.Add(saveButton);
         var cancel = new Button { Content = "取消编辑", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0), Visibility = Visibility.Collapsed };
-        cancel.Click += delegate { ResetEditor(); };
+        cancel.Click += delegate { ResetEditor(DateTime.Now); };
         DockPanel.SetDock(cancel, Dock.Right);
         actions.Children.Add(cancel);
         cancelEdit = cancel;
         root.Children.Add(actions);
 
-        SyncLevelRows();
+        ResetEditor(now);
         RefreshList();
     }
 
@@ -456,7 +456,7 @@ internal sealed class ReminderDialog : Window
             if (MessageBox.Show(this, "删除“" + evt.Title + "”？之后的提醒都会取消。", "日程提醒",
                 MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
             if (!delete(evt.Id)) { ShowError("删除未能写入本地文件，请检查配置目录权限。"); return; }
-            if (editingId == evt.Id) ResetEditor();
+            if (editingId == evt.Id) ResetEditor(DateTime.Now);
             RefreshList();
         };
         buttons.Children.Add(edit);
@@ -489,15 +489,16 @@ internal sealed class ReminderDialog : Window
         SyncLevelRows();
     }
 
-    private void ResetEditor()
+    private void ResetEditor(DateTime current)
     {
         editingId = null;
         editorHeading.Text = "新建事件";
         cancelEdit.Visibility = Visibility.Collapsed;
         title.Text = "";
-        dateText.Text = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        start.Text = "15:00";
-        end.Text = "16:00";
+        dateText.Text = current.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        start.Text = current.ToString("HH:mm", CultureInfo.InvariantCulture);
+        int endHour = (current.Hour + (current.Minute == 0 ? 1 : 2)) % 24;
+        end.Text = endHour.ToString("00", CultureInfo.InvariantCulture) + ":00";
         remind.Text = "";
         level.SelectedIndex = 1;
         lead.Text = "120";
@@ -553,7 +554,7 @@ internal sealed class ReminderDialog : Window
         string failure;
         if (!save(evt, out failure)) { ShowError(failure); return; }
         RefreshList();
-        ResetEditor();
+        ResetEditor(DateTime.Now);
     }
 
     private void ShowError(string message)
