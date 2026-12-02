@@ -99,7 +99,9 @@ internal static class ReminderDialogCheck
             var placeholder = (TextBlock)title.Template.FindName("Zero", title);
             Require(placeholder.Text == "", "空标题不显示计时器的数字占位");
             title.Text = "";
-            Click(dialog, "保存事件");
+            dialog.Activate();
+            title.Focus();
+            Enter(dialog);
             Pump(80);
             var errorBlock = (TextBlock)Get(dialog, "error");
             Require(errorBlock.Visibility == Visibility.Visible && errorBlock.Text.Contains("标题"), "空标题保存被拒绝");
@@ -205,10 +207,14 @@ internal static class ReminderDialogCheck
             Require(dateText.Text == chosen.ToString("yyyy-MM-dd"), "点选日期回填到输入框");
             Require(!popup.IsOpen, "选好后弹层收起");
 
-            Click(dialog, "保存事件");
-            Pump(120);
-
-            Require(events.Count == 1, "保存后列表有一条事件");
+            level.Focus();
+            level.IsDropDownOpen = true;
+            Pump(40);
+            Enter(dialog);
+            Require(!level.IsDropDownOpen && events.Count == 0, "下拉框的回车确认选项");
+            title.Focus();
+            Enter(dialog);
+            Require(events.Count == 1, "标题框回车后只保存一条事件");
             ReminderEvent saved = events[0];
             Require(saved.Title == "整理实验记录", "标题保存正确");
             Require(saved.Level == ReminderLevel.RepeatWithAsk, "档位保存正确");
@@ -227,7 +233,8 @@ internal static class ReminderDialogCheck
             Pump(60);
             Require(unit.SelectedIndex == 2 && ((TextBox)Get(dialog, "lead")).Text == "7" && interval.Text == "2", "按天提前和重复回显");
             title.Text = "整理实验记录（改）";
-            Click(dialog, "保存事件");
+            interval.Focus();
+            Enter(dialog);
             Pump(120);
             Require(events.Count == 1, "编辑不新增重复事件");
             Require(events[0].Title == "整理实验记录（改）", "编辑后的标题已更新");
@@ -278,6 +285,17 @@ internal static class ReminderDialogCheck
             pet.Close();
             Pump(80);
         }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool PostMessage(IntPtr window, uint message, IntPtr key, IntPtr flags);
+
+    private static void Enter(Window dialog)
+    {
+        IntPtr window = new WindowInteropHelper(dialog).Handle;
+        Require(PostMessage(window, 0x100, new IntPtr(13), new IntPtr(0x001C0001)) &&
+            PostMessage(window, 0x101, new IntPtr(13), new IntPtr(unchecked((int)0xC01C0001))), "向测试窗口投递回车");
+        Pump(100);
     }
 
     private static void Type(TextBox box, string text)

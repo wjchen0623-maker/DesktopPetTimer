@@ -222,7 +222,10 @@ internal sealed partial class ReminderDialog : Window
         close.Click += delegate { Close(); };
         DockPanel.SetDock(close, Dock.Right);
         actions.Children.Add(close);
-        var saveButton = new Button { Content = "保存事件", Padding = new Thickness(12, 6, 12, 6) };
+        var saveButton = new Button { Content = "保存事件", IsDefault = true, ToolTip = "按 Enter 保存事件",
+            Padding = new Thickness(12, 6, 12, 6) };
+        datePopup.Opened += delegate { saveButton.IsDefault = false; };
+        datePopup.Closed += delegate { saveButton.IsDefault = true; };
         saveButton.SetResourceReference(FrameworkElement.StyleProperty, "PrimaryButton");
         saveButton.Click += delegate { Commit(); };
         DockPanel.SetDock(saveButton, Dock.Right);
@@ -236,6 +239,7 @@ internal sealed partial class ReminderDialog : Window
 
         ResetEditor(now);
         RefreshList();
+        System.Windows.Input.FocusManager.SetFocusedElement(this, title);
     }
 
     private Button cancelEdit;
