@@ -203,6 +203,6 @@ internal sealed partial class PetWindow
 
     private void PopulateActionChoices()
     {
-        animationSettingsPanel.SetActions(appearance, action => !disabledIdleActions.Contains(action.Id), SetActionIncluded);
+        animationSettingsPanel.SetActions(appearance, action => !disabledIdleActions.Contains(action.Id), SetActionIncluded, SetAppearance);
     }
 }

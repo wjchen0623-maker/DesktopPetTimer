@@ -43,10 +43,25 @@ internal static class AnimationScheduleCheck
         var minimum = (TextBox)Get(panel, "minimum"); var maximum = (TextBox)Get(panel, "maximum");
         var status = (TextBlock)Get(panel, "status");
         Require(toggle.IsChecked == true && minimum.Text == "10" && maximum.Text == "60", "Visible defaults and animation switch");
-        var picks = ((StackPanel)Get(panel,"choices")).Children.OfType<CheckBox>().ToArray();
+        ((Expander)Get(panel, "actionGroup")).IsExpanded = true; Pump(30);
+        var choices = (StackPanel)Get(panel, "choices");
+        var angry = PetAppearance.Find("portrait-angry");
+        var standing = PetAppearance.Find("portrait-original");
+        Click(panel, "使用此姿势");
+        Require(ReferenceEquals(Get(pet, "appearance"), standing) && choices.Children.OfType<CheckBox>().Count() == 4,
+            "Standing pose shows its wave and all three actions of the angry pose");
+        var pointBox = choices.Children.OfType<CheckBox>().Single(b => Equals(b.Content, angry.IdleActions[1].Label));
+        typeof(ToggleButton).GetMethod("OnClick", Flags).Invoke(pointBox, null);
+        var select = typeof(PetWindow).GetMethod("SelectIdleClip",Flags);
+        Require(ReferenceEquals(select.Invoke(pet, null), standing.IdleActions.Single().Clip),
+            "Configuring another group keeps automatic playback matched to the active pose");
+        Click(panel, "使用此姿势");
+        var picks = angry.IdleActions.Select(action => choices.Children.OfType<CheckBox>().Single(b => Equals(b.Content, action.Label))).ToArray();
+        Require(ReferenceEquals(Get(pet, "appearance"), angry) && picks[1].IsChecked == false &&
+            deadline.Equals(Get(pet, "deadline")), "Switching to the angry pose keeps the action selection and countdown");
+        typeof(ToggleButton).GetMethod("OnClick", Flags).Invoke(picks[1], null);
         Require(picks.Length == 3 && picks.All(box => box.IsChecked == true), "Legacy users start with the complete action group");
         foreach (var box in picks) typeof(ToggleButton).GetMethod("OnClick",Flags).Invoke(box,null);
-        var select = typeof(PetWindow).GetMethod("SelectIdleClip",Flags);
         Require(select.Invoke(pet,null) == null, "An empty selection cannot auto-play");
         typeof(ToggleButton).GetMethod("OnClick",Flags).Invoke(picks[1],null);
         Require(ReferenceEquals(select.Invoke(pet,null),PetAppearance.Find("portrait-angry").IdleActions[1].Clip),

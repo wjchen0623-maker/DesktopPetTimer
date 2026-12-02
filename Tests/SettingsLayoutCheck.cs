@@ -57,6 +57,13 @@ internal static class SettingsLayoutCheck
 
         Click(expand); Require(advanced.IsExpanded && !defaults.IsChecked.Value, "Manual expansion leaves default unchanged");
         Require(expand.Content.ToString().Contains("收起"), "Expand button describes its next action");
+        var effectTitle = Find(dialog).OfType<TextBlock>().Single(t => t.Text == "到时特效");
+        var sound = Find(dialog).OfType<CheckBox>().Single(c => Equals(c.Content, "到时播放提示音"));
+        var titleBounds = Bounds(effectTitle, dialog); var soundBounds = Bounds(sound, dialog);
+        Require(titleBounds.Right <= soundBounds.Left + 1 && Math.Abs(titleBounds.Top + titleBounds.Height / 2 -
+            soundBounds.Top - soundBounds.Height / 2) < 2, "Sound toggle sits beside the effects heading");
+        Toggle(sound);
+        Require((bool)Get(pet, "playSound") && File.ReadAllLines(prefs)[1] == "True", "Inline sound toggle persists");
         Save(dialog, "settings-expanded.png");
         Click(expand); Toggle(defaults);
         Require(!advanced.IsExpanded && defaults.IsChecked == true && (bool)Get(pet, "settingsExpandedByDefault"),

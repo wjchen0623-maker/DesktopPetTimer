@@ -333,6 +333,7 @@ internal sealed partial class PetWindow : Window
         Point topLeft = fromDevice.Transform(new Point(display.Left, display.Top));
         Point bottomRight = fromDevice.Transform(new Point(display.Right, display.Bottom));
         scalePercent = normalized;
+        if (settingsDialog != null) settingsDialog.ShowScalePercent(normalized);
         Width = PetScale.BaseWidth * ScaleFactor;
         Height = PetScale.BaseHeight * ScaleFactor;
         // Anchor the feet and keep the resized window within its current monitor.

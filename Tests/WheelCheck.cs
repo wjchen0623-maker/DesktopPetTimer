@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -119,11 +120,8 @@ internal static class WheelCheck
             Pump(30);
             Console.WriteLine("PASS inactive pet without focus stealing; no resize outside figure or through another window");
 
-            var dialog = new TimerDialog(TimeSpan.FromHours(3), false, true, false,
-                delegate { }, delegate { }, delegate { }, AlertEffect.Cards, delegate { }, delegate { },
-                110, delegate(int value) { Call(pet, "SetScalePercent", value); }, true,
-                delegate(bool value) { Call(pet, "SetWheelScalingEnabled", value); });
-            dialog.Show();
+            Call(pet, "OpenSettings");
+            var dialog = (TimerDialog)Get(pet, "settingsDialog");
             ((Expander)Get(dialog, "advanced")).IsExpanded = true;
             Pump(30);
             ToggleButton toggle = FindToggle(dialog);
@@ -134,6 +132,17 @@ internal static class WheelCheck
             typeof(ToggleButton).GetMethod("OnClick", Flags).Invoke(toggle, null);
             Require(toggle.IsChecked == true && (bool)Get(pet, "wheelScalingEnabled"), "Toggle button turns on");
             Require(((TextBlock)toggle.Template.FindName("State", toggle)).Text == "开", "On label");
+            var slider = (Slider)Get(dialog, "sizeSlider");
+            var scaleLabel = ((DockPanel)toggle.Parent).Children.OfType<TextBlock>().Single(t => t.Text.EndsWith("%"));
+            Wheel(pet, -240);
+            Size(pet, 90, "Wheel while settings are open");
+            Require(slider.Value == 90 && scaleLabel.Text == "90%", "Open slider and percentage follow the wheel");
+            slider.Value = 100; Pump(20);
+            Size(pet, 100, "Slider after wheel resize");
+            Wheel(pet, 120);
+            Require(slider.Value == 110 && scaleLabel.Text == "110%" && deadline.Equals(Get(pet, "deadline")),
+                "Wheel continues from the slider position without changing the countdown");
+            Console.WriteLine("PASS open settings slider, percentage and pet stay in sync through alternating wheel and slider changes");
             Pump(20);
             SaveImage(dialog, "wheel-settings.png");
             dialog.Close();
@@ -165,7 +174,8 @@ internal static class WheelCheck
     }
 
     static object Get(object target, string field) { return target.GetType().GetField(field, Flags).GetValue(target); }
-    static void Call(object target, string method, params object[] args) { target.GetType().GetMethod(method, Flags).Invoke(target, args); }
+    static void Call(object target, string method, params object[] args)
+    { target.GetType().GetMethod(method, Flags, null, Array.ConvertAll(args, a => a.GetType()), null).Invoke(target, args); }
     static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
     static void Size(PetWindow pet, int expected, string message) { Require((int)Get(pet, "scalePercent") == expected, message + ": " + Get(pet, "scalePercent") + " != " + expected); }
     static Point BodyPoint(PetWindow pet)

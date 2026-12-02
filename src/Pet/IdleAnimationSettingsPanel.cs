@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -57,20 +58,41 @@ internal sealed class IdleAnimationSettingsPanel : StackPanel
         Children.Add(actionGroup);
     }
 
-    internal void SetActions(PetAppearance appearance, Func<PetIdleAction,bool> included, Func<PetIdleAction,bool,bool> save)
+    internal void SetActions(PetAppearance appearance, Func<PetIdleAction,bool> included, Func<PetIdleAction,bool,bool> save,
+        Action<PetAppearance> usePose)
     {
         choices.Children.Clear();
-        actionGroup.Visibility = appearance.SupportsIdleAnimation ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var action in appearance.IdleActions)
+        var poses = appearance.Character.Appearances;
+        actionGroup.Visibility = poses.Any(p => p.SupportsIdleAnimation) ? Visibility.Visible : Visibility.Collapsed;
+        if (actionGroup.Visibility == Visibility.Collapsed) return;
+        foreach (var pose in poses.Where(p => p == appearance || p.SupportsIdleAnimation).OrderByDescending(p => p == appearance))
         {
-            var selected = action;
-            var check = new CheckBox { Content = selected.Label, IsChecked = included(selected), Margin = new Thickness(8,3,0,2) };
-            check.Click += delegate
+            bool current = pose == appearance;
+            var heading = new DockPanel { Margin = new Thickness(0, 6, 0, 2) };
+            if (!current)
             {
-                if (save(selected, check.IsChecked == true)) status.Visibility = Visibility.Collapsed;
-                else { check.IsChecked = included(selected); ShowStatus("动作选择未能保存。", true); }
-            };
-            choices.Children.Add(check);
+                var select = new Button { Content = "使用此姿势", FontSize = 12, Padding = new Thickness(8, 3, 8, 3),
+                    Margin = new Thickness(6, 0, 0, 0), ToolTip = "切换到此姿势后，自动播放该组勾选的动作" };
+                select.Click += delegate { usePose(pose); };
+                DockPanel.SetDock(select, Dock.Right);
+                heading.Children.Add(select);
+            }
+            var label = new TextBlock { Text = (current ? "当前 · " : "") + pose.Style + " · " + pose.Label
+                + (pose.SupportsIdleAnimation ? "" : "（暂无动作）"), FontSize = 12,
+                TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+            label.SetResourceReference(TextBlock.ForegroundProperty, current ? "Accent" : "Muted");
+            heading.Children.Add(label);
+            choices.Children.Add(heading);
+            foreach (var action in pose.IdleActions)
+            {
+                var check = new CheckBox { Content = action.Label, IsChecked = included(action), Margin = new Thickness(8,3,0,2) };
+                check.Click += delegate
+                {
+                    if (save(action, check.IsChecked == true)) status.Visibility = Visibility.Collapsed;
+                    else { check.IsChecked = included(action); ShowStatus("动作选择未能保存。", true); }
+                };
+                choices.Children.Add(check);
+            }
         }
     }
 

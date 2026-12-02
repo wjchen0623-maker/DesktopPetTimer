@@ -16,6 +16,12 @@ internal sealed class TimerDialog : Window
     private readonly TextBlock error;
     private readonly Expander advanced;
     private readonly Action refreshReminderSummary;
+    private readonly Slider sizeSlider;
+
+    internal void ShowScalePercent(int percent)
+    {
+        if (sizeSlider != null && sizeSlider.Value != percent) sizeSlider.Value = percent;
+    }
 
     internal void RefreshReminderSummary()
     {
@@ -143,7 +149,7 @@ internal sealed class TimerDialog : Window
             }
             sizeHeading.Children.Add(new TextBlock { Text = "人物大小", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
             settings.Children.Add(sizeHeading);
-            var sizeSlider = new Slider
+            sizeSlider = new Slider
             {
                 Minimum = PetScale.Minimum, Maximum = PetScale.Maximum,
                 TickFrequency = PetScale.Step, SmallChange = PetScale.Step, LargeChange = PetScale.Step,
@@ -173,10 +179,13 @@ internal sealed class TimerDialog : Window
         layer.SelectedIndex = alwaysOnTop ? 0 : 1;
         layer.SelectionChanged += delegate { changeLayer(layer.SelectedIndex == 0); };
         layerRow.Children.Add(layer);
-        var sound = new CheckBox { Content = "到时播放提示音", IsChecked = playSound, Margin = new Thickness(0, 12, 0, 0) };
+        var effectHeading = new DockPanel { Margin = new Thickness(0, 10, 0, 5) };
+        var sound = new CheckBox { Content = "到时播放提示音", IsChecked = playSound, VerticalAlignment = VerticalAlignment.Center };
         sound.Click += delegate { changeSound(sound.IsChecked == true); };
-        settings.Children.Add(sound);
-        settings.Children.Add(new TextBlock { Text = "到时特效", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 5) });
+        DockPanel.SetDock(sound, Dock.Right);
+        effectHeading.Children.Add(sound);
+        effectHeading.Children.Add(new TextBlock { Text = "到时特效", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        settings.Children.Add(effectHeading);
         var effectRow = new DockPanel();
         if (previewEffect != null)
         {
