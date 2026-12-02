@@ -5,13 +5,15 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
 
+internal enum ProactiveAvailability { Ready, Busy, IdleAnimation }
+
 internal sealed class ChatController : IDisposable
 {
     private readonly Window pet;
     private readonly Func<PetChatAnchor> anchor;
     private readonly IChatModelClient client;
     private readonly ChatSession session;
-    private readonly Func<bool> canOffer;
+    private readonly Func<ProactiveAvailability> getAvailability;
     private readonly Func<ReminderChatHint> hintProvider;
     private readonly Func<IList<ChatCharacter>> characters;
     private readonly Action<string> selectCharacter;
@@ -27,13 +29,14 @@ internal sealed class ChatController : IDisposable
     private string opening, previousTopic;
     private int proactiveMinutes;
     internal bool BackupBusy { get { return session.BackupBusy; } }
+    internal bool IsPreparingOpening { get { return openingRequest != null; } }
 
     internal ChatController(Window pet, Func<PetChatAnchor> anchor, ChatSession session, IChatModelClient settingsClient,
-        Func<bool> canOffer = null, Func<ReminderChatHint> hintProvider = null,
+        Func<ProactiveAvailability> getAvailability = null, Func<ReminderChatHint> hintProvider = null,
         Func<IList<ChatCharacter>> characters = null, Action<string> selectCharacter = null)
     {
         this.pet = pet; this.anchor = anchor; this.session = session; this.client = settingsClient;
-        this.canOffer = canOffer ?? delegate { return false; };
+        this.getAvailability = getAvailability ?? delegate { return ProactiveAvailability.Busy; };
         this.hintProvider = hintProvider;
         this.characters = characters;
         this.selectCharacter = selectCharacter;
@@ -146,16 +149,20 @@ internal sealed class ChatController : IDisposable
         nextOpening = session.Now.AddMinutes(session.Settings.Proactive.IntervalMinutes * intervals);
     }
 
-    private bool CanOfferOpening()
+    private ProactiveAvailability GetOpeningAvailability()
     {
-        return !disposed && session.Settings.Proactive.Enabled && !visible && !alertActive && !session.Busy && !session.BackupBusy &&
-            (settings == null || !settings.IsVisible) && !session.HasDraft && canOffer();
+        if (disposed || !session.Settings.Proactive.Enabled || visible || alertActive || session.Busy || session.BackupBusy ||
+            (settings != null && settings.IsVisible) || session.HasDraft) return ProactiveAvailability.Busy;
+        return getAvailability();
     }
 
     internal async Task CheckProactiveAsync()
     {
         if (!proactiveTimer.IsEnabled || disposed || openingRequest != null || opening != null) return;
-        if (!CanOfferOpening()) { DeferOpening(); return; }
+        var availability = GetOpeningAvailability();
+        if (availability == ProactiveAvailability.Busy) DeferOpening();
+        // Automatic animations may run more often than the chat interval. Wait for the next tick without restarting it.
+        if (availability != ProactiveAvailability.Ready) return;
         var config = session.Settings.Proactive;
         if (session.Now < nextOpening || config.IsQuiet(session.Now.ToLocalTime().Hour)) return;
         DeferOpening();
@@ -177,7 +184,7 @@ internal sealed class ChatController : IDisposable
             try
             {
                 var text = await session.GenerateOpeningAsync(topic, request.Token);
-                if (text == null || request.IsCancellationRequested || !CanOfferOpening() ||
+                if (text == null || request.IsCancellationRequested || GetOpeningAvailability() != ProactiveAvailability.Ready ||
                     !session.Settings.Proactive.Includes(topic.Id) || session.Settings.Proactive.IsQuiet(session.Now.ToLocalTime().Hour)) return;
                 previousTopic = topic.Id;
                 opening = text;

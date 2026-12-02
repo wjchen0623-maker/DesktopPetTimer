@@ -69,7 +69,7 @@ internal static class ReminderChatCheck
             {
                 return (ReminderChatHint)typeof(PetWindow).GetMethod("ReminderHint", Flags).Invoke(pet, null);
             };
-            var controller = new ChatController(pet, anchor, session, new ControlledModel(), delegate { return true; }, hint);
+            var controller = new ChatController(pet, anchor, session, new ControlledModel(), delegate { return ProactiveAvailability.Ready; }, hint);
             typeof(PetWindow).GetField("chat", Flags).SetValue(pet, controller);
 
             // 1) 临近日程 → 固定句式开场，不调用模型。

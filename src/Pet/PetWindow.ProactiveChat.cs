@@ -31,7 +31,7 @@ internal sealed partial class PetWindow
         var shared = new ChatStorage(ChatFolder);
         var local = character.OpenStorage(ChatFolder);
         var session = new ChatSession(local, new ChatModelClient(), character: character, sharedStorage: shared);
-        chat = new ChatController(this, ChatAnchor, session, new ChatModelClient(), CanOfferProactiveChat,
+        chat = new ChatController(this, ChatAnchor, session, new ChatModelClient(), GetProactiveAvailability,
             ReminderHint, AvailableChatCharacters, SelectChatCharacter);
         if (alerting) chat.SetAlertActive(true);
     }
@@ -68,11 +68,12 @@ internal sealed partial class PetWindow
         RestoreProactiveChat();
     }
 
-    private bool CanOfferProactiveChat()
+    private ProactiveAvailability GetProactiveAvailability()
     {
         if (!IsVisible || !IsEnabled || WindowState == WindowState.Minimized || deadline.HasValue || alerting || previewing ||
-            reminderShowing || idleFrame != null || pressPoint.HasValue || singleClick.IsEnabled || sprite.ContextMenu.IsOpen) return false;
-        foreach (Window window in OwnedWindows) if (window.IsVisible) return false;
-        return true;
+            reminderShowing || previewingMotion || pressPoint.HasValue || singleClick.IsEnabled || sprite.ContextMenu.IsOpen)
+            return ProactiveAvailability.Busy;
+        foreach (Window window in OwnedWindows) if (window != actionCue && window.IsVisible) return ProactiveAvailability.Busy;
+        return idleFrame == null ? ProactiveAvailability.Ready : ProactiveAvailability.IdleAnimation;
     }
 }

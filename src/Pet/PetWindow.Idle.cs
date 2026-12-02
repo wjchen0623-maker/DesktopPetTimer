@@ -109,7 +109,7 @@ internal sealed partial class PetWindow
         if (!IsVisible || WindowState == WindowState.Minimized || AlertRaised ||
             pressPoint.HasValue || singleClick.IsEnabled) return false;
         if (previewingMotion) return true;
-        if (!IsEnabled || sprite.ContextMenu.IsOpen) return false;
+        if (!IsEnabled || sprite.ContextMenu.IsOpen || (chat != null && chat.IsPreparingOpening)) return false;
         foreach (Window window in OwnedWindows) if (window != actionCue && window.IsVisible) return false;
         return true;
     }

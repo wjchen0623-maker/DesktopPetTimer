@@ -963,7 +963,7 @@ internal static class ChatCheck
         session.Memory.SetEnabled(session.Memory.Notes[0].Id, session.CurrentConversation.Id, true);
         Func<PetChatAnchor> anchor = delegate { return (PetChatAnchor)CallResult(pet, "ChatAnchor"); };
         var controller = new ChatController(pet, anchor, session, new ControlledModel(),
-            delegate { return (bool)CallResult(pet, "CanOfferProactiveChat"); });
+            delegate { return (ProactiveAvailability)CallResult(pet, "GetProactiveAvailability"); });
         typeof(PetWindow).GetField("chat", Flags).SetValue(pet, controller);
         Await(controller.CheckProactiveAsync());
         Require(fake.Calls.Count == 0, "An off setting never issues a proactive model request");
@@ -994,7 +994,16 @@ internal static class ChatCheck
         Require(fake.Calls.Count == 0, "The pet must remain available for the interval before sending");
 
         clock = clock.AddMinutes(4);
+        var animator = (PetIdleAnimator)Get(pet, "idleAnimator");
+        Require(animator.PlayNow(), "Test starts a normal idle action");
+        Await(controller.CheckProactiveAsync());
+        Require(fake.Calls.Count == 0, "A due opening waits for an automatic action to finish");
+        animator.Cancel();
+        Require((DateTimeOffset)Get(controller, "nextOpening") <= clock,
+            "An automatic action does not restart the full proactive interval");
+        clock = clock.AddSeconds(15);
         Task attempt = controller.CheckProactiveAsync();
+        Require(!animator.PlayNow(), "An automatic action cannot interrupt a pending opening request");
         var prompt = fake.Messages[0];
         Require(prompt.Count == 2 && prompt[1].content.Contains("知识、技能与科研") &&
             prompt.All(message => !message.content.Contains("私有")), "Only the selected preset and persona enter the opening request");
