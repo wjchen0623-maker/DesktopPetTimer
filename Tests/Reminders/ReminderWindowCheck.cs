@@ -430,6 +430,9 @@ internal static class ReminderWindowCheck
     [DllImport("user32.dll")]
     private static extern IntPtr GetWindow(IntPtr window, uint command);
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetActiveWindow(IntPtr window);
+
     private static bool Above(Window front, Window back)
     {
         IntPtr target = new WindowInteropHelper(front).Handle;
@@ -488,9 +491,11 @@ internal static class ReminderWindowCheck
             ((TextBox)Get(dialog, "title")).Text = "切换窗口后保留草稿";
             for (int i = 0; i < 2; i++)
             {
-                settings.Activate(); Pump(35);
+                // Emulate a click within the test desktop without requesting the user's foreground desktop.
+                SetActiveWindow(new WindowInteropHelper(settings).Handle); Pump(35);
                 Require(Above(settings, dialog), "计时框激活时到日程框上方");
-                if (i == 0) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); else dialog.Activate();
+                if (i == 0) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                else SetActiveWindow(new WindowInteropHelper(dialog).Handle);
                 Pump(35);
                 Require(Above(dialog, settings) && ReferenceEquals(dialog, Get(pet, "reminderDialog")),
                     "日程框重新激活时回到前面，复用原来的窗口");

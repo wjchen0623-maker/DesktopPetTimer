@@ -14,6 +14,17 @@ internal static class OwnedWindowLayers
     [DllImport("user32.dll")]
     private static extern IntPtr GetWindow(IntPtr window, uint command);
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetActiveWindow(IntPtr window);
+
+    internal static void ActivateOwned(Window window)
+    {
+        if (!window.IsVisible || !window.IsEnabled || window.Activate() || window.IsActive) return;
+        // Windows may deny SetForegroundWindow. A user-requested sibling can
+        // still become the active window of this UI thread on its own desktop.
+        SetActiveWindow(new WindowInteropHelper(window).Handle);
+    }
+
     internal static void SyncChildren(Window owner, bool raised)
     {
         // Topmost changes on a nested dialog may reorder its parent. Finish all

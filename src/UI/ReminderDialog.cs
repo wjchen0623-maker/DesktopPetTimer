@@ -217,6 +217,7 @@ internal sealed partial class ReminderDialog : Window
         askInputs.Children.Add(ask);
         askLead = NumberBox("30", "询问提前分钟数");
         askLead.MaxLength = 6;
+        askLead.Width = lead.Width;
         var offset = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
         offset.Children.Add(askLead);
         offset.Children.Add(new TextBlock { Text = " 分钟", VerticalAlignment = VerticalAlignment.Center });
