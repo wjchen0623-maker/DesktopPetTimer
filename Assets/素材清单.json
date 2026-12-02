@@ -155,6 +155,11 @@
     "SHA256": "806c9e59dc3bb8183d9b2a54f41d1b8fe2859fcdb50d1888b0eb9e1c8478a8fd"
   },
   {
+    "File": "Characters/sparkle/Portraits/Standard/SparkleSelectedStanding.png",
+    "Bytes": 1716865,
+    "SHA256": "bb8773df72809fe019324d85016e3a419451195ce8d2ab9132be8c6d10fe37b4"
+  },
+  {
     "File": "Characters/sparkle/Portraits/Standard/SparkleShowOff.png",
     "Bytes": 1385753,
     "SHA256": "f1d87166ffc6f6349641a148c2473838c4969f78fa1de72fe2fa0aff07f50e21"
@@ -183,6 +188,11 @@
     "File": "Characters/sparkle/Previews/SparkleHandheldStandingInApp.png",
     "Bytes": 234973,
     "SHA256": "bc99099178b0ac8c09807cc30dddce28fa035b66a823124669ebb80c75310205"
+  },
+  {
+    "File": "Characters/sparkle/Previews/SparkleSelectedStandingComparison.png",
+    "Bytes": 369242,
+    "SHA256": "060ac412e3ebf9f518da28076ac89cb6c90493c431b404ecd96fd27384bf5e77"
   },
   {
     "File": "Characters/sparkle/Previews/SparkleStandardPosesInApp.png",

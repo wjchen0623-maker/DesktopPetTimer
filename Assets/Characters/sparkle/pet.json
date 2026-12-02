@@ -10,9 +10,9 @@
       "id": "sparkle-standing-timer",
       "style": "立绘",
       "label": "自然站姿 · 双手持表",
-      "image": "SparkleUprightStanding.png",
-      "screen": [0.373046875, 0.296875, 0.2421875, 0.044270833333333336],
-      "head": [0.4921875, 0.09440104166666667]
+      "image": "SparkleSelectedStanding.png",
+      "screen": [0.3701171875, 0.3111979166666667, 0.244140625, 0.044270833333333336],
+      "head": [0.5, 0.09440104166666667]
     },
     {
       "id": "sparkle-show-off",
