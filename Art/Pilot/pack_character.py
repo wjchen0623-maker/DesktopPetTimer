@@ -13,6 +13,13 @@ from art_paths import SHARED
 def pack(manifest, destination):
     root = manifest.parent
     definition = json.loads(manifest.read_text(encoding="utf-8-sig"))
+    persona_path = root / "Persona.md"
+    persona = None
+    if persona_path.is_file():
+        persona = persona_path.read_text(encoding="utf-8-sig").strip()
+        if definition.get("chatPersona") is not None or not 1 <= len(persona.encode("utf-16-le")) // 2 <= 3000:
+            raise ValueError("Persona.md 须有 1 至 3000 字，且同一角色只指定一份默认性格")
+        definition["chatPersona"] = persona
     files = {}
     # v1 archives stay flat. Both the earlier flat authoring projects and
     # the runtime sections of modular character projects can supply assets.
@@ -61,7 +68,10 @@ def pack(manifest, destination):
     staging = destination.with_name("." + uuid4().hex + ".tmp")
     try:
         with ZipFile(staging, "x") as archive:
-            archive.write(manifest, "pet.json", compress_type=ZIP_DEFLATED)
+            if persona is None:
+                archive.write(manifest, "pet.json", compress_type=ZIP_DEFLATED)
+            else:
+                archive.writestr("pet.json", json.dumps(definition, ensure_ascii=False, indent=2), compress_type=ZIP_DEFLATED)
             for path in files.values():
                 archive.write(path, path.name, compress_type=ZIP_STORED if path.suffix.lower()==".png" else ZIP_DEFLATED)
         os.replace(staging, destination)

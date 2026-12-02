@@ -38,7 +38,14 @@ internal sealed partial class PetWindow
 
     private static ChatCharacter DescribeChatCharacter(PetCharacterPack pack)
     {
-        return new ChatCharacter(pack.id, pack.name, pack.chatPersona);
+        string persona = pack.chatPersona;
+        if (persona == null && pack.Assets.IsEmbedded)
+        {
+            var stream = typeof(PetWindow).Assembly.GetManifestResourceStream("Characters." + pack.id + ".Persona.md");
+            if (stream != null)
+                using (var reader = new StreamReader(stream)) persona = reader.ReadToEnd();
+        }
+        return new ChatCharacter(pack.id, pack.name, persona);
     }
 
     private IList<ChatCharacter> AvailableChatCharacters()

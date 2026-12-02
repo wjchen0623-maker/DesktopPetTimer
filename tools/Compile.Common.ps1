@@ -29,6 +29,15 @@ function Get-PetCompileInputs {
             throw "A bundled character needs a v1 manifest, a name and at least one pose: $manifest"
         }
         $files.Add("Characters.$($role.Name).pet.json", $manifest)
+        $personaPath = Join-Path $role.FullName 'Persona.md'
+        if (Test-Path -LiteralPath $personaPath -PathType Leaf) {
+            [string]$persona = Get-Content -LiteralPath $personaPath -Raw -Encoding UTF8
+            $persona = $persona.Trim()
+            if ($null -ne $pack.chatPersona -or $persona.Length -eq 0 -or $persona.Length -gt 3000) {
+                throw "Persona.md must contain 1 to 3000 characters and be the only default persona for $manifest"
+            }
+            $files.Add("Characters.$($role.Name).Persona.md", $personaPath)
+        }
         $localFiles = @{}
         foreach ($section in 'Portraits','Animations') {
             $directory = Join-Path $role.FullName $section

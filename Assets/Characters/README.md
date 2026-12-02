@@ -10,6 +10,7 @@
 | `Sources/<动作ID>/` | 可编辑工程、补画底图、原始关键姿势、旧图集和制作中间稿 | [挥手 Blender 工程和补画底图](sparxie/Sources/wave) |
 | `Previews/` | 供人观看的成品动图、分镜和动作对照图 | [挥手动图](sparxie/Previews/Wave.webp)、[点头动图](archivist/Previews/ArchivistNod.webp) |
 | `pet.json`、`character.json` | 前者列出可选姿态、资源名和动作。使用单图制作工具时，后者记录源图相对路径和制作锚点 | [青栞运行清单](archivist/pet.json)、[制作锚点](archivist/character.json) |
+| `Persona.md` | 按角色维护的桌宠默认性格，用于聊天和主动搭话 | [性格文件索引、来源和新增说明](角色默认性格.md) |
 
 **建立目录。** 从项目根目录运行以下命令，将示例 ID 换成实际角色和动作。重复执行可补齐目录，已有素材会保留。只搜集参考时可以省略 `-ActionId`。
 
