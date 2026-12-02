@@ -37,7 +37,8 @@ internal static class AlertCheck
             cover.Show(); cover.Activate(); Pump(40);
             var sprite = (Image)Get(pet, "sprite");
 
-            foreach (var effect in PetAppearance.All[0].Character.AlertEffects)
+            var roleEffects = PetAppearance.All[0].Character.AlertEffects;
+            foreach (var effect in roleEffects)
             {
                 Call(pet, "SetEffect", effect);
                 Call(pet, "StartCountdown", TimeSpan.FromHours(4));
@@ -53,7 +54,7 @@ internal static class AlertCheck
                 SetWindowPos(Handle(pet), new IntPtr(1), 0, 0, 0, 0, 0x13);
                 Click(sprite); Pump(250); CheckAcknowledged(pet, cover);
             }
-            Console.WriteLine("PASS all four alerts restore a native-hidden character, keep character/effects above the cover, and consume acknowledgement clicks");
+            Console.WriteLine("PASS all role alerts restore a native-hidden character, keep character/effects above the cover, and consume acknowledgement clicks");
 
             foreach (string state in new[] { "minimized", "hidden", "offscreen" })
             {
@@ -61,7 +62,7 @@ internal static class AlertCheck
                 if (state == "minimized") ShowWindow(Handle(pet), 6);
                 else if (state == "hidden") pet.Hide();
                 else { pet.Left = -10000; pet.Top = -10000; }
-                Pump(30); Expire(pet); CheckRaised(pet, cover, PetAppearance.All[0].Character.AlertEffects[3]);
+                Pump(30); Expire(pet); CheckRaised(pet, cover, roleEffects[roleEffects.Length - 1]);
                 Rect work = ((PetChatAnchor)Call(pet, "ChatAnchor")).WorkArea;
                 Require(pet.Left >= work.Left && pet.Top >= work.Top && pet.Left + pet.Width <= work.Right + 1 &&
                     pet.Top + pet.Height <= work.Bottom + 1, "Expired character stays within a connected monitor: " + state);
@@ -105,7 +106,7 @@ internal static class AlertCheck
                     if ((int)clock.Elapsed.TotalSeconds % 20 == 0) Console.WriteLine("Long countdown: " + (int)clock.Elapsed.TotalSeconds + "s elapsed");
                 }
                 while (!(bool)Get(pet, "alerting") && clock.Elapsed.TotalSeconds < seconds + 5) Pump(50);
-                CheckRaised(pet, cover, PetAppearance.All[0].Character.AlertEffects[3]);
+                CheckRaised(pet, cover, roleEffects[roleEffects.Length - 1]);
                 Click(sprite); Pump(250); CheckAcknowledged(pet, cover);
                 Console.WriteLine("PASS actual " + seconds + "-second background countdown and acknowledgement");
             }

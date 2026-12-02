@@ -25,6 +25,7 @@ internal sealed class AlertEffectsWindow : Window
     private readonly BitmapSource rabbit;
     private double nextEmission;
     private double nextOrbitPhase;
+    private bool fanOnRight;
     private const double OrbitSpeed = 1.05;
     private Rect anchor = Rect.Empty;
     private bool stopped;
@@ -127,7 +128,7 @@ internal sealed class AlertEffectsWindow : Window
         if (now >= nextEmission)
         {
             Emit(now);
-            nextEmission = now + (effect.motion == "cards" ? 2.8 : 0.38);
+            nextEmission = now + (effect.motion == "cards" ? 2.8 : effect.motion == "fan" ? 1.25 : 0.38);
         }
         for (int i = particles.Count - 1; i >= 0; i--)
         {
@@ -161,6 +162,13 @@ internal sealed class AlertEffectsWindow : Window
                 x = left + (right - left) * (1 + Math.Cos(angle)) / 2;
                 y = top + (bottom - top) * (1 + Math.Sin(angle)) / 2;
             }
+            else if (effect.motion == "fan")
+            {
+                double t = age / p.Lifetime;
+                double spread = 1 - (1 - t) * (1 - t);
+                x = p.X + p.Vx * spread;
+                y = p.Y + p.Vy * spread + 16 * t * t;
+            }
             else x += (effect.motion == "rise" ? 11 : 23) * Math.Sin(p.Phase + age * 2.4);
             // Render transforms do not invalidate the canvas layout on every animation frame.
             bool outwardCards = effect.motion == "cards" && outline != null;
@@ -175,6 +183,14 @@ internal sealed class AlertEffectsWindow : Window
     private void Emit(double now)
     {
         int count = effect.motion == "cards" ? (outline == null ? 12 : 18) : 1;
+        if (effect.motion == "fan")
+        {
+            count = 5;
+            fanOnRight = !fanOnRight;
+            // Send the whole fan towards the open side when the pet touches a screen edge.
+            if (anchor.Left < 45) fanOnRight = true;
+            else if (canvas.Width - anchor.Right < 45) fanOnRight = false;
+        }
         double offset = random.NextDouble();
         for (int index = 0; index < count && particles.Count < 40; index++)
         {
@@ -233,6 +249,17 @@ internal sealed class AlertEffectsWindow : Window
                 particle.Floor = Math.Min(canvas.Height - 52, anchor.Bottom - 46);
                 particle.Vx = random.Next(-12, 13);
                 particle.Spin = random.Next(-8, 9);
+            }
+            else if (effect.motion == "fan")
+            {
+                double direction = fanOnRight ? 1 : -1;
+                double angle = (index - (count - 1) / 2.0) * .51;
+                particle.X = anchor.X + anchor.Width * (fanOnRight ? .76 : .24) - visual.Width / 2;
+                particle.Y = anchor.Y + anchor.Height * (.38 + .10 * offset);
+                particle.Vx = direction * Math.Cos(angle) * 93;
+                particle.Vy = Math.Sin(angle) * 86 - 16;
+                particle.Spin = direction * random.Next(-12, 18);
+                particle.Lifetime = 1.85;
             }
             else if (effect.motion == "orbit")
             {

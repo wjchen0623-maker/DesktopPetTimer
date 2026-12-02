@@ -62,7 +62,7 @@ internal static class DialogCheck
         Check(Descendants(dialog).OfType<ComboBox>().All(c => HasIndicator(c, false)), "timer selectors show the shared closed indicator");
         effects.IsDropDownOpen = true;
         Pump(100);
-        Check(effects.IsDropDownOpen && effects.Items.Count == 4 && HasIndicator(effects, true), "themed effect picker opens and turns the indicator upward");
+        Check(effects.IsDropDownOpen && effects.Items.Count == PetAppearance.All[0].Character.AlertEffects.Length && HasIndicator(effects, true), "themed effect picker opens and turns the indicator upward");
         effects.IsDropDownOpen = false;
         dialog.Close();
 

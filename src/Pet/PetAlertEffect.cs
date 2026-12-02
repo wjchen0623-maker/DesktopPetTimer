@@ -50,6 +50,7 @@ internal sealed class PetAlertEffect
                         PetPackAssets.Require(effect.image != null && effect.image.EndsWith(".png", StringComparison.OrdinalIgnoreCase), "兔偶需要角色内的 PNG 贴图。");
                     break;
                 case "orbit":
+                case "fan":
                 case "rise":
                 case "fall":
                     PetPackAssets.Require(effect.size >= 10 && effect.size <= 56, "粒子尺寸应为 10 至 56。");
