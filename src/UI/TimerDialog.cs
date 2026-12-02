@@ -223,7 +223,8 @@ internal sealed class TimerDialog : Window
             var reminderRow = new DockPanel();
             var open = new Button
             {
-                Content = "日程提醒", Width = 88, Height = 32, FontSize = 13,
+                Content = "日程提醒", MinWidth = 88, MinHeight = 32, FontSize = 13,
+                Padding = new Thickness(10, 5, 10, 5), VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = "安排未来几天的提醒，桌宠会按档位提醒"
             };
             System.Windows.Automation.AutomationProperties.SetName(open, "打开日程设置");
@@ -255,7 +256,7 @@ internal sealed class TimerDialog : Window
         var advancedHeading = new DockPanel();
         if (saveExpandedDefault != null)
         {
-            var defaultToggle = new ToggleButton { IsChecked = expandedByDefault, Width = 118, Margin = new Thickness(8, 0, 0, 0),
+            var defaultToggle = new ToggleButton { IsChecked = expandedByDefault, Margin = new Thickness(8, 0, 0, 0),
                 ToolTip = "勾选后，下次打开计时设置时自动展开更多设置；当前面板仍由左侧按钮控制。" };
             defaultToggle.SetResourceReference(StyleProperty, "SettingsDefaultToggle");
             System.Windows.Automation.AutomationProperties.SetName(defaultToggle, "默认展开更多设置");

@@ -52,6 +52,7 @@ internal sealed class IdleAnimationSettingsPanel : StackPanel
         save.Click += delegate { SaveInterval(); };
         status = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0) };
         Children.Add(status);
+        actionGroup.SetResourceReference(Control.ForegroundProperty, "Ink");
         actionGroup.Content = choices;
         Children.Add(actionGroup);
     }

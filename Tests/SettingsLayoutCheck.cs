@@ -36,6 +36,7 @@ internal static class SettingsLayoutCheck
         var layer = Named<ComboBox>(dialog, "桌宠显示位置");
         Require(!advanced.IsExpanded && !defaults.IsChecked.Value && layer.IsVisible, "Legacy prefs collapse extras and keep display layer visible");
         Require(dialog.ActualWidth == 360 && dialog.ActualHeight <= 410, "Compact main view remains small");
+        CheckLabelFits(Named<Button>(dialog, "打开日程设置"));
         var heading = Find(dialog).OfType<TextBlock>().Single(t => t.Text == "自定义时长");
         var hint = Find(dialog).OfType<TextBlock>().Single(t => t.Text == "留空为 0 · 方向键可调整");
         Rect h = Bounds(heading, dialog), tipBounds = Bounds(hint, dialog);
@@ -85,9 +86,68 @@ internal static class SettingsLayoutCheck
         defaults = Named<ToggleButton>(dialog, "默认展开更多设置"); Toggle(defaults);
         Require(defaults.IsChecked == false && !(bool)Get(pet, "settingsExpandedByDefault") &&
             ((TextBlock)Get(dialog, "error")).Text.Contains("未能保存"), "Failed save rolls back both preference and button with feedback");
+        CheckScaledLayout(dialog);
         dialog.Close(); pet.Close();
         Require(Application.Current.Windows.Count == 0, "Dialogs and test windows clean up");
         Console.WriteLine("PASS old/invalid preference compatibility and failed-write rollback");
+    }
+    static void CheckLabelFits(ButtonBase button)
+    {
+        var frame = (Border)button.Template.FindName("Frame", button);
+        var label = new TextBlock { Text = (string)button.Content, FontFamily = button.FontFamily,
+            FontSize = button.FontSize, FontWeight = button.FontWeight };
+        var dpi = VisualTreeHelper.GetDpi(button);
+        VisualTreeHelper.SetRootDpi(label, dpi);
+        label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Size needed = label.DesiredSize;
+        var pad = frame.Padding; var edge = frame.BorderThickness;
+        double width = frame.ActualWidth - pad.Left - pad.Right - edge.Left - edge.Right;
+        double height = frame.ActualHeight - pad.Top - pad.Bottom - edge.Top - edge.Bottom;
+        Require(width + .01 >= needed.Width && height + .01 >= needed.Height,
+            string.Format("{0} at {1:P0}: label needs {2:F1} x {3:F1} DIP, available {4:F1} x {5:F1}",
+                label.Text, dpi.DpiScaleY, needed.Width, needed.Height, width, height));
+    }
+
+    static void CheckScaledLayout(TimerDialog dialog)
+    {
+        // Lay out the actual form on independent WPF visual roots without changing the user's display.
+        var form = (FrameworkElement)dialog.Content;
+        dialog.Content = null;
+        var host = new ContentControl { Content = form, FontFamily = dialog.FontFamily, FontSize = dialog.FontSize,
+            Foreground = dialog.Foreground, Resources = dialog.Resources, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        var advanced = (Expander)Get(dialog, "advanced");
+        var size = new Size(dialog.Width, 680);
+        host.Measure(size);
+        host.Arrange(new Rect(host.DesiredSize));
+        foreach (double scale in new[] { 1.0, 1.25, 1.5, 2.0 })
+        {
+            foreach (bool expanded in new[] { false, true })
+            {
+                advanced.IsExpanded = expanded;
+                host.UpdateLayout();
+                VisualTreeHelper.SetRootDpi(host, new DpiScale(scale, scale));
+                host.InvalidateMeasure();
+                host.Measure(size);
+                host.Arrange(new Rect(0, 0, dialog.Width, host.DesiredSize.Height));
+                host.UpdateLayout();
+                var open = Named<Button>(host, "打开日程设置");
+                Require(VisualTreeHelper.GetDpi(open).DpiScaleY == scale,
+                    string.Format("Expected {0:P0} on the real button, got {1:P0}", scale, VisualTreeHelper.GetDpi(open).DpiScaleY));
+                foreach (var button in Find(host).OfType<Button>().Where(b => b.Content is string && b.ActualWidth > 0))
+                    CheckLabelFits(button);
+                CheckLabelFits(Named<ToggleButton>(host, "默认展开更多设置"));
+            }
+        }
+        var reminder = Named<Button>(host, "打开日程设置");
+        double previousHeight = reminder.ActualHeight;
+        reminder.FontSize = 20;
+        var summary = ((DockPanel)reminder.Parent).Children.OfType<TextBlock>().Single();
+        summary.Text = "明天下午三点讨论下周的实验安排，请提前准备实验材料和记录表格。";
+        host.UpdateLayout();
+        CheckLabelFits(reminder);
+        Require(reminder.ActualHeight > previousHeight && Bounds(summary, host).Right <= Bounds(reminder, host).Left &&
+            summary.ActualHeight > 2 * summary.FontSize, "Larger text grows the button and a long reminder wraps beside it");
+        Console.WriteLine("PASS Chinese button labels at 100%, 125%, 150% and 200% in compact and expanded layouts");
     }
     static Rect Bounds(FrameworkElement child, Visual parent) { return child.TransformToAncestor(parent).TransformBounds(new Rect(0, 0, child.ActualWidth, child.ActualHeight)); }
     static T Named<T>(DependencyObject root, string name) where T : DependencyObject

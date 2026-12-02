@@ -268,13 +268,13 @@
     <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="Padding" Value="8,8"/>
-    <Setter Property="Height" Value="38"/>
+    <Setter Property="MinHeight" Value="38"/>
   </Style>
   <Style x:Key="SettingsDefaultToggle" TargetType="ToggleButton">
     <Setter Property="Foreground" Value="{StaticResource Muted}"/>
     <Setter Property="FontSize" Value="12"/>
-    <Setter Property="Width" Value="92"/>
-    <Setter Property="Height" Value="38"/>
+    <Setter Property="MinWidth" Value="118"/>
+    <Setter Property="MinHeight" Value="38"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Template">
       <Setter.Value>
