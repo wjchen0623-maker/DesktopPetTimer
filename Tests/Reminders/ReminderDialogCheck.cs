@@ -148,6 +148,15 @@ internal static class ReminderDialogCheck
             dialog.UpdateLayout();
             Pump(60);
             var remindBox = (ReminderDateTimeInput)Get(dialog, "remind");
+            var startBox = (ReminderDateTimeInput)Get(dialog, "start");
+            Require(remindBox.Text == startBox.Text, "切换第一档时已经填入开始时间");
+            startBox.Text = "14:37";
+            Require(remindBox.Text == "14:37", "默认提醒随开始时间变化");
+            remindBox.Text = "12:42";
+            level.SelectedIndex = 1;
+            startBox.Text = "15:00";
+            level.SelectedIndex = 0;
+            Require(remindBox.Text == "12:42", "手动定点在改开始时间和切档后仍保留");
             var clockParts = Descendants((ReminderDateTimeInput)Get(dialog, "start")).OfType<TextBox>().ToArray();
             var endHour = Descendants((ReminderDateTimeInput)Get(dialog, "end")).OfType<TextBox>().First();
             clockParts[0].Focus();
@@ -246,6 +255,14 @@ internal static class ReminderDialogCheck
             var overnight = store.Load().Single();
             Require(overnight.LocalRemindAt == chosen.AddHours(23).AddMinutes(50) &&
                 overnight.LocalEnd == chosen.AddDays(1).AddMinutes(20), "跨午夜时段与默认提醒时刻能通过表单保存");
+            Invoke(dialog, "LoadEditor", overnight);
+            startBox.Text = "23:41";
+            Require(remindBox.Text == "23:41", "重开编辑同时间的定点日程继续跟随");
+            remindBox.Text = "22:40";
+            Click(dialog, "保存事件");
+            Invoke(dialog, "LoadEditor", store.Load().Single());
+            startBox.Text = "23:43";
+            Require(remindBox.Text == "22:40", "重开编辑自定义定点日程保留时刻");
             Console.WriteLine("PASS 日程窗口新建/编辑/删除与本地持久化");
 
             var bubble = new ReminderBubbleWindow("完成询问", "今天 15:00 的整理实验记录完成了吗？", "这段时间的事，做完了就告诉我。",

@@ -35,6 +35,7 @@ internal sealed partial class ReminderDialog : Window
     private readonly ReminderDateTimeInput start;
     private readonly ReminderDateTimeInput end;
     private readonly ReminderDateTimeInput remind;
+    private bool followStart = true, copyingStart;
     private readonly ComboBox leadUnit;
     private readonly TextBox lead;
     private readonly TextBox repeat;
@@ -143,13 +144,25 @@ internal sealed partial class ReminderDialog : Window
         form.Children.Add(level);
 
         remindRow = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
-        remindRow.Children.Add(Caption("提醒时刻", "留空使用开始时间"));
+        remindRow.Children.Add(Caption("提醒时刻", "默认跟随开始时间，可单独修改"));
         remind = new ReminderDateTimeInput(false, "提醒时刻", numberFontSize);
         remindRow.Children.Add(remind);
         form.Children.Add(remindRow);
         start.Follow(dateText);
         end.Follow(start);
         remind.Follow(end);
+        start.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler(delegate
+        {
+            if (followStart) CopyStartToReminder();
+        }));
+        remind.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler(delegate
+        {
+            if (!copyingStart) followStart = remind.Text.Length == 0;
+        }));
+        remind.IsKeyboardFocusWithinChanged += delegate
+        {
+            if (!remind.IsKeyboardFocusWithin && remind.Text.Length == 0) CopyStartToReminder();
+        };
         timeInputs.ToolTip = "← → 切换输入位置，↑ ↓ 调整小时或分钟。";
 
 
@@ -409,6 +422,13 @@ internal sealed partial class ReminderDialog : Window
         askRow.Visibility = withAsk ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private void CopyStartToReminder()
+    {
+        copyingStart = true;
+        remind.Text = start.Text;
+        copyingStart = false;
+    }
+
     private void LoadEditor(ReminderEvent evt)
     {
         editingId = evt.Id;
@@ -418,7 +438,9 @@ internal sealed partial class ReminderDialog : Window
         dateText.Text = evt.LocalStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         start.Text = evt.LocalStart.ToString("H:mm", CultureInfo.CurrentCulture);
         end.Text = evt.LocalEnd.ToString("H:mm", CultureInfo.CurrentCulture);
-        remind.Text = evt.LocalRemindAt.ToString("H:mm", CultureInfo.CurrentCulture);
+        followStart = evt.Level != ReminderLevel.AtTime || evt.LocalRemindAt == evt.LocalStart;
+        if (followStart) CopyStartToReminder();
+        else remind.Text = evt.LocalRemindAt.ToString("H:mm", CultureInfo.CurrentCulture);
         level.SelectedIndex = (int)evt.Level - 1;
         SetIntervals(evt.LeadMinutes, evt.RepeatMinutes);
         ask.SelectedIndex = evt.AskTiming == ReminderAskTiming.AtStart ? 1 : 0;
@@ -436,7 +458,8 @@ internal sealed partial class ReminderDialog : Window
         start.Text = current.ToString("HH:mm", CultureInfo.InvariantCulture);
         int endHour = (current.Hour + (current.Minute == 0 ? 1 : 2)) % 24;
         end.Text = endHour.ToString("00", CultureInfo.InvariantCulture) + ":00";
-        remind.Text = "";
+        followStart = true;
+        CopyStartToReminder();
         level.SelectedIndex = 1;
         SetIntervals(120, 30);
         ask.SelectedIndex = 0;
