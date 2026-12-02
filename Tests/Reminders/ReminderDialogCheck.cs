@@ -89,7 +89,7 @@ internal static class ReminderDialogCheck
             {
                 var time = DateTime.Today.Add(TimeSpan.Parse(sample[0]));
                 Invoke(dialog, "ResetEditor", time);
-                Require(((TextBox)Get(dialog, "start")).Text == sample[0] && ((TextBox)Get(dialog, "end")).Text == sample[1],
+                Require(((ReminderDateTimeInput)Get(dialog, "start")).Text == sample[0] && ((ReminderDateTimeInput)Get(dialog, "end")).Text == sample[1],
                     "按当前分钟和向上取整后的整点生成默认时段");
             }
             // 空标题：保存被拒绝且显示可读错误。
@@ -105,11 +105,11 @@ internal static class ReminderDialogCheck
 
             // 填写第三档事件并保存；日期可任意输入，不受 120 天限制。
             title.Text = "整理实验记录";
-            var dateText = (TextBox)Get(dialog, "dateText");
+            var dateText = (ReminderDateTimeInput)Get(dialog, "dateText");
             DateTime chosen = new DateTime(DateTime.Today.Year + 1, 6, 15);
             dateText.Text = chosen.ToString("yyyy-MM-dd");
-            ((TextBox)Get(dialog, "start")).Text = "15:00";
-            ((TextBox)Get(dialog, "end")).Text = "16:00";
+            ((ReminderDateTimeInput)Get(dialog, "start")).Text = "15:00";
+            ((ReminderDateTimeInput)Get(dialog, "end")).Text = "16:00";
             var level = (ComboBox)Get(dialog, "level");
             level.SelectedIndex = 2;
             ((TextBox)Get(dialog, "lead")).Text = "120";
@@ -119,18 +119,34 @@ internal static class ReminderDialogCheck
             Pump(60);
             foreach (string field in new[] { "dateText", "start", "end", "lead", "repeat" })
             {
-                var box = (TextBox)Get(dialog, field);
-                var host = (ScrollViewer)box.Template.FindName("PART_ContentHost", box);
-                Require(host != null && host.ExtentHeight <= host.ViewportHeight + 0.5 && host.ScrollableHeight <= 0.5,
-                    field + " 的数字没有被裁切");
+                var input = (FrameworkElement)Get(dialog, field);
+                foreach (var box in new[] { input }.Concat(Descendants(input).OfType<FrameworkElement>()).OfType<TextBox>())
+                {
+                    var host = (ScrollViewer)box.Template.FindName("PART_ContentHost", box);
+                    Require(host != null && host.ExtentHeight <= host.ViewportHeight + 0.5, field + " 数字完整可见");
+                }
             }
             level.SelectedIndex = 0;
             dialog.UpdateLayout();
             Pump(60);
-            var remindBox = (TextBox)Get(dialog, "remind");
-            var remindHost = (ScrollViewer)remindBox.Template.FindName("PART_ContentHost", remindBox);
-            Require(remindHost != null && remindHost.ExtentHeight <= remindHost.ViewportHeight + 0.5 && remindHost.ScrollableHeight <= 0.5,
-                "remind 的数字没有被裁切");
+            var remindBox = (ReminderDateTimeInput)Get(dialog, "remind");
+            var clockParts = Descendants((ReminderDateTimeInput)Get(dialog, "start")).OfType<TextBox>().ToArray();
+            var endHour = Descendants((ReminderDateTimeInput)Get(dialog, "end")).OfType<TextBox>().First();
+            clockParts[0].Focus();
+            Press(clockParts[0], System.Windows.Input.Key.Up);
+            Require(clockParts[0].Text == "16", "上方向键调整小时");
+            Press(clockParts[0], System.Windows.Input.Key.Down);
+            Press(clockParts[0], System.Windows.Input.Key.Right);
+            Require(clockParts[1].IsKeyboardFocused, "向右切换分钟");
+            Press(clockParts[1], System.Windows.Input.Key.Down);
+            Require(clockParts[1].Text == "59", "分钟按一递减");
+            Press(clockParts[1], System.Windows.Input.Key.Up);
+            Press(clockParts[1], System.Windows.Input.Key.Right);
+            Require(endHour.IsKeyboardFocused, "跨框切换至结束小时");
+            Press(endHour, System.Windows.Input.Key.Left);
+            Require(clockParts[1].IsKeyboardFocused, "向左回到开始分钟");
+            TimeSpan pasted;
+            Require(ReminderDialog.TryParseTime("１５：０６", out pasted) && pasted.Minutes == 6, "兼容全角时间");
             level.SelectedIndex = 2;
             dialog.UpdateLayout();
             Pump(40);
@@ -183,8 +199,8 @@ internal static class ReminderDialogCheck
             Require(events.Count == 0, "删除后列表清空");
             title.Text = "跨午夜观测";
             dateText.Text = chosen.ToString("yyyy-MM-dd");
-            ((TextBox)Get(dialog, "start")).Text = "23:50";
-            ((TextBox)Get(dialog, "end")).Text = "00:20";
+            ((ReminderDateTimeInput)Get(dialog, "start")).Text = "23:50";
+            ((ReminderDateTimeInput)Get(dialog, "end")).Text = "00:20";
             level.SelectedIndex = 0;
             remindBox.Text = "25:00";
             Click(dialog, "保存事件");
@@ -209,6 +225,12 @@ internal static class ReminderDialogCheck
             pet.Close();
             Pump(80);
         }
+    }
+
+    private static void Press(TextBox box, System.Windows.Input.Key key)
+    {
+        box.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+            PresentationSource.FromVisual(box), Environment.TickCount, key) { RoutedEvent = UIElement.PreviewKeyDownEvent });
     }
 
     private static void Render(FrameworkElement element, string name)

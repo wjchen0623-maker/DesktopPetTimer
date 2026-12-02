@@ -211,10 +211,10 @@ internal static class ReminderReliabilityCheck
         int levelIndex, int lead, int repeat)
     {
         ((TextBox)Get(dialog, "title")).Text = title;
-        ((TextBox)Get(dialog, "dateText")).Text = day.ToString("yyyy-MM-dd");
-        ((TextBox)Get(dialog, "start")).Text = start;
-        ((TextBox)Get(dialog, "end")).Text = end;
-        ((TextBox)Get(dialog, "remind")).Text = start;
+        ((ReminderDateTimeInput)Get(dialog, "dateText")).Text = day.ToString("yyyy-MM-dd");
+        ((ReminderDateTimeInput)Get(dialog, "start")).Text = start;
+        ((ReminderDateTimeInput)Get(dialog, "end")).Text = end;
+        ((ReminderDateTimeInput)Get(dialog, "remind")).Text = start;
         ((ComboBox)Get(dialog, "level")).SelectedIndex = levelIndex;
         ((TextBox)Get(dialog, "lead")).Text = lead.ToString();
         ((TextBox)Get(dialog, "repeat")).Text = repeat.ToString();

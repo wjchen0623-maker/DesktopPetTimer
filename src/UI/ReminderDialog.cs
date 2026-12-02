@@ -26,14 +26,14 @@ internal sealed class ReminderDialog : Window
     private readonly StackPanel remindRow;
     private readonly TextBlock editorHeading;
     private readonly TextBox title;
-    private readonly TextBox dateText;
+    private readonly ReminderDateTimeInput dateText;
     private Popup datePopup;
     private TextBlock monthLabel;
     private UniformGrid dayGrid;
     private DateTime dateMonth;
-    private readonly TextBox start;
-    private readonly TextBox end;
-    private readonly TextBox remind;
+    private readonly ReminderDateTimeInput start;
+    private readonly ReminderDateTimeInput end;
+    private readonly ReminderDateTimeInput remind;
     private readonly TextBox lead;
     private readonly TextBox repeat;
     private readonly ComboBox level;
@@ -111,17 +111,9 @@ internal sealed class ReminderDialog : Window
         dateRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
         dateRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var dateColumn = new StackPanel();
-        dateColumn.Children.Add(Caption("日期", "可输入，或点 ▾ 选日期"));
+        dateColumn.Children.Add(Caption("日期", "年－月－日"));
         var dateInputs = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
-        dateText = new TextBox
-        {
-            Text = now.ToString("yyyy-MM-dd"), Width = 140, MaxLength = 10, Height = 34,
-            Padding = new Thickness(8, 4, 8, 4),
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center
-        };
-        UseTimerFont(dateText);
-        System.Windows.Automation.AutomationProperties.SetName(dateText, "事件日期");
+        dateText = new ReminderDateTimeInput(true, "事件日期", numberFontSize);
         DockPanel.SetDock(dateText, Dock.Left);
         dateInputs.Children.Add(dateText);
         var pick = new Button { Content = "▾", Width = 34, Height = 34, Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(0), ToolTip = "打开日历选择日期" };
@@ -134,9 +126,9 @@ internal sealed class ReminderDialog : Window
         Grid.SetColumn(timeColumn, 2);
         timeColumn.Children.Add(Caption("时间", "结束早于开始按次日计算"));
         var timeInputs = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
-        start = TimeBox("", "开始时间"); DockPanel.SetDock(start, Dock.Left); timeInputs.Children.Add(start);
+        start = new ReminderDateTimeInput(false, "开始时间", numberFontSize); DockPanel.SetDock(start, Dock.Left); timeInputs.Children.Add(start);
         timeInputs.Children.Add(new TextBlock { Text = " – ", VerticalAlignment = VerticalAlignment.Center });
-        end = TimeBox("", "结束时间"); timeInputs.Children.Add(end);
+        end = new ReminderDateTimeInput(false, "结束时间", numberFontSize); timeInputs.Children.Add(end);
         timeColumn.Children.Add(timeInputs);
         dateRow.Children.Add(timeColumn);
         form.Children.Add(dateRow);
@@ -153,9 +145,14 @@ internal sealed class ReminderDialog : Window
 
         remindRow = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
         remindRow.Children.Add(Caption("提醒时刻", "留空使用开始时间"));
-        remind = TimeBox("", "提醒时刻");
+        remind = new ReminderDateTimeInput(false, "提醒时刻", numberFontSize);
         remindRow.Children.Add(remind);
         form.Children.Add(remindRow);
+        start.Follow(dateText);
+        end.Follow(start);
+        remind.Follow(end);
+        timeInputs.ToolTip = "← → 切换输入位置，↑ ↓ 调整小时或分钟。";
+
 
         leadRow = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
         leadRow.Children.Add(Caption("提前与间隔", "提前多少分钟开始、每隔多少分钟提醒一次"));
@@ -228,21 +225,6 @@ internal sealed class ReminderDialog : Window
             FontSize = 11
         };
         return line;
-    }
-
-    private TextBox TimeBox(string initial, string name)
-    {
-        var box = new TextBox
-        {
-            Text = initial, Width = 86, MaxLength = 5, Height = 34,
-            Padding = new Thickness(8, 4, 8, 4),
-            VerticalContentAlignment = VerticalAlignment.Center,
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 0, 6, 0)
-        };
-        UseTimerFont(box);
-        System.Windows.Automation.AutomationProperties.SetName(box, name);
-        return box;
     }
 
     private TextBox NumberBox(string initial, string name)
@@ -392,7 +374,7 @@ internal sealed class ReminderDialog : Window
     internal static bool TryParseDate(string text, out DateTime value)
     {
         value = DateTime.MinValue;
-        string trimmed = (text ?? "").Trim();
+        string trimmed = (text ?? "").Normalize(System.Text.NormalizationForm.FormKC).Trim();
         if (trimmed.Length == 0) return false;
         string[] formats = { "yyyy-MM-dd", "yyyy-M-d", "yyyy/MM/dd", "yyyy/M/d", "yyyy.MM.dd", "yyyy.M.d" };
         if (DateTime.TryParseExact(trimmed, formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out value)) return true;
@@ -566,7 +548,7 @@ internal sealed class ReminderDialog : Window
     internal static bool TryParseTime(string text, out TimeSpan value)
     {
         value = TimeSpan.Zero;
-        string[] parts = (text ?? "").Trim().Split(':');
+        string[] parts = (text ?? "").Normalize(System.Text.NormalizationForm.FormKC).Trim().Split(':');
         int hour, minute = 0;
         if (parts.Length == 0 || parts.Length > 2 || !int.TryParse(parts[0], out hour)) return false;
         if (parts.Length == 2 && !int.TryParse(parts[1], out minute)) return false;
