@@ -23,6 +23,7 @@ internal sealed partial class ReminderStore
     private readonly Dictionary<string, long> archivedProgress = new Dictionary<string, long>();
     internal string HistoryPath { get { return Path.Combine(directory, "history.json"); } }
     internal string HistoryError { get; private set; }
+    internal long HistoryRevision { get; private set; }
 
     // 供本地历史读取。原始时段、是否收到与用户明确标记的完成状态均保留。
     internal List<HistoryEntry> ReadHistory()
@@ -49,12 +50,26 @@ internal sealed partial class ReminderStore
     {
         var doc = new HistoryDocument { Version = 1, Events = entries.OrderBy(entry => entry.ArchivedUtcTicks).ToList() };
         WriteAtomic(HistoryPath, new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(doc));
+        HistoryRevision++;
+    }
+
+    internal List<HistoryEntry> HistoryForDisplay()
+    {
+        var entries = ReadHistory();
+        if (restoredHistoryId != null) entries.RemoveAll(item => item.Event.Id == restoredHistoryId);
+        return entries;
     }
 
     internal List<ReminderEvent> RestorableEvents(IEnumerable<ReminderEvent> active, DateTimeOffset now, TimeZoneInfo zone)
     {
+        return RestorableEvents(HistoryForDisplay(), active, now, zone);
+    }
+
+    internal static List<ReminderEvent> RestorableEvents(IEnumerable<HistoryEntry> history,
+        IEnumerable<ReminderEvent> active, DateTimeOffset now, TimeZoneInfo zone)
+    {
         var activeIds = new HashSet<string>(active.Select(evt => evt.Id));
-        return ReadHistory().Where(entry => entry.Event.Status == (int)ReminderStatus.Done && !activeIds.Contains(entry.Event.Id))
+        return history.Where(entry => entry.Event.Status == (int)ReminderStatus.Done && !activeIds.Contains(entry.Event.Id))
             .Select(entry => entry.Event.ToEvent()).Where(evt => evt != null && ReminderSchedule.ToUtc(evt.LocalEnd, zone) > now)
             .OrderBy(evt => evt.LocalEnd).ToList();
     }

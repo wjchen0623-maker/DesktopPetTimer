@@ -46,10 +46,11 @@ internal sealed partial class PetWindow
     {
         if (reminderStore == null) return;
         int before = reminderEvents.Count;
+        long historyBefore = reminderStore.HistoryRevision;
         reminderStore.ArchiveEnded(reminderEvents, reminderOccurrence == null ? null : reminderOccurrence.Event, now, TimeZoneInfo.Local);
         if (reminderDialog != null)
         {
-            if (before != reminderEvents.Count) reminderDialog.RefreshList();
+            if (before != reminderEvents.Count || historyBefore != reminderStore.HistoryRevision) reminderDialog.RefreshList();
             else reminderDialog.RefreshIfExpired(now);
             reminderDialog.SetHistoryError(reminderStore.HistoryError);
         }
@@ -214,7 +215,7 @@ internal sealed partial class PetWindow
         if (reminderDialog != null) { reminderDialog.Activate(); return; }
         var dialog = new ReminderDialog(reminderEvents, SaveReminder, DeleteReminder, DateTime.Now, digits.FontSize,
             reminderVisibleCount, SetReminderVisibleCount,
-            delegate(DateTimeOffset now) { return reminderStore.RestorableEvents(reminderEvents, now, TimeZoneInfo.Local); }, RestoreReminder)
+            reminderStore.HistoryForDisplay, RestoreReminder)
         {
             Owner = this,
             Topmost = Topmost

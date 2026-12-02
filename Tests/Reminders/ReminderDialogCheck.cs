@@ -32,6 +32,7 @@ internal static class ReminderDialogCheck
             TimeParsing();
             SaveAndEdit();
             FoldedList();
+            HistoryDetails();
             app.Shutdown();
             Console.WriteLine("All reminder dialog checks passed.");
             return 0;
@@ -292,9 +293,15 @@ internal static class ReminderDialogCheck
 
     private static void Enter(Window dialog)
     {
+        SendKey(dialog, 13, 0x1C);
+    }
+
+    private static void SendKey(Window dialog, int virtualKey, int scanCode)
+    {
         IntPtr window = new WindowInteropHelper(dialog).Handle;
-        Require(PostMessage(window, 0x100, new IntPtr(13), new IntPtr(0x001C0001)) &&
-            PostMessage(window, 0x101, new IntPtr(13), new IntPtr(unchecked((int)0xC01C0001))), "向测试窗口投递回车");
+        int flags = (scanCode << 16) | 1;
+        Require(PostMessage(window, 0x100, new IntPtr(virtualKey), new IntPtr(flags)) &&
+            PostMessage(window, 0x101, new IntPtr(virtualKey), new IntPtr(flags | unchecked((int)0xC0000000))), "向测试窗口发送按键");
         Pump(100);
     }
 
@@ -358,6 +365,72 @@ internal static class ReminderDialogCheck
         }
         finally { pet.Close(); Pump(60); }
         Console.WriteLine("PASS 列表收纳、全部日程侧框、数量与偏好重启恢复");
+    }
+
+    private static void HistoryDetails()
+    {
+        string prefs = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "history-data", "prefs.txt");
+        var pet = new PetWindow(prefs) { ShowActivated = false };
+        pet.Show(); Pump(80);
+        try
+        {
+            Invoke(pet, "OpenReminders");
+            var dialog = (ReminderDialog)Get(pet, "reminderDialog");
+            var title = (TextBox)Get(dialog, "title");
+            title.Text = "尚未保存的草稿";
+            Click(dialog, "历史日程"); Pump(60);
+            var side = (Window)Get(dialog, "allWindow");
+            var store = (ReminderStore)Get(pet, "reminderStore");
+            Require(side.IsVisible && side.Owner == dialog && Descendants(side).OfType<TextBlock>().Any(t => t.Text == "暂无历史日程")
+                && !File.Exists(store.HistoryPath), "初次查看空历史不生成文件");
+            Directory.CreateDirectory(Path.GetDirectoryName(store.HistoryPath));
+            File.WriteAllText(store.HistoryPath, "{broken");
+            dialog.RefreshList(); Pump(40);
+            Require(Descendants(side).OfType<TextBlock>().Any(t => t.Text.StartsWith("无法读取历史日程")) &&
+                File.ReadAllText(store.HistoryPath) == "{broken", "读取异常显示原因并保留历史文件");
+            File.Delete(store.HistoryPath);
+            var events = (List<ReminderEvent>)Get(pet, "reminderEvents");
+            DateTime night = DateTime.Today.AddDays(-3).AddHours(23);
+            var finished = new ReminderEvent { Title = "整理观测记录", Level = ReminderLevel.RepeatWithAsk,
+                LocalStart = night, LocalEnd = night.AddHours(2), LocalRemindAt = night, LeadMinutes = 2 * 1440, RepeatMinutes = 1440 };
+            ReminderSchedule.Complete(finished, DateTimeOffset.Now);
+            events.Add(finished);
+            events.Add(new ReminderEvent { Title = "校对读书笔记", LocalStart = night.AddDays(-1), LocalEnd = night.AddDays(-1).AddHours(1),
+                LocalRemindAt = night.AddDays(-1) });
+            Invoke(pet, "CheckReminders"); Pump(80);
+            var rows = Descendants(side).OfType<Expander>().ToList();
+            Require(rows.Count == 2 && rows.All(r => !r.IsExpanded) && Descendants(rows[0]).OfType<TextBlock>().Any(t => t.Text == finished.Title) &&
+                Descendants(rows[1]).OfType<TextBlock>().Any(t => t.Text.Contains("完成情况未确认")), "已打开的历史侧栏自动展示归档结果");
+            var toggle = Descendants(rows[0]).OfType<ToggleButton>().First();
+            side.Activate(); toggle.Focus();
+            SendKey(side, 32, 0x39);
+            Require(rows[0].IsExpanded && ((TextBlock)rows[0].Content).Text.Contains(night.AddHours(2).ToString("yyyy-MM-dd HH:mm")) &&
+                ((TextBlock)rows[0].Content).Text.Contains("每 1 天提醒") && ((TextBlock)rows[0].Content).Text.Contains("归档"),
+                "展开详情列出跨午夜时段、提醒规则和归档时刻");
+            Render(side, "reminder-history.png");
+            for (int i = 0; i < 19; i++)
+            {
+                var day = night.AddDays(-2 - i);
+                events.Add(new ReminderEvent { Title = "旧日程 " + i, LocalStart = day, LocalEnd = day.AddHours(1), LocalRemindAt = day });
+            }
+            Invoke(pet, "CheckReminders"); Pump(80);
+            Require(Descendants(side).OfType<Expander>().Count() == 20, "较长历史分批显示");
+            Click(side, "再显示 1 项"); Pump(80);
+            var expanded = Descendants(side).OfType<Expander>().Single(r => r.IsExpanded);
+            Require(Descendants(side).OfType<Expander>().Count() == 21 && Descendants(expanded).OfType<TextBlock>().Any(t => t.Text == finished.Title)
+                && events.Count == 0 && title.Text == "尚未保存的草稿", "加载更多及操作侧栏保留展开项和表单草稿");
+            side.Close();
+            pet.Close(); Pump(40);
+            pet = new PetWindow(prefs) { ShowActivated = false };
+            pet.Show(); Pump(40);
+            Invoke(pet, "OpenReminders");
+            dialog = (ReminderDialog)Get(pet, "reminderDialog");
+            Click(dialog, "历史日程"); Pump(60);
+            side = (Window)Get(dialog, "allWindow");
+            Require(Descendants(side).OfType<Expander>().Count() == 20, "重启后可查看原有归档");
+            Console.WriteLine("PASS 历史入口、空状态、实时归档、展开详情、跨日、分批查看及重启");
+        }
+        finally { pet.Close(); Pump(50); }
     }
 
     private static void Render(FrameworkElement element, string name)

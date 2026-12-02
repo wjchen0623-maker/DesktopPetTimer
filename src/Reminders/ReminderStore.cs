@@ -172,7 +172,7 @@ internal sealed partial class ReminderStore
         return evt.LocalEnd.Date == evt.LocalStart.Date ? start + "–" + end : start + "–次日 " + end;
     }
 
-    private static string LevelDetail(ReminderEvent evt)
+    internal static string LevelDetail(ReminderEvent evt)
     {
         if (evt.Level == ReminderLevel.AtTime)
             return "第一档（定点提醒 " + evt.LocalRemindAt.ToString("H:mm", CultureInfo.CurrentCulture) + "）";

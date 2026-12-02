@@ -18,7 +18,7 @@ internal sealed partial class ReminderDialog : Window
     private readonly IList<ReminderEvent> events;
     private readonly ReminderSaveHandler save;
     private readonly Func<string, bool> delete;
-    private readonly Func<DateTimeOffset, List<ReminderEvent>> readRestorable;
+    private readonly Func<List<ReminderStore.HistoryEntry>> readHistory;
     private readonly Func<string, string> restore;
     private readonly DateTime now;
     private readonly double numberFontSize;
@@ -48,12 +48,12 @@ internal sealed partial class ReminderDialog : Window
 
     internal ReminderDialog(IList<ReminderEvent> events, ReminderSaveHandler save, Func<string, bool> delete, DateTime now, double timerFontSize = 0,
         int visibleCount = DefaultVisibleCount, Func<int, bool> saveVisibleCount = null,
-        Func<DateTimeOffset, List<ReminderEvent>> readRestorable = null, Func<string, string> restore = null)
+        Func<List<ReminderStore.HistoryEntry>> readHistory = null, Func<string, string> restore = null)
     {
         this.events = events ?? new List<ReminderEvent>();
         this.save = save;
         this.delete = delete;
-        this.readRestorable = readRestorable;
+        this.readHistory = readHistory;
         this.restore = restore;
         this.now = now;
         this.numberFontSize = timerFontSize > 0 ? timerFontSize : PetWindow.TimerFontSize;
