@@ -104,7 +104,7 @@ internal static class ScalingCheck
             Console.WriteLine("PASS themed slider thumb drag in both directions, 10% snapping, keyboard control and 20%-120% limits");
 
             Call(pet, "SetAppearance", PetAppearance.All[0]);
-            foreach (var effect in PetAppearance.All[0].Character.AlertEffects.Where(e => e.motion != "glow"))
+            foreach (var effect in PetAppearance.All[0].Character.AlertEffects)
             {
                 Call(pet, "SetScalePercent", 100);
                 Call(pet, "SetEffect", effect);
@@ -124,8 +124,8 @@ internal static class ScalingCheck
                     var scale = (ScaleTransform)canvas.RenderTransform;
                     Require(Math.Abs(scale.ScaleX - factor) < 0.000001, "Effect X scale");
                     Require(Math.Abs(scale.ScaleY - factor) < 0.000001, "Effect Y scale");
-                    Near(effects.Width, Math.Min(580 * factor, work.Width), "Effect travel area width");
-                    Near(effects.Height, Math.Min(640 * factor, work.Height), "Effect travel area height");
+                    Near(effects.Width, Math.Min(708 * factor, work.Width), "Effect travel area width");
+                    Near(effects.Height, Math.Min(848 * factor, work.Height), "Effect travel area height");
                     foreach (FrameworkElement visual in canvas.Children)
                     {
                         Matrix matrix = visual.TransformToAncestor(effects).ValueOrMatrix();

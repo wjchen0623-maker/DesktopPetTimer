@@ -2,7 +2,7 @@
   {
     "id": "turning-pages",
     "label": "书页轻翻",
-    "motion": "fall",
+    "motion": "scatter",
     "color": "#F5E8C9",
     "accent": "#637B69",
     "size": 35,
@@ -11,8 +11,8 @@
   },
   {
     "id": "moon-bookmark",
-    "label": "月签巡页",
-    "motion": "orbit",
+    "label": "月纹书签",
+    "motion": "scatter",
     "color": "#8EA994",
     "accent": "#F9E4AC",
     "size": 32,
@@ -22,7 +22,7 @@
   {
     "id": "wax-seal",
     "label": "藏书印记",
-    "motion": "fan",
+    "motion": "scatter",
     "color": "#AA624C",
     "accent": "#F5DDB0",
     "size": 28,
@@ -32,7 +32,7 @@
   {
     "id": "ink-feather",
     "label": "墨羽随风",
-    "motion": "fall",
+    "motion": "scatter",
     "color": "#91AA98",
     "accent": "#40544D",
     "size": 35,

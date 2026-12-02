@@ -1,8 +1,8 @@
 [
   {
     "id": "firefly-rise",
-    "label": "萤火浮游",
-    "motion": "rise",
+    "label": "萤火流光",
+    "motion": "scatter",
     "color": "#94E4C7",
     "accent": "#FFDD87",
     "size": 22,
@@ -12,7 +12,7 @@
   {
     "id": "wing-orbit",
     "label": "双翼流光",
-    "motion": "orbit",
+    "motion": "scatter",
     "color": "#71DDCF",
     "accent": "#336F79",
     "size": 38,
@@ -22,7 +22,7 @@
   {
     "id": "prism-flare",
     "label": "折光星芒",
-    "motion": "fan",
+    "motion": "scatter",
     "color": "#83E9D1",
     "accent": "#417F8A",
     "size": 27,
@@ -32,7 +32,7 @@
   {
     "id": "star-compass",
     "label": "星海航标",
-    "motion": "orbit",
+    "motion": "scatter",
     "color": "#BDE9DE",
     "accent": "#966F39",
     "size": 31,

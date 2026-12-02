@@ -22,11 +22,11 @@ internal sealed class PetAppearance
     internal readonly Point Head;
     internal readonly ReadOnlyCollection<PetIdleAction> IdleActions;
     internal readonly bool ValidateOutlineOnImport;
-    private PetOutline cardOutline;
+    private PetOutline alertOutline;
     internal bool SupportsIdleAnimation { get { return IdleActions.Count > 0; } }
-    internal PetOutline CardOutline
+    internal PetOutline AlertOutline
     {
-        get { return cardOutline ?? (cardOutline = new PetOutline(Image)); }
+        get { return alertOutline ?? (alertOutline = new PetOutline(Image, ValidateOutlineOnImport)); }
     }
     public string DisplayLabel { get { return Label; } }
 

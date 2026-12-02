@@ -226,7 +226,6 @@ internal static class CharacterPackCheck
     {
         Require(((System.Windows.Media.Effects.DropShadowEffect)Get(pet, "glow")).Color == effect.Glow, "Correct outline colour: " + effect.id);
         var overlay = (Window)Get(pet, "effectsWindow");
-        if (effect.motion == "glow") { Require(overlay == null, "Glow uses the character outline"); return; }
         Require(overlay != null && ReferenceEquals(Get(overlay, "effect"), effect), "Playing current role's selection: " + effect.id);
         if (effect.Sprite != null)
         {

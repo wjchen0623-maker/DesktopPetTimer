@@ -68,7 +68,7 @@ internal sealed class PetCharacterLibrary
         PetPackAssets.Require(!PetAppearance.All.Any(a => a.Character.id == pack.id),"这个角色 ID 已用于内置角色。");
         assets.VerifyImages();
         foreach (var look in pack.Appearances.Where(a => a.ValidateOutlineOnImport))
-            PetPackAssets.Require(look.CardOutline != null,"立绘轮廓无效。");
+            PetPackAssets.Require(look.AlertOutline != null,"立绘轮廓无效。");
         return pack;
     }
     internal PetCharacterPack Import(string source)

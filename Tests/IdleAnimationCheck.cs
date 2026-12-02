@@ -24,12 +24,41 @@ internal static class IdleAnimationCheck
         catch (Exception e) { Console.Error.WriteLine(e); app.Shutdown(); return 1; }
     }
 
+    static void CheckTranslucentOutline()
+    {
+        const int side = 32;
+        var pixels = new byte[side * side * 4];
+        for (int y = 6; y < 26; y++)
+            for (int x = 6; x < 26; x++)
+                pixels[(y * side + x) * 4 + 3] = 80;
+        var image = BitmapSource.Create(side, side, 96, 96, PixelFormats.Bgra32, null, pixels, 4 * side);
+        var outline = new PetOutline(image);
+        for (int i = 0; i < 72; i++)
+        {
+            Vector normal;
+            Point point = outline.Sample(i / 72.0, out normal);
+            Require(point.X >= 6.0 / side && point.X <= 25.0 / side && point.Y >= 6.0 / side && point.Y <= 25.0 / side &&
+                Vector.Multiply(point - new Point(.5, .5), normal) > 0, "Custom translucent art emits from its own silhouette");
+        }
+        Array.Clear(pixels, 0, pixels.Length);
+        image = BitmapSource.Create(side, side, 96, 96, PixelFormats.Bgra32, null, pixels, 4 * side);
+        outline = new PetOutline(image);
+        Vector direction;
+        Point origin = outline.Sample(.375, out direction);
+        Require(Math.Abs(direction.Length - 1) < 1e-6 && Vector.Multiply(origin - new Point(.5, .5), direction) > 0,
+            "Transparent placeholder has a usable perimeter");
+        try { new PetOutline(image, true); }
+        catch (ArgumentException) { return; }
+        throw new InvalidOperationException("Explicit import validation must reject a missing silhouette");
+    }
+
     static void Run()
     {
         CheckActionSelection();
+        CheckTranslucentOutline();
         PetAppearance original = PetAppearance.All[0];
-        PetOutline outline = original.CardOutline;
-        Require(ReferenceEquals(outline, original.CardOutline), "Outline must be cached");
+        PetOutline outline = original.AlertOutline;
+        Require(ReferenceEquals(outline, original.AlertOutline), "Outline must be cached");
         double minX = 1, maxX = 0, minY = 1, maxY = 0;
         for (int i = 0; i < 128; i++)
         {

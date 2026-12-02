@@ -40,7 +40,16 @@ internal sealed class PetAlertEffect
             effect.Dial.Freeze();
             switch (effect.motion)
             {
-                case "glow": break;
+                case "glow":
+                    effect.size = 24;
+                    var light = new RadialGradientBrush();
+                    light.GradientStops.Add(new GradientStop(Colors.White, 0));
+                    light.GradientStops.Add(new GradientStop(c, 0.38));
+                    light.GradientStops.Add(new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1));
+                    effect.Sprite = new DrawingImage(new GeometryDrawing(light, null,
+                        new EllipseGeometry(new Point(12, 12), 12, 12)));
+                    effect.Sprite.Freeze();
+                    break;
                 case "cards":
                 case "rabbits":
                     PetPackAssets.Require(pack.Assets.IsEmbedded && pack.id == "sparxie", "牌阵和兔偶属于火花。");
@@ -49,6 +58,8 @@ internal sealed class PetAlertEffect
                     else
                         PetPackAssets.Require(effect.image != null && effect.image.EndsWith(".png", StringComparison.OrdinalIgnoreCase), "兔偶需要角色内的 PNG 贴图。");
                     break;
+                case "scatter":
+                // Existing packs can keep their vector motif definitions.
                 case "orbit":
                 case "fan":
                 case "rise":

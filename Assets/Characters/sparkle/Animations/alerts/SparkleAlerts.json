@@ -2,7 +2,7 @@
   {
     "id": "sakura-curtain",
     "label": "朱樱落幕",
-    "motion": "fall",
+    "motion": "scatter",
     "color": "#E97082",
     "accent": "#8C384C",
     "size": 28,
@@ -11,8 +11,8 @@
   },
   {
     "id": "fox-mask",
-    "label": "狐面巡场",
-    "motion": "orbit",
+    "label": "狐面花阵",
+    "motion": "scatter",
     "color": "#FFF0D9",
     "accent": "#BB3C50",
     "size": 36,
@@ -22,7 +22,7 @@
   {
     "id": "gilded-fan",
     "label": "金扇开场",
-    "motion": "fan",
+    "motion": "scatter",
     "color": "#F3C777",
     "accent": "#A03B50",
     "size": 35,
@@ -32,7 +32,7 @@
   {
     "id": "festival-bell",
     "label": "结绳铃舞",
-    "motion": "fall",
+    "motion": "scatter",
     "color": "#FFCF87",
     "accent": "#A8414C",
     "size": 30,

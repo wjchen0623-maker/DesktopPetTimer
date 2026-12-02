@@ -24,9 +24,9 @@ internal sealed class AlertEffectsWindow : Window
     private readonly PetOutline outline;
     private readonly BitmapSource rabbit;
     private double nextEmission;
-    private double nextOrbitPhase;
-    private bool fanOnRight;
-    private const double OrbitSpeed = 1.05;
+    private const int BurstCount = 18;
+    // Covers standoff + maximum travel + half the diagonal of the largest 56-DIP motif.
+    private const double EffectMargin = 204;
     private Rect anchor = Rect.Empty;
     private bool stopped;
 
@@ -35,7 +35,7 @@ internal sealed class AlertEffectsWindow : Window
         internal FrameworkElement Visual;
         internal RotateTransform Rotation;
         internal TranslateTransform Translation;
-        internal double Born, Lifetime, X, Y, Vx, Vy, Spin, Floor, Phase;
+        internal double Born, Lifetime, X, Y, Vx, Vy, Spin;
     }
 
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr window, int index);
@@ -43,7 +43,7 @@ internal sealed class AlertEffectsWindow : Window
 
     internal AlertEffectsWindow(Window pet, Func<Rect> petBounds, PetAlertEffect effect, Func<double> petScale, PetOutline outline)
     {
-        if (effect.motion == "cards" && outline == null) throw new ArgumentNullException("outline");
+        if (outline == null) throw new ArgumentNullException("outline");
         this.pet = pet;
         this.petBounds = petBounds;
         this.petScale = petScale;
@@ -94,8 +94,8 @@ internal sealed class AlertEffectsWindow : Window
         Rect body = petBounds();
         double scale = petScale == null ? 1 : petScale();
         scaleTransform.ScaleX = scaleTransform.ScaleY = scale;
-        Width = pet.Width + 280 * scale;
-        Height = pet.Height + 200 * scale;
+        Width = pet.Width + 2 * EffectMargin * scale;
+        Height = pet.Height + 2 * EffectMargin * scale;
         // Keep the effect on the monitor that currently contains the pet.
         var display = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(pet).Handle).WorkingArea;
         var source = PresentationSource.FromVisual(pet);
@@ -104,8 +104,8 @@ internal sealed class AlertEffectsWindow : Window
         Point bottomRight = fromDevice.Transform(new Point(display.Right, display.Bottom));
         Width = Math.Min(Width, bottomRight.X - topLeft.X);
         Height = Math.Min(Height, bottomRight.Y - topLeft.Y);
-        Left = Math.Max(topLeft.X, Math.Min(pet.Left - 140 * scale, bottomRight.X - Width));
-        Top = Math.Max(topLeft.Y, Math.Min(pet.Top - 100 * scale, bottomRight.Y - Height));
+        Left = Math.Max(topLeft.X, Math.Min(pet.Left - EffectMargin * scale, bottomRight.X - Width));
+        Top = Math.Max(topLeft.Y, Math.Min(pet.Top - EffectMargin * scale, bottomRight.Y - Height));
         // Animate in 100% coordinates, then scale the entire effect, including its travel distance.
         canvas.Width = Width / scale;
         canvas.Height = Height / scale;
@@ -117,7 +117,6 @@ internal sealed class AlertEffectsWindow : Window
             {
                 particle.X += anchor.X - previous.X;
                 particle.Y += anchor.Y - previous.Y;
-                particle.Floor += anchor.Y - previous.Y;
             }
         }
     }
@@ -129,7 +128,7 @@ internal sealed class AlertEffectsWindow : Window
         if (now >= nextEmission)
         {
             Emit(now);
-            nextEmission = now + (effect.motion == "cards" ? 2.8 : effect.motion == "fan" ? 1.25 : 0.38);
+            nextEmission = now + 2.8;
         }
         for (int i = particles.Count - 1; i >= 0; i--)
         {
@@ -141,59 +140,18 @@ internal sealed class AlertEffectsWindow : Window
                 particles.RemoveAt(i);
                 continue;
             }
-            double x = p.X + p.Vx * age;
-            double y = p.Y + p.Vy * age;
-            if (effect.motion == "rabbits")
-            {
-                y = p.Y + 150 * age * age;
-                double landing = Math.Sqrt(Math.Max(0, (p.Floor - p.Y) / 150));
-                if (age >= landing)
-                {
-                    double afterLanding = age - landing;
-                    y = p.Floor - Math.Abs(Math.Sin(afterLanding * 9)) * 14 * Math.Exp(-afterLanding * 4);
-                    x = p.X + p.Vx * landing;
-                }
-            }
-            else if (effect.motion == "orbit")
-            {
-                double angle = p.Phase + age * OrbitSpeed;
-                double left = Math.Max(0, anchor.Left - 32), right = Math.Min(canvas.Width, anchor.Right + 32) - p.Visual.Width;
-                double top = Math.Max(0, anchor.Top - 20), bottom = Math.Min(canvas.Height, anchor.Bottom + 20) - p.Visual.Height;
-                x = left + (right - left) * (1 + Math.Cos(angle)) / 2;
-                y = top + (bottom - top) * (1 + Math.Sin(angle)) / 2;
-            }
-            else if (effect.motion == "fan")
-            {
-                double t = age / p.Lifetime;
-                double spread = 1 - (1 - t) * (1 - t);
-                x = p.X + p.Vx * spread;
-                y = p.Y + p.Vy * spread + 16 * t * t;
-            }
-            else if (effect.motion == "rise" || effect.motion == "fall")
-                x += (effect.motion == "rise" ? 11 : 23) * Math.Sin(p.Phase + age * 2.4);
-            // Render transforms do not invalidate the canvas layout on every animation frame.
-            bool outwardCards = effect.motion == "cards";
-            // Outward cards leave the visible area naturally instead of piling up at its edges.
-            p.Translation.X = outwardCards ? x : Math.Max(0, Math.Min(canvas.Width - p.Visual.Width, x));
-            p.Translation.Y = outwardCards ? y : Math.Max(0, Math.Min(canvas.Height - p.Visual.Height, y));
-            p.Rotation.Angle = p.Spin * age + (effect.motion == "fall" ? 25 * Math.Sin(p.Phase + age * 3) : 0);
+            // Clip at the monitor edge without changing the trajectory.
+            p.Translation.X = p.X + p.Vx * age;
+            p.Translation.Y = p.Y + p.Vy * age;
+            p.Rotation.Angle = p.Spin * age;
             p.Visual.Opacity = Math.Min(1, age * 7) * Math.Min(1, (p.Lifetime - age) * 2);
         }
     }
 
     private void Emit(double now)
     {
-        int count = effect.motion == "cards" ? 18 : 1;
-        if (effect.motion == "fan")
-        {
-            count = 5;
-            fanOnRight = !fanOnRight;
-            // Send the whole fan towards the open side when the pet touches a screen edge.
-            if (anchor.Left < 45) fanOnRight = true;
-            else if (canvas.Width - anchor.Right < 45) fanOnRight = false;
-        }
         double offset = random.NextDouble();
-        for (int index = 0; index < count && particles.Count < 40; index++)
+        for (int index = 0; index < BurstCount; index++)
         {
             FrameworkElement visual;
             if (effect.motion == "cards") visual = MakeCard(index);
@@ -212,63 +170,22 @@ internal sealed class AlertEffectsWindow : Window
             Canvas.SetTop(visual, 0);
             visual.RenderTransformOrigin = new Point(0.5, 0.5);
             visual.IsHitTestVisible = false;
+            Vector outward;
+            Point edge = outline.Sample((index + offset) / BurstCount, out outward);
+            double speed = 45 + random.NextDouble() * 15;
             var particle = new Particle
             {
                 Visual = visual,
                 Rotation = rotation,
                 Translation = translation,
                 Born = now,
-                Lifetime = effect.motion == "rabbits" ? 4.2 : (effect.motion == "cards" ? 2.4 : 3.6),
-                X = anchor.X + anchor.Width / 2 - visual.Width / 2,
-                Y = anchor.Y + anchor.Height * 0.45,
-                Spin = random.Next(-110, 111),
-                Phase = random.NextDouble() * Math.PI * 2
+                Lifetime = 2.4,
+                X = anchor.X + edge.X * anchor.Width + outward.X * 18 - visual.Width / 2,
+                Y = anchor.Y + edge.Y * anchor.Height + outward.Y * 18 - visual.Height / 2,
+                Vx = outward.X * speed,
+                Vy = outward.Y * speed,
+                Spin = random.Next(-110, 111)
             };
-            if (effect.motion == "cards")
-            {
-                Vector outward;
-                Point edge = outline.Sample((index + offset) / count, out outward);
-                particle.X = anchor.X + edge.X * anchor.Width + outward.X * 18 - visual.Width / 2;
-                particle.Y = anchor.Y + edge.Y * anchor.Height + outward.Y * 18 - visual.Height / 2;
-                double speed = 45 + random.NextDouble() * 15;
-                particle.Vx = outward.X * speed;
-                particle.Vy = outward.Y * speed;
-            }
-            else if (effect.motion == "rabbits")
-            {
-                particle.X = anchor.X + random.NextDouble() * Math.Max(1, anchor.Width - 44);
-                particle.Y = Math.Max(0, anchor.Y - 72);
-                particle.Floor = Math.Min(canvas.Height - 52, anchor.Bottom - 46);
-                particle.Vx = random.Next(-12, 13);
-                particle.Spin = random.Next(-8, 9);
-            }
-            else if (effect.motion == "fan")
-            {
-                double direction = fanOnRight ? 1 : -1;
-                double angle = (index - (count - 1) / 2.0) * .51;
-                particle.X = anchor.X + anchor.Width * (fanOnRight ? .76 : .24) - visual.Width / 2;
-                particle.Y = anchor.Y + anchor.Height * (.38 + .10 * offset);
-                particle.Vx = direction * Math.Cos(angle) * 93;
-                particle.Vy = Math.Sin(angle) * 86 - 16;
-                particle.Spin = direction * random.Next(-12, 18);
-                particle.Lifetime = 1.85;
-            }
-            else if (effect.motion == "orbit")
-            {
-                // Distribute incoming motifs around one moving ellipse without stacking them.
-                particle.Phase = nextOrbitPhase + now * OrbitSpeed;
-                nextOrbitPhase = (nextOrbitPhase + Math.PI * (3 - Math.Sqrt(5))) % (2 * Math.PI);
-                particle.Spin = random.Next(-12, 13);
-            }
-            else
-            {
-                bool rising = effect.motion == "rise";
-                double side = random.Next(2) == 0 ? 0.10 : 0.90;
-                particle.X = anchor.X + side * anchor.Width - visual.Width / 2 + random.Next(-14, 15);
-                particle.Y = anchor.Y + anchor.Height * (rising ? 0.72 + offset * 0.20 : 0.03 + offset * 0.20);
-                particle.Vy = anchor.Height * (rising ? -0.20 : 0.22);
-                particle.Spin = rising ? random.Next(-8, 9) : random.Next(-26, 27);
-            }
             particles.Add(particle);
             canvas.Children.Add(visual);
         }

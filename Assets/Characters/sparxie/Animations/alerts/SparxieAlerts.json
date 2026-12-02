@@ -14,15 +14,15 @@
   },
   {
     "id": "rabbits",
-    "label": "兔子玩偶雨",
+    "label": "兔偶散射",
     "motion": "rabbits",
     "color": "#F6A8C5",
     "image": "Rabbit.png"
   },
   {
     "id": "stars",
-    "label": "星光环绕",
-    "motion": "orbit",
+    "label": "星光散射",
+    "motion": "scatter",
     "color": "#FFCF73",
     "accent": "#BE567F",
     "size": 28,
@@ -32,7 +32,7 @@
   {
     "id": "heart-encore",
     "label": "心动应援",
-    "motion": "fan",
+    "motion": "scatter",
     "color": "#FF85A9",
     "accent": "#963757",
     "size": 28,
@@ -42,7 +42,7 @@
   {
     "id": "dream-notes",
     "label": "甜梦音符",
-    "motion": "rise",
+    "motion": "scatter",
     "color": "#FFADC9",
     "accent": "#A44169",
     "size": 27,

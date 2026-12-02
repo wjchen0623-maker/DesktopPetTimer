@@ -71,16 +71,13 @@ internal sealed partial class PetWindow
         };
         flash.BeginAnimation(OpacityProperty, pulse);
         glow.BeginAnimation(DropShadowEffect.OpacityProperty, pulse);
-        if (effect.motion != "glow")
-        {
-            effectsWindow = new AlertEffectsWindow(this,
-                delegate { return new Rect(Canvas.GetLeft(sprite), Canvas.GetTop(sprite), sprite.Width, sprite.Height); },
-                effect, delegate { return ScaleFactor; }, effect.motion == "cards" ? appearance.CardOutline : null);
-            effectsWindow.Closed += delegate { effectsWindow = null; };
-            effectsWindow.Show();
-            // Showing an owned effect can also reorder its owner; keep the pair together.
-            ApplyLayer(true);
-        }
+        effectsWindow = new AlertEffectsWindow(this,
+            delegate { return new Rect(Canvas.GetLeft(sprite), Canvas.GetTop(sprite), sprite.Width, sprite.Height); },
+            effect, delegate { return ScaleFactor; }, appearance.AlertOutline);
+        effectsWindow.Closed += delegate { effectsWindow = null; };
+        effectsWindow.Show();
+        // Showing an owned effect can also reorder its owner; keep the pair together.
+        ApplyLayer(true);
     }
 
     private void StopVisuals()

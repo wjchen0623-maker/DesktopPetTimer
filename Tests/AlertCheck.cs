@@ -165,33 +165,62 @@ internal static class AlertCheck
     {
         var overlay = (Window)Get(pet, "effectsWindow");
         Require(ReferenceEquals(((Image)Get(pet, "glowSprite")).Source, pose.Image), "Glow must fit " + pose.Id);
-        if (effect.motion == "glow") { Require(overlay == null, "Glow has no particles"); return; }
-        Require(overlay != null && ReferenceEquals(Get(overlay, "effect"), effect), "Playing the selected effect on " + pose.Id);
-        if (effect.Sprite != null)
-            Require(((Canvas)overlay.Content).Children.OfType<Image>().Any(i => ReferenceEquals(i.Source, effect.Sprite)), "Draw role motif on " + pose.Id);
-        if (effect.motion != "cards") return;
-
-        var outline = pose.CardOutline;
-        var particles = (IList)Get(overlay, "particles");
+        string context = pose.Id + "/" + effect.id;
+        Require(overlay != null && ReferenceEquals(Get(overlay, "effect"), effect), "Selected effect: " + context);
+        var outline = pose.AlertOutline;
+        var particles = ((IList)Get(overlay, "particles")).Cast<object>().ToArray();
         var anchor = (Rect)Get(overlay, "anchor");
-        Require(ReferenceEquals(Get(overlay, "outline"), outline) && particles.Count == 18, "18 cards from this pose's cached silhouette: " + pose.Id);
-        var edge = new Point[512];
+        Require(ReferenceEquals(Get(overlay, "outline"), outline) && particles.Length == 18, "Full silhouette burst: " + context);
+        var edge = new Point[720];
         for (int i = 0; i < edge.Length; i++)
         {
             Vector normal;
             Point p = outline.Sample((double)i / edge.Length, out normal);
             edge[i] = new Point(anchor.X + p.X * anchor.Width, anchor.Y + p.Y * anchor.Height);
         }
-        foreach (var card in particles)
+        var interior = new Point(edge.Average(p => p.X), edge.Average(p => p.Y));
+        var starts = particles.Select(ParticlePosition).ToArray();
+        int previous = -1;
+        Pump(110);
+        for (int i = 0; i < particles.Length; i++)
         {
-            var visual = (Border)Get(card, "Visual");
-            var velocity = new Vector((double)Get(card, "Vx"), (double)Get(card, "Vy"));
-            Require(velocity.Length >= 44.999 && velocity.Length <= 60.001 && (double)Get(card, "Lifetime") == 2.4,
-                "Original card speed and lifetime on " + pose.Id);
-            var center = new Point((double)Get(card, "X") + visual.Width / 2, (double)Get(card, "Y") + visual.Height / 2);
+            var particle = particles[i];
+            var visual = (FrameworkElement)Get(particle, "Visual");
+            if (effect.Sprite != null)
+                Require(visual is Image && ((Image)visual).Source == effect.Sprite, "Role motif: " + context);
+            else if (effect.motion == "rabbits")
+                Require(visual is Image && ((Image)visual).Source == AppResources.Image(effect.image, 256), "Rabbit artwork: " + context);
+            else
+                Require(visual is Border && visual.Width == 30 && visual.Height == 43, "Original card face: " + context);
+
+            var velocity = new Vector((double)Get(particle, "Vx"), (double)Get(particle, "Vy"));
+            Require(velocity.Length >= 44.999 && velocity.Length <= 60.001 && (double)Get(particle, "Lifetime") == 2.4,
+                "Reference speed and lifetime: " + context);
+            var center = new Point((double)Get(particle, "X") + visual.Width / 2, (double)Get(particle, "Y") + visual.Height / 2);
             Point origin = center - 18 * velocity / velocity.Length;
-            Require(edge.Any(p => (p - origin).Length < 3), "Card must start just outside the current silhouette: " + pose.Id);
+            int nearest = 0;
+            for (int j = 1; j < edge.Length; j++)
+                if ((edge[j] - origin).LengthSquared < (edge[nearest] - origin).LengthSquared) nearest = j;
+            Require((edge[nearest] - origin).Length < 3, "Starts just outside the current outline: " + context);
+            if (previous >= 0)
+                Require(Math.Abs((nearest - previous + edge.Length) % edge.Length - edge.Length / 18) <= 2,
+                    "Even coverage around the entire body: " + context);
+            previous = nearest;
+
+            Point observed = ParticlePosition(particle);
+            Vector travel = observed - starts[i];
+            Require(visual.Opacity > 0 && Vector.Multiply(travel, velocity) > 0 &&
+                Math.Abs(Vector.CrossProduct(travel, velocity)) < .01 &&
+                (observed - interior).Length > (starts[i] - interior).Length,
+                "Rendered particle travels outward between frames: " + context);
         }
+    }
+
+    static Point ParticlePosition(object particle)
+    {
+        var transform = (TranslateTransform)Get(particle, "Translation");
+        var visual = (FrameworkElement)Get(particle, "Visual");
+        return new Point(transform.X + visual.Width / 2, transform.Y + visual.Height / 2);
     }
     static void CheckRaised(PetWindow pet, Window cover, PetAlertEffect effect)
     {
@@ -202,8 +231,7 @@ internal static class AlertCheck
             " native=" + ((GetWindowLong(Handle(pet), -20) & 8) != 0) + " above=" + Above(pet, cover));
         Require(!pet.ShowInTaskbar, "Character stays absent from taskbar");
         var effects = Get(pet, "effectsWindow") as Window;
-        if (effect.motion == "glow") Require(effects == null, "Glow requires no extra window");
-        else Require(effects != null && IsWindowVisible(Handle(effects)) && (GetWindowLong(Handle(effects), -20) & 8) != 0 &&
+        Require(effects != null && IsWindowVisible(Handle(effects)) && (GetWindowLong(Handle(effects), -20) & 8) != 0 &&
             Above(effects, pet), "Effect window remains visible above the character: visible=" + (effects != null && IsWindowVisible(Handle(effects))) +
             " topmost=" + (effects != null && (GetWindowLong(Handle(effects), -20) & 8) != 0) + " above=" + (effects != null && Above(effects, pet)));
     }
