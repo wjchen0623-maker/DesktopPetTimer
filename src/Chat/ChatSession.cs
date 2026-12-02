@@ -385,10 +385,11 @@ internal sealed class ChatSession : IDisposable
         catch (UnauthorizedAccessException) { return null; }
     }
 
-    internal void AcceptOpening(string text)
+    internal void AcceptOpening(string text, bool localOnly = false)
     {
         if (disposed || Busy || string.IsNullOrWhiteSpace(text)) return;
-        SaveTurn(new ChatTurn { User = "", Assistant = text, IsOpening = true, TimeUtc = Now.ToUniversalTime().ToString("o") });
+        SaveTurn(new ChatTurn { User = "", Assistant = text, IsOpening = true, LocalOnlyOpening = localOnly,
+            TimeUtc = Now.ToUniversalTime().ToString("o") });
         Reply = Error = ErrorSummary = LastInput = "";
         ReplyStickerId = LastInputStickerId = null;
         State = ChatState.Ready;

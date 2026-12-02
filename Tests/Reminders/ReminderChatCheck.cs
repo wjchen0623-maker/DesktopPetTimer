@@ -86,6 +86,9 @@ internal static class ReminderChatCheck
             ClickButton(bubble, "聊两句");
             Pump(40);
             Require(session.History.Count == 1 && session.History[0].IsOpening, "接受邀请后写入一条开场");
+            var localTurns = storage.LoadHistory();
+            Require(localTurns.Single().LocalOnlyOpening && !ChatContext.Build(settings, localTurns, "最近怎么样？", clock, TimeZoneInfo.Local)
+                .Any(m => m.content.Contains("整理实验记录")), "未授权的日程开场可回看，重读后也不随普通聊天发出");
 
             // 2) 同一事件不会重复用固定句式开场。
             Call(controller, "Dismiss");

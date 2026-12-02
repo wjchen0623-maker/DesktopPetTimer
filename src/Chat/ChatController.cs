@@ -222,8 +222,9 @@ internal sealed class ChatController : IDisposable
         var text = opening;
         if (text == null || !session.Settings.Proactive.Enabled) return;
         if (openingHint != null && !CanShowHint(openingHint, openingConversation)) { CloseOpening(); return; }
+        bool localOnly = openingHint != null && !(openingHint.AllowModel && session.Settings.ReminderModelGreetings);
         CloseOpening();
-        session.AcceptOpening(text);
+        session.AcceptOpening(text, localOnly);
         Open();
     }
 

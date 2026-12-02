@@ -25,8 +25,9 @@ internal static class ChatContext
             prompt += ChatStickerLibrary.ResponseGuide;
             input = stickers.Describe(input, inputStickerId);
         }
-        string previous = settings.HistoryRounds > 0 && history.Count > 0 ?
-            PreviousTime(history[history.Count - 1], sentAt, zone) : "";
+        int last = history.Count - 1;
+        while (last >= 0 && history[last].LocalOnlyOpening) last--;
+        string previous = settings.HistoryRounds > 0 && last >= 0 ? PreviousTime(history[last], sentAt, zone) : "";
         int available = CharacterBudget - prompt.Length - input.Length - previous.Length - 1;
         string profileContext = ProfileContext(profile, available);
         available -= profileContext.Length;
@@ -34,9 +35,10 @@ internal static class ChatContext
         available -= memoryContext.Length;
         var selected = new List<ChatTurn>();
         var messages = new List<ChatMessage>();
-        for (int index = history.Count - 1; index >= 0 && selected.Count < settings.HistoryRounds; index--)
+        for (int index = last; index >= 0 && selected.Count < settings.HistoryRounds; index--)
         {
             ChatTurn turn = history[index];
+            if (turn.LocalOnlyOpening) continue;
             string user = stickers == null ? turn.User : stickers.Describe(turn.User, turn.UserStickerId);
             string assistant = stickers == null ? turn.Assistant : stickers.Describe(turn.Assistant, turn.AssistantStickerId);
             int length = user.Length + assistant.Length + TurnTime(1, turn, zone).Length + 1;

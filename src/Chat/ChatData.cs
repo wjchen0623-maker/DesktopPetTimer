@@ -91,6 +91,7 @@ internal sealed class ChatTurn
     // Completion timestamp retained for compatibility with existing histories.
     public string TimeUtc { get; set; }
     public bool IsOpening { get; set; }
+    public bool LocalOnlyOpening { get; set; }
     internal ChatTurn Snapshot() { return (ChatTurn)MemberwiseClone(); }
 }
 
