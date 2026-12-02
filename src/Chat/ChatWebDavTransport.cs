@@ -49,16 +49,17 @@ internal sealed class ChatWebDavTransport : IChatSyncTransport
     private EntityTagHeaderValue version;
     private bool read, missing;
 
-    internal ChatWebDavTransport(ChatWebDavSettings settings, Func<Stream> scratch)
-        : this(settings, scratch, new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }, true) { }
+    internal ChatWebDavTransport(ChatWebDavSettings settings, Func<Stream> scratch, string characterId = ChatCharacter.DefaultId)
+        : this(settings, scratch, new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }, true, characterId) { }
 
-    internal ChatWebDavTransport(ChatWebDavSettings settings, Func<Stream> scratch, HttpMessageHandler handler, bool disposeHandler)
+    internal ChatWebDavTransport(ChatWebDavSettings settings, Func<Stream> scratch, HttpMessageHandler handler, bool disposeHandler,
+        string characterId = ChatCharacter.DefaultId)
     {
         try
         {
             settings.Validate();
             collection = settings.CollectionUri();
-            resource = new Uri(collection, ChatFolderSyncTransport.FileName);
+            resource = new Uri(collection, ChatFolderSyncTransport.FileNameFor(characterId));
             this.scratch = scratch;
             if (!string.IsNullOrEmpty(settings.UserName))
                 credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes(settings.UserName + ":" + (settings.Password ?? "")));

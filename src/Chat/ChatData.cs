@@ -128,7 +128,12 @@ internal sealed class ChatStorage
     private static readonly byte[] entropy = Encoding.UTF8.GetBytes("SweetDreamTimer.Chat.v1");
     private static readonly byte[] webDavEntropy = Encoding.UTF8.GetBytes("SweetDreamTimer.Chat.WebDAV.v1");
     internal string Notice { get; private set; }
-    internal ChatStorage(string root) { this.root = root; }
+    internal string CharacterId { get; private set; }
+    internal ChatStorage(string root, string characterId = ChatCharacter.DefaultId)
+    {
+        this.root = root;
+        CharacterId = characterId;
+    }
     internal static JavaScriptSerializer Json() { return new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 }; }
 
     internal FileStream OpenBackupLock()

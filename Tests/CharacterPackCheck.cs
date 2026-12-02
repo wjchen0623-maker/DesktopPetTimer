@@ -87,11 +87,16 @@ internal static class CharacterPackCheck
             Require(dialog.ImportPack(path),"Import through gallery");
             var installed = (PetAppearance)Get(pet,"appearance");
             Require(installed.Id=="pack:reader/archivist" && installed.Character.name=="书房","Select installed role immediately");
+            var chatRoles = (IList<ChatCharacter>)Call(pet, "AvailableChatCharacters");
+            Require(chatRoles.Any(role => role.Id == "reader" && role.Name == "书房"), "An imported role is available in the chat picker");
             Call(pet,"SetActionIncluded",installed.IdleActions[0],false);
             Require(!dialog.ImportPack(bad) && ReferenceEquals(Get(pet,"appearance"),installed),"Bad update leaves current role live");
             Fixture(path,"书房修订",false);
             Require(dialog.ImportPack(path) && lib.Appearances.Count()==bundledCount+1 && ((PetAppearance)Get(pet,"appearance")).Character.name=="书房修订",
                 "Reimport replaces the matching ID once");
+            chatRoles = (IList<ChatCharacter>)Call(pet, "AvailableChatCharacters");
+            Require(chatRoles.Count(role => role.Id == "reader") == 1 && chatRoles.Any(role => role.Id == "reader" && role.Name == "书房修订"),
+                "Updating a role updates its chat label while keeping its key");
         });
         var selected = (PetAppearance)Get(pet,"appearance");
         Require(deadline.Equals(Get(pet,"deadline")),"Import and update preserve countdown");

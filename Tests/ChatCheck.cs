@@ -40,6 +40,7 @@ internal static class ChatCheck
             Await(TestConversations());
             Await(TestConversationPersonas());
             Await(TestUserProfile());
+            Await(TestCharacterChatStorage());
             Await(TestSharedMemory());
             Await(TestLongHistoryMemory());
             Await(TestStickers());
@@ -48,6 +49,7 @@ internal static class ChatCheck
             Await(Task.Run((Action)TestWebDav));
             TestProactiveChat();
             TestUi();
+            TestCharacterChatUi();
             TestUnconfiguredEntry();
             Console.WriteLine("ALL CHAT CHECKS PASSED");
             app.Shutdown();
@@ -333,6 +335,69 @@ internal static class ChatCheck
             Require(!(await CaptureSystemMessage(session, model)).Contains(update), "Disabling the profile takes effect on the next request");
         }
         Console.WriteLine("PASS editable user profile, explicit conversation opt-in, persistence, corrections and revocation");
+    }
+
+    static async Task TestCharacterChatStorage()
+    {
+        string folder = Path.Combine(root, "character-chat");
+        string exchange = Path.Combine(folder, "exchange");
+        Directory.CreateDirectory(exchange);
+        var shared = new ChatStorage(folder);
+        var config = Config();
+        config.Persona = "火花原有性格";
+        shared.SaveSettings(config);
+        shared.SaveHistory(new List<ChatTurn> { new ChatTurn { User = "火花旧记录", Assistant = "记下了" } });
+        shared.SaveUserProfile(new ChatUserProfile { PreferredName = "称呼测试搭档" });
+
+        var character = new ChatCharacter("test-imported", "测试角色", "测试角色用短句");
+        var role = character.OpenStorage(folder);
+        var model = new ControlledModel();
+        string legacyPack = Path.Combine(exchange, ChatFolderSyncTransport.FileName);
+        string rolePack = Path.Combine(exchange, ChatFolderSyncTransport.FileNameFor(character.Id));
+        string roleBackup = Path.Combine(folder, "role-backup.zip");
+        using (var legacy = new ChatSession(shared, new ControlledModel()))
+        using (var session = new ChatSession(role, model, character: character, sharedStorage: shared))
+        {
+            Require(legacy.History[0].User == "火花旧记录" && session.History.Count == 0 && session.Settings.Model == config.Model,
+                "Legacy history is preserved and newly imported characters share only the connection and profile source");
+            string context = await CaptureSystemMessage(session, model);
+            Require(context.Contains(character.Name) && context.Contains("测试角色用短句") && !context.Contains(config.Persona) &&
+                !context.Contains("称呼测试搭档"), "Role identity and default style are scoped and the profile starts disabled");
+            session.SetUserProfileEnabled(true);
+            session.Memory.Add("角色专用记忆", session.CurrentConversation.Id);
+            context = await CaptureSystemMessage(session, model);
+            Require(context.Contains("称呼测试搭档") && context.Contains("角色专用记忆") && legacy.Memory.Notes.Count == 0,
+                "A role can use the shared profile with consent and still has separate memory");
+            await legacy.SyncFolderAsync(exchange);
+            var before = File.ReadAllBytes(legacyPack);
+            await session.SyncFolderAsync(exchange);
+            Require(File.Exists(rolePack) && before.SequenceEqual(File.ReadAllBytes(legacyPack)),
+                "Different roles use separate sync packages in the same folder");
+            await session.ExportBackupAsync(roleBackup);
+            try
+            {
+                await legacy.RestoreBackupAsync(roleBackup);
+                throw new InvalidOperationException("A backup for a different role was restored");
+            }
+            catch (ChatException error) { Require(error.Message.Contains("另一位桌宠"), "Wrong-role backup is reported"); }
+        }
+
+        var revision = new ChatCharacter(character.Id, "更新后的测试角色");
+        using (var session = new ChatSession(revision.OpenStorage(folder), new ControlledModel(), character: revision, sharedStorage: shared))
+        {
+            Require(session.History.Count == 2 && session.CurrentOptions.UseUserProfile && session.Memory.Notes.Count == 1 &&
+                session.PrepareCurrentHistoryFolder() == Path.Combine(folder, "characters", "role-test-imported"),
+                "A role revision with the same stable ID reopens the same local data");
+            File.Copy(legacyPack, rolePack, true);
+            try
+            {
+                await session.SyncFolderAsync(exchange);
+                throw new InvalidOperationException("A wrong-role sync package was accepted");
+            }
+            catch (ChatException error) { Require(error.Message.Contains("另一位桌宠"), "Wrong-role sync is rejected before merging"); }
+            Require(session.History.Count == 2, "A wrong-role sync cannot alter local history");
+        }
+        Console.WriteLine("PASS stable character storage, shared settings and profile, role backup and synchronization separation");
     }
 
     static async Task TestSharedMemory()
@@ -1085,6 +1150,47 @@ internal static class ChatCheck
         pet.Close(); Pump(30);
         Require(app.Windows.Count == 0, "Closing pet cleans chat windows");
         Console.WriteLine("PASS rendered settings/input/thinking/reply/full UI; expiry pause, placement/scale, timer priority, draft/history persistence and clean close");
+    }
+
+    static void TestCharacterChatUi()
+    {
+        string folder = Path.Combine(root, "role-ui");
+        var storage = new ChatStorage(Path.Combine(folder, "Chat"));
+        var config = Config();
+        config.FullWindow = true;
+        storage.SaveSettings(config);
+        storage.SaveHistory(new List<ChatTurn> { new ChatTurn { User = "旧火花消息", Assistant = "原来的回复" } });
+        var pet = new PetWindow(Path.Combine(folder, "preferences.txt"));
+        pet.Show(); Pump(30);
+        Call(pet, "OpenChat", false); Pump(30);
+        var original = (ChatController)Get(pet, "chat");
+        var window = (ChatWindow)Get(original, "full");
+        ((TextBox)Get(window, "input")).Text = "留在火花的草稿";
+        PickChatCharacter(window, "firefly"); Pump(40);
+        var switched = (ChatController)Get(pet, "chat");
+        var session = (ChatSession)Get(switched, "session");
+        var otherWindow = (ChatWindow)Get(switched, "full");
+        Require(!ReferenceEquals(original, switched) && !window.IsVisible && otherWindow.IsVisible &&
+            otherWindow.Title == "和流萤聊天" && session.History.Count == 0 && !session.HasDraft,
+            "The full chat picker opens a separate character session and window");
+        var appearance = (PetAppearance)Get(pet, "appearance");
+        var anotherPose = appearance.Character.Appearances.First(item => item.Id != appearance.Id);
+        Call(pet, "SetAppearance", anotherPose); Pump(20);
+        Require(ReferenceEquals(switched, Get(pet, "chat")), "Switching pose within a character keeps the conversation live");
+        PickChatCharacter(otherWindow, ChatCharacter.DefaultId); Pump(40);
+        var restored = (ChatSession)Get(Get(pet, "chat"), "session");
+        Require(restored.History.Single().User == "旧火花消息" && restored.Draft == "留在火花的草稿",
+            "Switching back restores the existing character's history and draft");
+        pet.Close(); Pump(25);
+        Console.WriteLine("PASS production chat character picker, independent windows, same-role poses and legacy restoration");
+    }
+
+    static void PickChatCharacter(ChatWindow window, string id)
+    {
+        var picker = LogicalDescendants(window).OfType<ComboBox>().Single(item =>
+            System.Windows.Automation.AutomationProperties.GetName(item) == "聊天角色");
+        picker.SelectedItem = picker.Items.OfType<ChatCharacter>().Single(item => item.Id == id);
+        ClickButton(window, "切换角色");
     }
 
     static void TestUnconfiguredEntry()

@@ -35,7 +35,7 @@ internal sealed class ChatBubbleWindow : Window
         this.settings = settings;
         this.expand = expand;
         Owner = owner;
-        Title = ChatSettings.CharacterName + " · 气泡聊天";
+        Title = session.Character.Name + " · 气泡聊天";
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;
@@ -53,7 +53,7 @@ internal sealed class ChatBubbleWindow : Window
         var configure = ChatUi.Button("设置", settings);
         DockPanel.SetDock(configure, Dock.Right);
         header.Children.Add(configure);
-        title = new TextBlock { Text = ChatSettings.CharacterName, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        title = new TextBlock { Text = session.Character.Name, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         conversationTitle = new TextBlock { FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 6, 0) };
         conversationTitle.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         var heading = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -121,15 +121,15 @@ internal sealed class ChatBubbleWindow : Window
         input = reply = null;
         remaining = kind == ChatBubbleKind.Opening ? 30 : session.Settings.AutoHideSeconds;
         pinned = false;
-        title.Text = kind == ChatBubbleKind.Input ? "和" + ChatSettings.CharacterName + "说句话" : kind == ChatBubbleKind.Error ? "这次没能回复" : ChatSettings.CharacterName + "说";
-        if (kind == ChatBubbleKind.Opening) title.Text = ChatSettings.CharacterName + "想聊两句";
+        title.Text = kind == ChatBubbleKind.Input ? "和" + session.Character.Name + "说句话" : kind == ChatBubbleKind.Error ? "这次没能回复" : session.Character.Name + "说";
+        if (kind == ChatBubbleKind.Opening) title.Text = session.Character.Name + "想聊两句";
         conversationTitle.Text = session.CurrentConversation.Title;
         conversationTitle.ToolTip = conversationTitle.Text;
         if (kind == ChatBubbleKind.Input)
         {
             if (session.History.Count > 0)
             {
-                content.Children.Add(ChatUi.Hint(ChatSettings.CharacterName + "上次说"));
+                content.Children.Add(ChatUi.Hint(session.Character.Name + "上次说"));
                 var last = session.History[session.History.Count - 1];
                 AddReply(last.Assistant, 150, last.AssistantStickerId);
                 if (reply != null) reply.Margin = new Thickness(0, 0, 0, 10);
@@ -202,7 +202,7 @@ internal sealed class ChatBubbleWindow : Window
         if (!string.IsNullOrEmpty(text))
         {
             reply = ChatUi.ReplyText(text, maxHeight);
-            System.Windows.Automation.AutomationProperties.SetName(reply, "火花的回复");
+            System.Windows.Automation.AutomationProperties.SetName(reply, session.Character.Name + "的回复");
             content.Children.Add(reply);
         }
         if (!string.IsNullOrEmpty(stickerId)) content.Children.Add(ChatUi.Sticker(session.Stickers, stickerId, 82));

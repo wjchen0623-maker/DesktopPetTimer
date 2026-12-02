@@ -212,6 +212,11 @@ internal sealed partial class PetWindow
 
     private void OpenAppearance()
     {
+        if (chat != null && chat.BackupBusy)
+        {
+            MessageBox.Show(this, "请等当前备份或同步结束后再切换角色。", "聊天", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
         CancelIdleAnimation();
         if (appearanceDialog != null)
         {

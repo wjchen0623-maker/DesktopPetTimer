@@ -11,6 +11,7 @@ internal sealed class ChatSession : IDisposable
 {
     internal const int ConversationTitleLimit = 60;
     private readonly ChatStorage storage;
+    private readonly ChatStorage sharedStorage;
     private readonly IChatModelClient model;
     private readonly Func<DateTimeOffset> utcNow;
     private readonly List<ChatConversation> conversations;
@@ -22,6 +23,8 @@ internal sealed class ChatSession : IDisposable
     private bool disposed, historyNeedsSaving;
     internal event EventHandler Changed;
     internal ChatSettings Settings { get; private set; }
+    internal ChatCharacter Character { get; private set; }
+    internal string DefaultPersona { get { return Character.IsSparxie ? Settings.Persona : Character.Persona; } }
     internal ChatState State { get; private set; }
     internal string Draft { get; set; }
     internal string DraftStickerId { get; set; }
@@ -49,12 +52,16 @@ internal sealed class ChatSession : IDisposable
 
     internal string PrepareCurrentHistoryFolder() { return storage.PrepareHistoryFolder(CurrentConversation.Id); }
 
-    internal ChatSession(ChatStorage storage, IChatModelClient model, Func<DateTimeOffset> utcNow = null)
+    internal ChatSession(ChatStorage storage, IChatModelClient model, Func<DateTimeOffset> utcNow = null,
+        ChatCharacter character = null, ChatStorage sharedStorage = null)
     {
         this.storage = storage;
+        this.sharedStorage = sharedStorage ?? storage;
         this.model = model;
+        Character = character ?? ChatCharacter.Sparxie;
+        if (Character.Id != storage.CharacterId) throw new ArgumentException("The chat storage belongs to another character.", "storage");
         this.utcNow = utcNow ?? delegate { return DateTimeOffset.UtcNow; };
-        Settings = storage.LoadSettings();
+        Settings = this.sharedStorage.LoadSettings();
         conversations = storage.LoadConversations();
         Conversations = conversations.AsReadOnly();
         CurrentConversation = FindConversation(storage.LoadActiveConversation()) ?? conversations[0];
@@ -63,10 +70,10 @@ internal sealed class ChatSession : IDisposable
         historyView = history.AsReadOnly();
         RestoreDraft(storage.LoadDraftState(CurrentConversation.Id));
         Memory = new ChatMemoryLibrary(storage);
-        UserProfile = storage.LoadUserProfile();
+        UserProfile = this.sharedStorage.LoadUserProfile();
         Stickers = new ChatStickerLibrary(storage);
         LastSyncFolder = storage.LoadSyncFolder();
-        Notice = storage.Notice;
+        Notice = storage.Notice ?? this.sharedStorage.Notice;
         State = ChatState.Ready;
     }
 
@@ -138,7 +145,7 @@ internal sealed class ChatSession : IDisposable
 
     internal void SaveSettings(ChatSettings settings)
     {
-        storage.SaveSettings(settings);
+        sharedStorage.SaveSettings(settings);
         Settings = settings.Snapshot();
         Notify();
     }
@@ -166,14 +173,14 @@ internal sealed class ChatSession : IDisposable
     internal void SaveUserProfile(ChatUserProfile profile)
     {
         var clean = profile.Normalize();
-        storage.SaveUserProfile(clean);
+        sharedStorage.SaveUserProfile(clean);
         UserProfile = clean;
     }
 
     private ChatSettings ConversationSettings()
     {
         var settings = Settings.Snapshot();
-        if (CurrentOptions.Persona != null) settings.Persona = CurrentOptions.Persona;
+        settings.Persona = CurrentOptions.Persona ?? DefaultPersona;
         return settings;
     }
 
@@ -202,7 +209,7 @@ internal sealed class ChatSession : IDisposable
         {
             return await Task.Run(delegate
             {
-                using (var transport = new ChatFolderSyncTransport(directory))
+                using (var transport = new ChatFolderSyncTransport(directory, storage.CharacterId))
                 {
                     var result = new ChatSyncService(storage).Synchronize(transport);
                     storage.SaveSyncFolder(directory);
@@ -227,7 +234,7 @@ internal sealed class ChatSession : IDisposable
         {
             await Task.Run(delegate
             {
-                using (var transport = new ChatWebDavTransport(settings, storage.OpenSyncScratch)) transport.CheckCollection();
+                using (var transport = new ChatWebDavTransport(settings, storage.OpenSyncScratch, storage.CharacterId)) transport.CheckCollection();
             });
         }
         finally { EndBackup(); }
@@ -239,7 +246,7 @@ internal sealed class ChatSession : IDisposable
         try
         {
             return await Task.Run(() => new ChatSyncService(storage).SynchronizeWithRetry(
-                () => new ChatWebDavTransport(settings, storage.OpenSyncScratch)));
+                () => new ChatWebDavTransport(settings, storage.OpenSyncScratch, storage.CharacterId)));
         }
         finally
         {
@@ -328,7 +335,7 @@ internal sealed class ChatSession : IDisposable
         try
         {
             settings.Validate(true);
-            if (!storage.TryReserveProactiveRequest(topic, Now.ToLocalTime())) return null;
+            if (!sharedStorage.TryReserveProactiveRequest(topic, Now.ToLocalTime())) return null;
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
             {
                 timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));

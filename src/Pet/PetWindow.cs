@@ -298,6 +298,8 @@ internal sealed partial class PetWindow : Window
 
     private void SetAppearance(PetAppearance selected)
     {
+        bool characterChanged = !ReferenceEquals(appearance.Character, selected.Character);
+        if (characterChanged && chat != null && chat.BackupBusy) return;
         CancelIdleAnimation();
         selected.Arrange(sprite, screen, digits, 280, 420, 10);
         appearance = selected;
@@ -305,6 +307,7 @@ internal sealed partial class PetWindow : Window
         ApplyMotion();
         if (alerting || previewing) StartVisuals();
         SavePreferences();
+        if (characterChanged) RebindChatAfterAppearance();
         if (chat != null || thoughtPreview != null)
         {
             UpdateLayout();

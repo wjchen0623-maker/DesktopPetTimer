@@ -25,13 +25,13 @@ internal sealed class ChatTranscriptView : StackPanel
             {
                 if (renderedCount == 0) Children.Clear();
                 else if (count > 100) Children.RemoveAt(0);
-                AddTurn(session.Stickers, last);
+                AddTurn(session.Stickers, last, session.Character.Name);
             }
             else
             {
                 Children.Clear();
                 if (count == 0) Children.Add(ChatUi.Hint("聊天记录会出现在这里。可以从一句问候开始。"));
-                for (int i = Math.Max(0, count - 100); i < count; i++) AddTurn(session.Stickers, history[i]);
+                for (int i = Math.Max(0, count - 100); i < count; i++) AddTurn(session.Stickers, history[i], session.Character.Name);
             }
             renderedCount = count;
             lastRendered = last;
@@ -59,12 +59,12 @@ internal sealed class ChatTranscriptView : StackPanel
         pending = null; pendingText = pendingSticker = null;
     }
 
-    private void AddTurn(ChatStickerLibrary library, ChatTurn turn)
+    private void AddTurn(ChatStickerLibrary library, ChatTurn turn, string characterName)
     {
         var panel = new StackPanel();
         if (turn.ConflictedFromId != null) panel.Children.Add(ChatUi.Hint("同步冲突副本"));
         if (!turn.IsOpening) AddMessage(panel, library, "我", turn.User, turn.UserStickerId);
-        AddMessage(panel, library, turn.IsOpening ? ChatSettings.CharacterName + " · 主动搭话" : ChatSettings.CharacterName,
+        AddMessage(panel, library, turn.IsOpening ? characterName + " · 主动搭话" : characterName,
             turn.Assistant, turn.AssistantStickerId);
         Children.Add(panel);
     }

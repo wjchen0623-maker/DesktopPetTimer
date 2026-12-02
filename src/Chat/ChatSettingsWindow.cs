@@ -23,7 +23,7 @@ internal sealed class ChatSettingsWindow : Window
     private CancellationTokenSource operation;
     private bool closed;
 
-    internal ChatSettingsWindow(ChatSettings settings, IChatModelClient modelClient, Action<ChatSettings> save)
+    internal ChatSettingsWindow(ChatSettings settings, IChatModelClient modelClient, Action<ChatSettings> save, bool showDefaultPersona = true)
     {
         this.modelClient = modelClient;
         this.save = save;
@@ -54,14 +54,18 @@ internal sealed class ChatSettingsWindow : Window
         availableModels.SelectionChanged += delegate { if (availableModels.SelectedItem != null) modelName.Text = (string)availableModels.SelectedItem; };
         body.Children.Add(availableModels);
         body.Children.Add(ChatUi.Hint("模型列表不可用时可手动填写。测试对话会向接口发送一条简短请求。"));
-        AddHeading(body, "默认性格");
         persona = ChatUi.Input(settings.Persona, true, 110);
-        System.Windows.Automation.AutomationProperties.SetName(persona, "默认性格");
-        body.Children.Add(persona);
-        var reset = ChatUi.Button("恢复默认人设", delegate { persona.Text = ChatSettings.DefaultPersona; });
-        reset.HorizontalAlignment = HorizontalAlignment.Left;
-        reset.Margin = new Thickness(0, 6, 0, 10);
-        body.Children.Add(reset);
+        if (showDefaultPersona)
+        {
+            AddHeading(body, "默认性格");
+            System.Windows.Automation.AutomationProperties.SetName(persona, "默认性格");
+            body.Children.Add(persona);
+            var reset = ChatUi.Button("恢复默认人设", delegate { persona.Text = ChatSettings.DefaultPersona; });
+            reset.HorizontalAlignment = HorizontalAlignment.Left;
+            reset.Margin = new Thickness(0, 6, 0, 10);
+            body.Children.Add(reset);
+        }
+        else body.Children.Add(ChatUi.Hint("这个角色的会话性格可在完整聊天的「会话设置」中调整。"));
         AddHeading(body, "对话显示");
         mode = new ComboBox { ItemsSource = new[] { "气泡聊天 · 跟随人物", "完整聊天窗口" }, SelectedIndex = settings.FullWindow ? 1 : 0 };
         body.Children.Add(mode);

@@ -30,7 +30,8 @@ internal sealed class ChatBackupService
                 using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     ChatBackupArchive.Write(output, conversations.Select(item => Snapshot(item, PortableId(item, defaultId))),
-                        id => { ChatSticker sticker; return stickers.TryGetValue(id, out sticker) ? sticker : null; }, storage.ReadBackupStickerImage);
+                        id => { ChatSticker sticker; return stickers.TryGetValue(id, out sticker) ? sticker : null; }, storage.ReadBackupStickerImage,
+                        characterId: storage.CharacterId);
                     output.Flush(true);
                 }
                 if (File.Exists(path)) File.Replace(temporary, path, null, true);
@@ -45,7 +46,7 @@ internal sealed class ChatBackupService
     {
         using (storage.OpenBackupLock())
         using (var source = File.OpenRead(path))
-        using (var archive = new ChatBackupArchive(source))
+        using (var archive = new ChatBackupArchive(source, characterId: storage.CharacterId))
         {
             var stickerMap = new Dictionary<string, string>(StringComparer.Ordinal);
             var stickerPlans = PlanStickers(archive, stickerMap);

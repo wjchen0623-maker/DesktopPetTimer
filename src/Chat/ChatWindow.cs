@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -27,10 +29,11 @@ internal sealed class ChatWindow : Window
     private readonly DispatcherTimer draftSave = new DispatcherTimer();
     private bool syncing, syncingConversations;
 
-    internal ChatWindow(ChatSession session, Action settings, Action bubbles)
+    internal ChatWindow(ChatSession session, Action settings, Action bubbles,
+        IList<ChatCharacter> characters = null, Action<string> selectCharacter = null)
     {
         this.session = session;
-        Title = "和" + ChatSettings.CharacterName + "聊天";
+        Title = "和" + session.Character.Name + "聊天";
         Width = 520;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
@@ -53,6 +56,8 @@ internal sealed class ChatWindow : Window
         });
         toolbar.Children.Add(backupButton);
         body.Children.Add(toolbar);
+        if (characters != null && characters.Count > 1 && selectCharacter != null)
+            body.Children.Add(CharacterPicker(characters, selectCharacter));
         backupPanel = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 10) };
         backupPanel.Children.Add(ChatUi.Hint("备份包含对话、草稿和用到的表情。同步同一个中转目录可以合并两端的已发送记录。"));
         var transfer = new WrapPanel();
@@ -149,7 +154,7 @@ internal sealed class ChatWindow : Window
         backupButton.IsEnabled = backupPanel.IsEnabled = !session.Busy;
         RefreshConversationPanel();
         bool contentChanged = messages.Refresh(session);
-        status.Text = session.Busy ? ChatSettings.CharacterName + "正在想…" : session.State == ChatState.Error ? session.Error :
+        status.Text = session.Busy ? session.Character.Name + "正在想…" : session.State == ChatState.Error ? session.Error :
             session.State == ChatState.Cancelled ? "已停止。可以修改输入后再发送。" : session.Notice ?? "";
         syncing = true;
         if (input.Text != (session.Draft ?? "")) input.Text = session.Draft ?? "";
@@ -159,6 +164,28 @@ internal sealed class ChatWindow : Window
         stop.Visibility = session.Busy ? Visibility.Visible : Visibility.Collapsed;
         retry.Visibility = session.State == ChatState.Error ? Visibility.Visible : Visibility.Collapsed;
         if (contentChanged) scroll.ScrollToEnd();
+    }
+
+    private DockPanel CharacterPicker(IList<ChatCharacter> characters, Action<string> selectCharacter)
+    {
+        var row = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+        var picker = new ComboBox
+        {
+            ItemsSource = characters, DisplayMemberPath = "Name",
+            SelectedItem = characters.FirstOrDefault(item => item.Id == session.Character.Id)
+        };
+        System.Windows.Automation.AutomationProperties.SetName(picker, "聊天角色");
+        var change = ChatUi.Button("切换角色", delegate
+        {
+            var selected = picker.SelectedItem as ChatCharacter;
+            if (selected != null && selected.Id != session.Character.Id)
+                ChangeConversation(delegate { selectCharacter(selected.Id); });
+        });
+        change.Margin = new Thickness(6, 0, 0, 0);
+        DockPanel.SetDock(change, Dock.Right);
+        row.Children.Add(change);
+        row.Children.Add(picker);
+        return row;
     }
 
     private void OpenHistoryFolder()
@@ -179,8 +206,9 @@ internal sealed class ChatWindow : Window
 
     private async void ExportBackup()
     {
-        var picker = new SaveFileDialog { Title = "保存聊天备份", Filter = "火花聊天备份（ZIP）|*.zip", DefaultExt = ".zip",
-            FileName = "火花聊天备份-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip", AddExtension = true, OverwritePrompt = true };
+        var picker = new SaveFileDialog { Title = "保存聊天备份", Filter = "桌宠聊天备份（ZIP）|*.zip", DefaultExt = ".zip",
+            FileName = session.Character.Id + "-聊天备份-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip",
+            AddExtension = true, OverwritePrompt = true };
         if (picker.ShowDialog(this) != true) return;
         await RunBackup(async delegate
         {
@@ -191,7 +219,7 @@ internal sealed class ChatWindow : Window
 
     private async void RestoreBackup()
     {
-        var picker = new OpenFileDialog { Title = "选择聊天备份", Filter = "火花聊天备份（ZIP）|*.zip", CheckFileExists = true };
+        var picker = new OpenFileDialog { Title = "选择聊天备份", Filter = "桌宠聊天备份（ZIP）|*.zip", CheckFileExists = true };
         if (picker.ShowDialog(this) != true) return;
         await RunBackup(async delegate
         {

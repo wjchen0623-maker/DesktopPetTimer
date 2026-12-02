@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Windows;
 
 internal sealed partial class PetWindow
@@ -16,8 +18,45 @@ internal sealed partial class PetWindow
     private void EnsureChatController()
     {
         if (chat != null) return;
-        chat = new ChatController(this, ChatAnchor, ChatFolder, CanOfferProactiveChat, ReminderHint);
+        var character = DescribeChatCharacter(appearance.Character);
+        var shared = new ChatStorage(ChatFolder);
+        var local = character.IsSparxie ? shared : character.OpenStorage(ChatFolder);
+        var session = new ChatSession(local, new ChatModelClient(), character: character, sharedStorage: shared);
+        chat = new ChatController(this, ChatAnchor, session, new ChatModelClient(), CanOfferProactiveChat,
+            ReminderHint, AvailableChatCharacters, SelectChatCharacter);
         if (alerting) chat.SetAlertActive(true);
+    }
+
+    private static ChatCharacter DescribeChatCharacter(PetCharacterPack pack)
+    {
+        return new ChatCharacter(pack.id, pack.name, pack.chatPersona);
+    }
+
+    private IList<ChatCharacter> AvailableChatCharacters()
+    {
+        return characters.Appearances.GroupBy(item => item.Character.id)
+            .Select(group => DescribeChatCharacter(group.First().Character)).ToList();
+    }
+
+    private void SelectChatCharacter(string id)
+    {
+        if (id == appearance.Character.id) return;
+        if (chat != null && chat.BackupBusy) throw new ChatException("请等当前备份或同步结束后再切换角色。");
+        var next = characters.Appearances.FirstOrDefault(item => item.Character.id == id);
+        if (next == null) throw new ChatException("这个角色已不可用，请重新打开聊天窗口。");
+        SetAppearance(next);
+        EnsureChatController();
+        chat.OpenConversationList();
+    }
+
+    private void RebindChatAfterAppearance()
+    {
+        if (chat != null)
+        {
+            chat.Dispose();
+            chat = null;
+        }
+        RestoreProactiveChat();
     }
 
     private bool CanOfferProactiveChat()

@@ -16,12 +16,19 @@ internal sealed class ChatFolderSyncTransport : IChatSyncTransport
     private readonly string directory, path;
     private readonly FileStream lease;
 
-    internal ChatFolderSyncTransport(string directory)
+    internal static string FileNameFor(string characterId)
+    {
+        return characterId == ChatCharacter.DefaultId ? FileName : "sparxie-chat-sync-" + characterId + ".zip";
+    }
+
+    internal ChatFolderSyncTransport(string directory, string characterId = ChatCharacter.DefaultId)
     {
         this.directory = Path.GetFullPath(directory);
         if (!Directory.Exists(this.directory)) throw new ChatException("请选择已存在、可写入的同步中转目录。");
-        path = Path.Combine(this.directory, FileName);
-        lease = new FileStream(Path.Combine(this.directory, ".sparxie-chat-sync.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        string fileName = FileNameFor(characterId);
+        path = Path.Combine(this.directory, fileName);
+        string lockName = "." + Path.GetFileNameWithoutExtension(fileName) + ".lock";
+        lease = new FileStream(Path.Combine(this.directory, lockName), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
     }
 
     public Stream OpenSnapshot() { return File.Exists(path) ? File.OpenRead(path) : null; }

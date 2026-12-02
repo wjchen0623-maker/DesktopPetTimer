@@ -38,16 +38,16 @@ internal sealed class ChatSyncService
             var attachments = new SyncAttachments(storage);
             ChatBackupManifest previous;
             using (var input = transport.OpenSnapshot())
-            using (var remote = input == null ? null : new ChatBackupArchive(input, true))
+            using (var remote = input == null ? null : new ChatBackupArchive(input, true, storage.CharacterId))
             {
                 previous = remote == null ? null : remote.Manifest;
                 if (remote != null) attachments.AddShared(remote);
-                ChatBackupArchive.Write(staged, MergeConversations(local, remote, attachments), attachments.Find, attachments.Read, true);
+                ChatBackupArchive.Write(staged, MergeConversations(local, remote, attachments), attachments.Find, attachments.Read, true, storage.CharacterId);
             }
 
             var result = new ChatSyncResult();
             staged.Position = 0;
-            using (var merged = new ChatBackupArchive(staged, true))
+            using (var merged = new ChatBackupArchive(staged, true, storage.CharacterId))
             {
                 SyncAttachments.ValidateIds(merged.Manifest);
                 result.Published = !Equivalent(previous, merged.Manifest);
@@ -59,7 +59,7 @@ internal sealed class ChatSyncService
             }
 
             staged.Position = 0;
-            using (var merged = new ChatBackupArchive(staged, true)) ApplyLocal(merged, local, attachments, result);
+            using (var merged = new ChatBackupArchive(staged, true, storage.CharacterId)) ApplyLocal(merged, local, attachments, result);
             return result;
         }
     }

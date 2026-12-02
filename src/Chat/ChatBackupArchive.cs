@@ -31,6 +31,7 @@ internal sealed class ChatBackupManifest
 {
     public string Format { get; set; }
     public int Version { get; set; }
+    public string CharacterId { get; set; }
     public string CreatedUtc { get; set; }
     public List<ChatBackupEntry> Conversations { get; set; }
     public List<ChatBackupAttachment> Attachments { get; set; }
@@ -41,6 +42,8 @@ internal sealed class ChatBackupArchive : IDisposable
 {
     private const string Format = "sparxie.chat-backup";
     private const string SyncFormat = "sparxie.chat-sync";
+    private const string RoleFormat = "desktoppet.chat-backup";
+    private const string RoleSyncFormat = "desktoppet.chat-sync";
     private const int Version = 1;
     private const string ManifestPath = "manifest.json";
     private const int JsonBytes = 64 * 1024 * 1024;
@@ -51,7 +54,7 @@ internal sealed class ChatBackupArchive : IDisposable
     private readonly bool synchronization;
     internal ChatBackupManifest Manifest { get; private set; }
 
-    internal ChatBackupArchive(Stream input, bool synchronization = false)
+    internal ChatBackupArchive(Stream input, bool synchronization = false, string characterId = ChatCharacter.DefaultId)
     {
         this.synchronization = synchronization;
         zip = new ZipArchive(input, ZipArchiveMode.Read, true);
@@ -64,19 +67,23 @@ internal sealed class ChatBackupArchive : IDisposable
                 files.Add(file.FullName, file);
             }
             Manifest = Decode<ChatBackupManifest>(Read(ManifestPath, JsonBytes));
-            if (Manifest == null || Manifest.Format != (synchronization ? SyncFormat : Format))
-                throw new ChatException(synchronization ? "中转目录里的文件不是火花聊天同步包。" : "这不是火花聊天备份。");
+            string packageCharacter = Manifest == null ? null : Manifest.CharacterId ?? ChatCharacter.DefaultId;
+            if (Manifest == null || Manifest.Format != FormatFor(synchronization, packageCharacter))
+                throw new ChatException(synchronization ? "请选择桌宠生成的聊天同步包。" : "请选择桌宠生成的聊天备份。");
             if (Manifest.Version != Version) throw new ChatException("暂不支持这个聊天备份版本，请使用对应版本的程序。");
+            if (packageCharacter != characterId)
+                throw new ChatException("这个聊天包属于另一位桌宠，请先切换到对应角色。");
             ValidateManifest();
         }
         catch { zip.Dispose(); throw; }
     }
 
     internal static void Write(Stream output, IEnumerable<ChatBackupConversation> conversations,
-        Func<string, ChatSticker> findSticker, Func<string, byte[]> readImage, bool synchronization = false)
+        Func<string, ChatSticker> findSticker, Func<string, byte[]> readImage, bool synchronization = false,
+        string characterId = ChatCharacter.DefaultId)
     {
-        var manifest = new ChatBackupManifest { Format = synchronization ? SyncFormat : Format, Version = Version, CreatedUtc = DateTimeOffset.UtcNow.ToString("o"),
-            Conversations = new List<ChatBackupEntry>(), Attachments = new List<ChatBackupAttachment>() };
+        var manifest = new ChatBackupManifest { Format = FormatFor(synchronization, characterId), Version = Version, CreatedUtc = DateTimeOffset.UtcNow.ToString("o"),
+            CharacterId = characterId, Conversations = new List<ChatBackupEntry>(), Attachments = new List<ChatBackupAttachment>() };
         var referenced = new HashSet<string>(StringComparer.Ordinal);
         using (var archive = new ZipArchive(output, ZipArchiveMode.Create, true))
         {
@@ -101,6 +108,12 @@ internal sealed class ChatBackupArchive : IDisposable
             }
             Write(archive, ManifestPath, Encode(manifest), JsonBytes);
         }
+    }
+
+    private static string FormatFor(bool synchronization, string characterId)
+    {
+        if (characterId == ChatCharacter.DefaultId) return synchronization ? SyncFormat : Format;
+        return synchronization ? RoleSyncFormat : RoleFormat;
     }
 
     private void ValidateManifest()
