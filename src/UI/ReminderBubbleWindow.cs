@@ -60,7 +60,7 @@ internal sealed class ReminderBubbleWindow : Window
         accept.SetResourceReference(FrameworkElement.StyleProperty, "PrimaryButton");
         accept.Click += delegate { acknowledge(); };
         var done = new Button { Content = "已完成", Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 6, 0), FontSize = 12 };
-        done.ToolTip = "完成并归档。原定结束前，可在「日程提醒」中恢复。";
+        done.ToolTip = "完成并归档。原定结束前，展开「历史日程」中的这条记录即可恢复提醒。";
         done.Click += delegate { complete(); };
         var later = new Button { Content = "稍后 10 分钟", Padding = new Thickness(10, 6, 10, 6), FontSize = 12 };
         later.Click += delegate { snooze(); };

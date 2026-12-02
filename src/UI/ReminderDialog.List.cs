@@ -13,8 +13,8 @@ internal sealed partial class ReminderDialog
     internal const int MaxVisibleCount = 10;
     private int visibleLimit;
     private StackPanel listPanel, allRows;
-    private Button overflowButton, completedButton;
-    private enum ListView { Upcoming, Restorable, History }
+    private Button overflowButton;
+    private enum ListView { Upcoming, History }
     private ListView sideView;
     private string historyReadError;
     private ComboBox countPicker;
@@ -81,13 +81,7 @@ internal sealed partial class ReminderDialog
         overflowButton = new Button { HorizontalAlignment = HorizontalAlignment.Left, FontSize = 12,
             Padding = new Thickness(10, 4, 10, 4) };
         overflowButton.Click += delegate { OpenEventList(ListView.Upcoming); };
-        var listActions = new WrapPanel();
-        listActions.Children.Add(overflowButton);
-        completedButton = new Button { FontSize = 12, Padding = new Thickness(10, 4, 10, 4),
-            ToolTip = "原定结束时间前，可以恢复误点完成的日程。" };
-        completedButton.Click += delegate { OpenEventList(ListView.Restorable); };
-        listActions.Children.Add(completedButton);
-        root.Children.Add(listActions);
+        root.Children.Add(overflowButton);
         LocationChanged += delegate { PositionAllEvents(); };
         SizeChanged += delegate { PositionAllEvents(); };
     }
@@ -99,7 +93,7 @@ internal sealed partial class ReminderDialog
         var upcoming = events.Where(item => item.IsCurrent(now, TimeZoneInfo.Local)).OrderBy(item => item.LocalStart).ToList();
         var history = new List<ReminderStore.HistoryEntry>();
         historyReadError = null;
-        try { if (readHistory != null) history = readHistory(); }
+        try { if (allWindow != null && sideView == ListView.History && readHistory != null) history = readHistory(); }
         catch (IOException ex) { historyReadError = "无法读取历史日程。" + ex.Message; }
         catch (UnauthorizedAccessException ex) { historyReadError = "无法读取历史日程。" + ex.Message; }
         var completed = ReminderStore.RestorableEvents(history, events, now, TimeZoneInfo.Local);
@@ -126,16 +120,12 @@ internal sealed partial class ReminderDialog
         int folded = upcoming.Count - visibleLimit;
         overflowButton.Visibility = folded > 0 ? Visibility.Visible : Visibility.Collapsed;
         overflowButton.Content = "另有 " + folded + " 项　查看全部日程 ›";
-        completedButton.Content = "可恢复的已完成日程（" + completed.Count + "）";
-        completedButton.Margin = new Thickness(folded > 0 ? 6 : 0, 0, 0, 0);
-        completedButton.Visibility = completed.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (allRows != null)
         {
             allRows.Children.Clear();
-            if (sideView == ListView.History) { ShowHistoryRows(history); return; }
-            var rows = sideView == ListView.Restorable ? completed : upcoming;
-            foreach (var evt in rows) allRows.Children.Add(BuildRow(evt));
-            if (rows.Count == 0) allWindow.Close();
+            if (sideView == ListView.History) { ShowHistoryRows(history, completed); return; }
+            foreach (var evt in upcoming) allRows.Children.Add(BuildRow(evt));
+            if (upcoming.Count == 0) allWindow.Close();
         }
     }
 
@@ -152,7 +142,7 @@ internal sealed partial class ReminderDialog
         expandedHistory.Clear();
         historyLimit = HistoryBatchSize;
         allRows = new StackPanel { Margin = new Thickness(12, 8, 12, 10) };
-        string heading = view == ListView.History ? "历史日程" : view == ListView.Restorable ? "可恢复的已完成日程" : "全部日程";
+        string heading = view == ListView.History ? "历史日程" : "全部日程";
         var side = new Window { Title = heading, Owner = this, Width = view == ListView.History ? 390 : 360, SizeToContent = SizeToContent.Height,
             ShowInTaskbar = false, Topmost = Topmost, ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.Manual };
@@ -204,19 +194,7 @@ internal sealed partial class ReminderDialog
         grid.Children.Add(text);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(buttons, 1);
-        if (evt.Status == ReminderStatus.Done)
-        {
-            var undo = new Button { Content = "恢复提醒", Padding = new Thickness(8, 3, 8, 3), FontSize = 11,
-                Margin = new Thickness(8, 0, 0, 0), ToolTip = "恢复这项日程的提醒安排" };
-            undo.Click += delegate
-            {
-                string failure = restore(evt.Id);
-                RefreshList();
-                if (failure != null) ShowError(failure);
-            };
-            buttons.Children.Add(undo);
-        }
-        else AddEditButtons(buttons, evt);
+        AddEditButtons(buttons, evt);
         grid.Children.Add(buttons);
         return new Border
         {

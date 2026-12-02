@@ -169,25 +169,32 @@ internal static class ReminderReliabilityCheck
             Pump(150);
             Require(Get(pet, "reminderBubble") == null, "完成后不再提醒");
             Console.WriteLine("PASS 稍后提醒、到期与完成停止");
-            var recover = (Button)Get(liveDialog, "completedButton");
-            Require(recover.IsVisible, "已打开的日程窗口及时显示恢复入口");
+            Require(!Descendants(liveDialog).OfType<Button>().Any(b => Convert.ToString(b.Content).Contains("可恢复") || Equals(b.Content, "恢复提醒")),
+                "主界面仅通过历史日程访问恢复操作");
             pet.Close(); Pump(80);
             pet = OpenPet(prefs);
             Call(pet, "OpenReminders");
             liveDialog = (ReminderDialog)Get(pet, "reminderDialog");
-            recover = (Button)Get(liveDialog, "completedButton");
-            Require(recover.IsVisible, "重启后恢复入口仍可见");
-            recover.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(80);
+            ClickButton(liveDialog, "历史日程"); Pump(80);
             var side = (Window)Get(liveDialog, "allWindow");
-            Require(side.IsVisible && Descendants(side).OfType<TextBlock>().Any(t => t.Text == snooze.Title), "恢复侧栏显示原日程");
-            Call(liveDialog, "RefreshIfExpired", ReminderSchedule.ToUtc(snooze.LocalEnd, TimeZoneInfo.Local));
-            Require(!side.IsVisible && !recover.IsVisible, "到达结束时刻，打开的恢复侧栏及入口同时收起");
+            var row = Descendants(side).OfType<Expander>().Single(r => Descendants(r).OfType<TextBlock>().Any(t => t.Text == snooze.Title));
+            Require(!row.IsExpanded && !Descendants(side).OfType<Button>().Any(b => b.IsVisible && Equals(b.Content, "恢复提醒")),
+                "重启后历史条目默认收起");
+            row.IsExpanded = true; Pump(50);
+            Require(Descendants(row).OfType<Button>().Single(b => Equals(b.Content, "恢复提醒")).IsVisible,
+                "提前完成的日程可在展开详情中恢复");
+            var archived = store.ReadHistory().Single(item => item.Event.Id == snooze.Id);
+            Call(liveDialog, "RefreshIfExpired", ReminderSchedule.ToUtc(archived.Event.ToEvent().LocalEnd, TimeZoneInfo.Local));
+            Pump(50);
+            Require(side.IsVisible && Descendants(side).OfType<Expander>().Single(r => r.IsExpanded) != null &&
+                Descendants(side).OfType<TextBlock>().Any(t => t.Text == snooze.Title) &&
+                !Descendants(side).OfType<Button>().Any(b => b.IsVisible && Equals(b.Content, "恢复提醒")), "到达原定结束时刻仍显示展开的记录，恢复按钮消失");
             liveDialog.RefreshList();
-            recover.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(80);
-            side = (Window)Get(liveDialog, "allWindow");
+            Pump(50);
             ClickButton(side, "恢复提醒"); Pump(100);
-            Require(!recover.IsVisible && !side.IsVisible && store.Load().Single(item => item.Id == snooze.Id).Status == ReminderStatus.Pending &&
-                store.ReadHistory().All(item => item.Event.Id != snooze.Id), "点击恢复后回到近期列表且撤销历史完成状态");
+            Require(side.IsVisible && !Descendants(side).OfType<TextBlock>().Any(t => t.Text == snooze.Title) &&
+                store.Load().Single(item => item.Id == snooze.Id).Status == ReminderStatus.Pending &&
+                store.ReadHistory().All(item => item.Event.Id != snooze.Id), "恢复成功后历史移除该项并回到活动列表");
             Console.WriteLine("PASS 实际气泡完成、窗口重启、侧栏恢复及原事件重新入列");
 
             // 留一份可查看的存储证据。

@@ -49,8 +49,8 @@ src/Reminders/ReminderEvent.cs 保存事件身份、本地时段、档位与回�
 src/Pet/PetWindow.Reminders.cs 在启动时和每 10 秒检查一次到期事件。一次展示一项，确认后重新计算其余事件的最新提醒点。倒计时响铃期间等待，正在运行的倒计时继续走时。修改日程时段或提醒规则会重新安排，修改标题则保留当前进度。
 src/Reminders/ReminderStore.History.cs 管理 history.json，首次归档时生成。每项保留 ID、时段、提醒进度、首次归档时间和完成情况。同一把写锁下先更新历史，再移出 events.json。尚有结束询问或稍后提醒的事件先保留调度记录，回应后更新历史。历史写入失败会保全活动记录并重试。
 恢复提前完成的日程也由 ReminderStore.History.cs 处理，沿用 events.json 和 history.json。恢复时先把原事件及待撤销的历史 ID 一同写入活动文件，再清理对应历史；若中断，重启后接续。原定结束时刻起，历史只供查阅。
-src/UI/ReminderDialog.List.cs 管理近期列表、到期刷新、“全部日程”和“可恢复的已完成日程”侧框。默认展示数量保存在 preferences.txt 第 14 行，旧配置默认 3 项。src/UI/ReminderDateTimeInput.cs 管理日期和时间的固定分隔符、分段输入、方向键及粘贴。
-src/UI/ReminderDialog.History.cs 管理历史侧栏中的归档排序、分批显示及条目详情，读取现有 history.json。
+src/UI/ReminderDialog.List.cs 管理近期列表、到期刷新及全部日程和历史日程侧栏的开合。默认展示数量保存在 preferences.txt 第 14 行，旧配置默认 3 项。src/UI/ReminderDateTimeInput.cs 管理日期和时间的固定分隔符、分段输入、方向键及粘贴。
+src/UI/ReminderDialog.History.cs 管理历史侧栏中的归档排序、分批显示及条目详情，读取现有 history.json。提前完成的日程可在展开详情中恢复，按钮在原定结束时刻消失。
 src/UI/ReminderDialog.cs 管理表单、日历输入、定点时刻跟随和回车保存。ReminderBubbleWindow.cs 显示提示并收取回应。附属窗口沿用计时设置的定位与角色层级，效果复用倒计时的视觉和声音配置。
 
 日常操作（PowerShell，在本目录执行）

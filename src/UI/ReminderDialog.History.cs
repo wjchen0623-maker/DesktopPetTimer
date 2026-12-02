@@ -11,7 +11,7 @@ internal sealed partial class ReminderDialog
     private int historyLimit;
     private readonly HashSet<string> expandedHistory = new HashSet<string>();
 
-    private void ShowHistoryRows(List<ReminderStore.HistoryEntry> history)
+    private void ShowHistoryRows(List<ReminderStore.HistoryEntry> history, List<ReminderEvent> restorable)
     {
         if (history.Count == 0)
         {
@@ -19,9 +19,10 @@ internal sealed partial class ReminderDialog
                 Foreground = (Brush)FindResource(historyReadError == null ? "Muted" : "Error") });
             return;
         }
+        var restorableIds = new HashSet<string>(restorable.Select(evt => evt.Id));
         foreach (var entry in history.OrderByDescending(item => item.ArchivedUtcTicks)
             .ThenByDescending(item => item.Event.Start, StringComparer.Ordinal).Take(historyLimit))
-            allRows.Children.Add(BuildHistoryRow(entry));
+            allRows.Children.Add(BuildHistoryRow(entry, restorableIds.Contains(entry.Event.Id)));
 
         if (history.Count <= historyLimit) return;
         var more = new Button { Content = "再显示 " + Math.Min(HistoryBatchSize, history.Count - historyLimit) + " 项",
@@ -30,7 +31,7 @@ internal sealed partial class ReminderDialog
         allRows.Children.Add(more);
     }
 
-    private FrameworkElement BuildHistoryRow(ReminderStore.HistoryEntry entry)
+    private FrameworkElement BuildHistoryRow(ReminderStore.HistoryEntry entry, bool canRestore)
     {
         var record = entry.Event;
         var heading = new StackPanel();
@@ -52,8 +53,24 @@ internal sealed partial class ReminderDialog
                 var archived = new DateTime(entry.ArchivedUtcTicks, DateTimeKind.Utc).ToLocalTime();
                 detail += "\n归档　" + archived.ToString("yyyy-MM-dd HH:mm");
             }
-            row.Content = new TextBlock { Text = detail, FontSize = 12, TextWrapping = TextWrapping.Wrap, LineHeight = 19,
-                Margin = new Thickness(24, 6, 4, 2), Foreground = (Brush)FindResource("Ink") };
+            var details = new StackPanel { Margin = new Thickness(24, 6, 4, 2) };
+            details.Children.Add(new TextBlock { Text = detail, FontSize = 12, TextWrapping = TextWrapping.Wrap,
+                LineHeight = 19, Foreground = (Brush)FindResource("Ink") });
+            if (canRestore && restore != null)
+            {
+                var undo = new Button { Content = "恢复提醒", HorizontalAlignment = HorizontalAlignment.Left,
+                    Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 6, 0, 0),
+                    ToolTip = "将这条日程恢复到近期列表，继续提醒" };
+                undo.Click += delegate
+                {
+                    string failure = restore(record.Id);
+                    if (failure == null) expandedHistory.Remove(record.Id);
+                    RefreshList();
+                    if (failure != null) ShowError(failure);
+                };
+                details.Children.Add(undo);
+            }
+            row.Content = details;
         };
         row.Collapsed += delegate { expandedHistory.Remove(record.Id); };
         row.IsExpanded = expandedHistory.Contains(record.Id);

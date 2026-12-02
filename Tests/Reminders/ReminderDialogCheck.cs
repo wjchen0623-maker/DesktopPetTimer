@@ -410,8 +410,9 @@ internal static class ReminderDialogCheck
             var toggle = Descendants(rows[0]).OfType<ToggleButton>().First();
             side.Activate(); toggle.Focus();
             SendKey(side, 32, 0x39);
-            Require(rows[0].IsExpanded && ((TextBlock)rows[0].Content).Text.Contains(night.AddHours(2).ToString("yyyy-MM-dd HH:mm")) &&
-                ((TextBlock)rows[0].Content).Text.Contains("每 1 天提醒") && ((TextBlock)rows[0].Content).Text.Contains("归档"),
+            string detail = Descendants((DependencyObject)rows[0].Content).OfType<TextBlock>().Single().Text;
+            Require(rows[0].IsExpanded && detail.Contains(night.AddHours(2).ToString("yyyy-MM-dd HH:mm")) &&
+                detail.Contains("每 1 天提醒") && detail.Contains("归档") && !Descendants(rows[0]).OfType<Button>().Any(b => Equals(b.Content, "恢复提醒")),
                 "展开详情列出跨午夜时段、提醒规则和归档时刻");
             Render(side, "reminder-history.png");
             for (int i = 0; i < 19; i++)
