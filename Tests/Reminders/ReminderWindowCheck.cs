@@ -443,18 +443,19 @@ internal static class ReminderWindowCheck
             pet.Left = work.Right - pet.Width - 16;
             pet.Top = work.Bottom - pet.Height - 16;
             Pump(150);
-            var tomorrow = DateTime.Today.AddDays(1);
+            var start = DateTimeOffset.Now.AddMinutes(onTop ? 1104 : 1564).LocalDateTime;
+            string expectedTime = onTop ? "18h 24m" : "1d 2h 4m";
             Require(SaveEvent(pet, new ReminderEvent
             {
-                Title = "明天的会", LocalStart = tomorrow.AddHours(10), LocalEnd = tomorrow.AddHours(11),
-                Level = ReminderLevel.AtTime, LocalRemindAt = tomorrow.AddHours(10)
+                Title = "下次会议", LocalStart = start, LocalEnd = start.AddHours(1),
+                Level = ReminderLevel.AtTime, LocalRemindAt = start
             }), "预置一条日程");
             Call(pet, "OpenSettings");
             Pump(150);
             var settings = Get(pet, "settingsDialog") as Window;
             Require(settings != null, "计时设置框已打开");
-            Require(Descendants(settings).OfType<TextBlock>().Any(item => item.Text.Contains("下一条") && item.Text.Contains("明天的会")),
-                "设置框显示下一条日程摘要");
+            Require(Descendants(settings).OfType<TextBlock>().Any(item => item.Text.Contains("下次会议（还有约 " + expectedTime + "）")),
+                "设置框按实际天、小时和分钟显示下一条日程：" + expectedTime);
             Button button = Descendants(settings).OfType<Button>().FirstOrDefault(item => System.Windows.Automation.AutomationProperties.GetName(item) == "打开日程设置");
             Require(button != null, "计时设置框里有日程入口按钮");
             Require(button.ActualHeight >= 32, "日程入口按钮大小足够");

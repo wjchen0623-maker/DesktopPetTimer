@@ -54,7 +54,7 @@ internal sealed partial class PetWindow
             else reminderDialog.RefreshIfExpired(now);
             reminderDialog.SetHistoryError(reminderStore.HistoryError);
         }
-        if (settingsDialog != null && before != reminderEvents.Count) settingsDialog.RefreshReminderSummary();
+        if (settingsDialog != null) settingsDialog.RefreshReminderSummary();
         if (alerting || pressPoint.HasValue) return;
         // 等待回应时仍检查当前事件的下一次追提醒或完成询问。其他事件在回应后重新取最新到期点。
         var candidates = reminderOccurrence == null ? reminderEvents : new List<ReminderEvent> { reminderOccurrence.Event };
@@ -245,7 +245,7 @@ internal sealed partial class PetWindow
     /// <summary>计时设置框里展示的“下一条日程”摘要。</summary>
     private string ReminderSummary()
     {
-        DateTime now = DateTime.Now;
+        DateTimeOffset now = DateTimeOffset.UtcNow;
         ReminderEvent next = null;
         foreach (ReminderEvent evt in reminderEvents)
         {
@@ -253,12 +253,10 @@ internal sealed partial class PetWindow
             if (next == null || evt.LocalStart < next.LocalStart) next = evt;
         }
         if (next == null) return "暂无待办日程";
-        double minutes = (next.LocalStart - now).TotalMinutes;
-        string when = next.LocalStart.ToString("M/d H:mm", CultureInfo.CurrentCulture);
-        if (minutes >= 1440) return string.Format("下一条：{0:yyyy/M/d H:mm} {1}", next.LocalStart, next.Title);
-        if (minutes > 1.5) return string.Format("下一条：{0} {1}（还有约 {2} 分钟）", when, next.Title, (int)Math.Round(minutes));
-        if (now < next.LocalEnd) return string.Format("下一条：{0} {1}（进行中）", when, next.Title);
-        return string.Format("下一条：{0} {1}", when, next.Title);
+        TimeSpan remaining = ReminderSchedule.ToUtc(next.LocalStart, TimeZoneInfo.Local) - now;
+        string when = next.LocalStart.ToString(remaining.TotalDays >= 1 ? "yyyy/M/d H:mm" : "M/d H:mm", CultureInfo.CurrentCulture);
+        string status = remaining > TimeSpan.Zero ? ReminderSchedule.FormatTimeUntilStart(remaining) : "进行中";
+        return string.Format("下一条：{0} {1}（{2}）", when, next.Title, status);
     }
 
     /// <summary>给聊天侧的最小只读信息：临近日程才返回，固定句式不消耗模型额度。</summary>

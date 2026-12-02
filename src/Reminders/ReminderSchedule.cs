@@ -202,10 +202,18 @@ internal static class ReminderSchedule
         if (evt.Level == ReminderLevel.AtTime) return "到点提醒。";
         DateTimeOffset start = ToUtc(evt.LocalStart, zone);
         DateTimeOffset end = ToUtc(evt.LocalEnd, zone);
-        double minutes = (start - now).TotalMinutes;
-        if (minutes > 1.5) return string.Format("还有约 {0} 分钟开始。", (int)Math.Round(minutes));
+        if (now < start) return FormatTimeUntilStart(start - now) + "开始。";
         if (now < end) return "现在进行中。";
         return "时间已经过去了。";
+    }
+
+    internal static string FormatTimeUntilStart(TimeSpan remaining)
+    {
+        if (remaining.TotalMinutes < 1) return "还有不到 1m";
+        var rounded = TimeSpan.FromMinutes(Math.Round(remaining.TotalMinutes, MidpointRounding.AwayFromZero));
+        if (rounded.Days > 0) return string.Format("还有约 {0}d {1}h {2}m", rounded.Days, rounded.Hours, rounded.Minutes);
+        if (rounded.Hours > 0) return string.Format("还有约 {0}h {1}m", rounded.Hours, rounded.Minutes);
+        return string.Format("还有约 {0}m", rounded.Minutes);
     }
 
     /// <summary>

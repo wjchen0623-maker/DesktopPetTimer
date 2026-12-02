@@ -20,6 +20,7 @@ internal static class ReminderCheck
         {
             AtTimeOnlyFiresOnce();
             RepeatCadenceAndAcknowledge();
+            RemainingTimeText();
             SnoozeCreatesOneNewPoint();
             LongGapKeepsOnlyLatest();
             DoneClosesFutureReminders();
@@ -101,6 +102,27 @@ internal static class ReminderCheck
         MarkAll(evt, due, At(2, 13, 30));
         Require(ReminderSchedule.Evaluate(list, At(2, 14, 0), Zone).Count == 0, "收到：停止本轮后续追提醒");
         Console.WriteLine("PASS 第二档按提前量与间隔提醒，收到后停止追提醒");
+    }
+
+    private static void RemainingTimeText()
+    {
+        var start = At(4, 15, 0);
+        var evt = EventAt(start.DateTime, start.DateTime.AddHours(1), ReminderLevel.Repeat);
+        evt.LeadMinutes = 3 * 1440;
+        var cases = new Dictionary<TimeSpan, string>
+        {
+            { TimeSpan.FromSeconds(20), "还有不到 1m" },
+            { TimeSpan.FromMinutes(1), "还有约 1m" },
+            { TimeSpan.FromMinutes(59.5), "还有约 1h 0m" },
+            { TimeSpan.FromMinutes(1104), "还有约 18h 24m" },
+            { TimeSpan.FromMinutes(1439.5), "还有约 1d 0h 0m" },
+            { new TimeSpan(2, 3, 4, 0), "还有约 2d 3h 4m" }
+        };
+        foreach (var sample in cases)
+            Require(ReminderSchedule.Evaluate(new[] { evt }, start - sample.Key, Zone).Single().Detail == sample.Value + "开始。",
+                "提醒气泡换算 " + sample.Key + " 为 " + sample.Value);
+        Require(ReminderSchedule.Evaluate(new[] { evt }, start, Zone).Single().Detail == "现在进行中。", "到开始时刻才标为进行中");
+        Console.WriteLine("PASS 提前提醒按天、小时和分钟分解，覆盖进位和不足一分钟");
     }
 
     private static void SnoozeCreatesOneNewPoint()
