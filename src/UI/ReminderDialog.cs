@@ -34,6 +34,7 @@ internal sealed class ReminderDialog : Window
     private readonly ReminderDateTimeInput start;
     private readonly ReminderDateTimeInput end;
     private readonly ReminderDateTimeInput remind;
+    private readonly ComboBox leadUnit;
     private readonly TextBox lead;
     private readonly TextBox repeat;
     private readonly ComboBox level;
@@ -155,12 +156,21 @@ internal sealed class ReminderDialog : Window
 
 
         leadRow = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
-        leadRow.Children.Add(Caption("提前与间隔", "提前多少分钟开始、每隔多少分钟提醒一次"));
-        var leadInputs = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
-        lead = NumberBox("120", "提前量（分钟）"); DockPanel.SetDock(lead, Dock.Left); leadInputs.Children.Add(lead);
-        leadInputs.Children.Add(new TextBlock { Text = " 分钟前开始，每 ", VerticalAlignment = VerticalAlignment.Center });
-        repeat = NumberBox("30", "重复间隔（分钟）"); leadInputs.Children.Add(repeat);
-        leadInputs.Children.Add(new TextBlock { Text = " 分钟提醒一次", VerticalAlignment = VerticalAlignment.Center });
+        leadRow.Children.Add(Caption("提前与间隔", "最多提前 " + ReminderEvent.MaxLeadDays + " 天"));
+        var leadInputs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+        leadInputs.Children.Add(new TextBlock { Text = "提前 ", VerticalAlignment = VerticalAlignment.Center });
+        lead = NumberBox("2", "提前量");
+        lead.MaxLength = 6;
+        leadInputs.Children.Add(lead);
+        leadUnit = new ComboBox { Width = 72, VerticalAlignment = VerticalAlignment.Center };
+        foreach (string unit in new[] { "分钟", "小时", "天" }) leadUnit.Items.Add(unit);
+        System.Windows.Automation.AutomationProperties.SetName(leadUnit, "提前量单位");
+        leadUnit.SelectedIndex = 1;
+        leadInputs.Children.Add(leadUnit);
+        leadInputs.Children.Add(new TextBlock { Text = "，每 ", VerticalAlignment = VerticalAlignment.Center });
+        repeat = NumberBox("30", "重复间隔（分钟）");
+        leadInputs.Children.Add(repeat);
+        leadInputs.Children.Add(new TextBlock { Text = " 分钟提醒", VerticalAlignment = VerticalAlignment.Center });
         leadRow.Children.Add(leadInputs);
         form.Children.Add(leadRow);
 
@@ -464,7 +474,7 @@ internal sealed class ReminderDialog : Window
         end.Text = evt.LocalEnd.ToString("H:mm", CultureInfo.CurrentCulture);
         remind.Text = evt.LocalRemindAt.ToString("H:mm", CultureInfo.CurrentCulture);
         level.SelectedIndex = (int)evt.Level - 1;
-        lead.Text = evt.LeadMinutes.ToString(CultureInfo.InvariantCulture);
+        SetLead(evt.LeadMinutes);
         repeat.Text = evt.RepeatMinutes.ToString(CultureInfo.InvariantCulture);
         ask.SelectedIndex = evt.AskTiming == ReminderAskTiming.AtStart ? 1 : 0;
         error.Visibility = Visibility.Collapsed;
@@ -483,11 +493,20 @@ internal sealed class ReminderDialog : Window
         end.Text = endHour.ToString("00", CultureInfo.InvariantCulture) + ":00";
         remind.Text = "";
         level.SelectedIndex = 1;
-        lead.Text = "120";
+        SetLead(120);
         repeat.Text = "30";
         ask.SelectedIndex = 0;
         error.Visibility = Visibility.Collapsed;
         SyncLevelRows();
+    }
+
+    private int LeadFactor { get { return leadUnit.SelectedIndex == 2 ? 1440 : leadUnit.SelectedIndex == 1 ? 60 : 1; } }
+
+    private void SetLead(int minutes)
+    {
+        leadUnit.SelectedIndex = minutes > 0 && minutes % 1440 == 0 ? 2 :
+            minutes > 0 && minutes % 60 == 0 ? 1 : 0;
+        lead.Text = (minutes / LeadFactor).ToString(CultureInfo.InvariantCulture);
     }
 
     private void Commit()
@@ -503,7 +522,13 @@ internal sealed class ReminderDialog : Window
         { ShowError("请填写有效的提醒时刻，例如 15:00。"); return; }
         int leadValue = 120, repeatValue = 30;
         if (level.SelectedIndex != 0 && (!int.TryParse(lead.Text.Trim(), out leadValue) || !int.TryParse(repeat.Text.Trim(), out repeatValue)))
-        { ShowError("提前量和重复间隔都需要填写整数分钟。"); return; }
+        { ShowError("提前量和重复间隔都需要填写整数。"); return; }
+        if (level.SelectedIndex != 0)
+        {
+            if (leadValue < 0 || leadValue > ReminderEvent.MaxLeadMinutes / LeadFactor)
+            { ShowError("最多可提前 " + ReminderEvent.MaxLeadDays + " 天，请检查数值和单位。"); return; }
+            leadValue *= LeadFactor;
+        }
         DateTime endDate = day.Date;
         if (endTime < startTime)
         {

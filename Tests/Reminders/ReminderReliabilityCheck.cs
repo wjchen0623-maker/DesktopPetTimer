@@ -216,6 +216,7 @@ internal static class ReminderReliabilityCheck
         ((ReminderDateTimeInput)Get(dialog, "end")).Text = end;
         ((ReminderDateTimeInput)Get(dialog, "remind")).Text = start;
         ((ComboBox)Get(dialog, "level")).SelectedIndex = levelIndex;
+        ((ComboBox)Get(dialog, "leadUnit")).SelectedIndex = 0;
         ((TextBox)Get(dialog, "lead")).Text = lead.ToString();
         ((TextBox)Get(dialog, "repeat")).Text = repeat.ToString();
         Pump(40);

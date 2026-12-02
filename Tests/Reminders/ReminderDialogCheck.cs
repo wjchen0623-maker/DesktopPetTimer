@@ -112,7 +112,8 @@ internal static class ReminderDialogCheck
             ((ReminderDateTimeInput)Get(dialog, "end")).Text = "16:00";
             var level = (ComboBox)Get(dialog, "level");
             level.SelectedIndex = 2;
-            ((TextBox)Get(dialog, "lead")).Text = "120";
+            ((ComboBox)Get(dialog, "leadUnit")).SelectedIndex = 2;
+            ((TextBox)Get(dialog, "lead")).Text = "7";
             ((TextBox)Get(dialog, "repeat")).Text = "30";
             ((ComboBox)Get(dialog, "ask")).SelectedIndex = 0;
             dialog.UpdateLayout();
@@ -177,7 +178,7 @@ internal static class ReminderDialogCheck
             Require(saved.Level == ReminderLevel.RepeatWithAsk, "档位保存正确");
             Require(saved.LocalStart == chosen.AddHours(15) && saved.LocalEnd == chosen.AddHours(16),
                 "任意日期与时段保存正确");
-            Require(saved.LeadMinutes == 120 && saved.RepeatMinutes == 30, "提前量与间隔保存正确");
+            Require(saved.LeadMinutes == 7 * 1440 && saved.RepeatMinutes == 30, "提前量与间隔保存正确");
             var store = new ReminderStore(folder);
             Require(store.Load().Count == 1, "保存后写入本地文件");
             Require(title.Text == "", "保存后编辑区重置为空");
@@ -187,6 +188,7 @@ internal static class ReminderDialogCheck
             var loaded = events[0];
             Invoke(dialog, "LoadEditor", loaded);
             Pump(60);
+            Require(((ComboBox)Get(dialog, "leadUnit")).SelectedIndex == 2 && ((TextBox)Get(dialog, "lead")).Text == "7", "按天提前量编辑回显");
             title.Text = "整理实验记录（改）";
             Click(dialog, "保存事件");
             Pump(120);

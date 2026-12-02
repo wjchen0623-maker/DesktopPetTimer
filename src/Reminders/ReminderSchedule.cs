@@ -71,6 +71,38 @@ internal static class ReminderSchedule
         return new DateTime(Math.Max(0, evt.LocalStart.Ticks - Math.Max(0, evt.LeadMinutes) * TimeSpan.TicksPerMinute));
     }
 
+    // 跳到本次可补发的时间窗。即使提前一年，也无需从首日重新枚举每个提醒点。
+    private static long LatestRepeatSlot(ReminderEvent evt, DateTime first, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        long step = Math.Max(ReminderEvent.MinRepeatMinutes, evt.RepeatMinutes) * TimeSpan.TicksPerMinute;
+        long last = evt.LocalEnd > evt.LocalStart ? evt.LocalEnd.Ticks - 1 : evt.LocalStart.Ticks;
+        long minUtc = Math.Max(now.UtcTicks - StaleAfter.Ticks, evt.LastFiredUtcTicks + 1);
+        long upper, lower;
+        if (zone.SupportsDaylightSavingTime)
+        {
+            // UTC 偏移最大为 14 小时。额外回看一天以包含夏令时空洞顺延后的提醒点。
+            upper = now.UtcTicks + 14 * TimeSpan.TicksPerHour;
+            lower = minUtc - 38 * TimeSpan.TicksPerHour;
+        }
+        else
+        {
+            upper = now.UtcTicks + zone.BaseUtcOffset.Ticks;
+            lower = minUtc + zone.BaseUtcOffset.Ticks;
+        }
+        long cursor = Math.Min(last, upper);
+        if (cursor < first.Ticks) return 0;
+        cursor = first.Ticks + (cursor - first.Ticks) / step * step;
+        long latest = 0;
+        for (; cursor >= Math.Max(first.Ticks, lower); cursor -= step)
+        {
+            long slot = ToUtc(new DateTime(cursor), zone).UtcTicks;
+            if (slot < minUtc || slot > now.UtcTicks) continue;
+            latest = Math.Max(latest, slot);
+            if (!zone.SupportsDaylightSavingTime) break;
+        }
+        return latest;
+    }
+
     /// <summary>第三档的完成询问点；其他档位返回 null。</summary>
     internal static DateTimeOffset? AskSlot(ReminderEvent evt, TimeZoneInfo zone)
     {
@@ -103,13 +135,9 @@ internal static class ReminderSchedule
                 DateTime last = evt.Level == ReminderLevel.AtTime ? first : evt.LocalEnd;
                 if (ToUtc(first, zone) <= now && now - ToUtc(last, zone) <= StaleAfter)
                 {
-                    foreach (DateTimeOffset slot in ReminderSlots(evt, zone))
-                    {
-                        if (slot.UtcTicks <= evt.LastFiredUtcTicks) continue;
-                        if (slot > now) continue;
-                        if (now - slot > StaleAfter) continue;
-                        if (slot.UtcTicks > latestSlot) latestSlot = slot.UtcTicks;
-                    }
+                    latestSlot = evt.Level == ReminderLevel.AtTime ? ToUtc(first, zone).UtcTicks :
+                        LatestRepeatSlot(evt, first, now, zone);
+                    if (latestSlot <= evt.LastFiredUtcTicks) latestSlot = 0;
                 }
             }
 

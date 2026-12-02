@@ -48,7 +48,8 @@ internal sealed class ReminderException : Exception
 internal sealed class ReminderEvent
 {
     internal const int TitleLimit = 60;
-    internal const int MaxLeadMinutes = 2880;
+    internal const int MaxLeadDays = 365;
+    internal const int MaxLeadMinutes = MaxLeadDays * 1440;
     internal const int MaxRepeatMinutes = 480;
     internal const int MinRepeatMinutes = 5;
     internal const int MaxDurationDays = 1;
@@ -132,7 +133,7 @@ internal sealed class ReminderEvent
         if (Level != ReminderLevel.AtTime)
         {
             if (LeadMinutes < 0 || LeadMinutes > MaxLeadMinutes)
-                return string.Format("提前量应在 0–{0} 分钟之间。", MaxLeadMinutes);
+                return string.Format("提前量应在 0–{0} 天之间。", MaxLeadDays);
             if (RepeatMinutes < MinRepeatMinutes || RepeatMinutes > MaxRepeatMinutes)
                 return string.Format("重复间隔应在 {0}–{1} 分钟之间。", MinRepeatMinutes, MaxRepeatMinutes);
             if (LeadMinutes == 0 && Level == ReminderLevel.RepeatWithAsk && AskTiming == ReminderAskTiming.AtStart)

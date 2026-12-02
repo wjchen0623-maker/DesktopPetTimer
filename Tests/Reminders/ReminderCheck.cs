@@ -221,6 +221,14 @@ internal static class ReminderCheck
         slots = ReminderSchedule.ReminderSlots(evt, Zone);
         Require(slots.Count <= ReminderSchedule.MaxSlotsPerEvent && slots[slots.Count - 1] == At(2, 8, 0),
             "提前两天且每五分钟提醒，仍覆盖事件当天");
+        evt.LeadMinutes = 365 * 1440;
+        var first = At(2, 8, 0).AddDays(-365);
+        var events = new[] { evt };
+        Require(ReminderSchedule.Evaluate(events, first.AddMinutes(-1), Zone).Count == 0 &&
+            ReminderSchedule.Evaluate(events, first, Zone).Single().Due == first, "一年提前量从约定日开始");
+        var nearStart = At(2, 7, 59);
+        Require(ReminderSchedule.Evaluate(events, nearStart, Zone).Single().Due == nearStart.AddMinutes(-4),
+            "长期重复在事件当天仍补发最近的槽位");
         Console.WriteLine("PASS 跨午夜提醒连续，提醒点数量受上限保护");
     }
 
