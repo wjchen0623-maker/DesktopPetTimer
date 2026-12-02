@@ -27,6 +27,7 @@ internal static partial class CheckRunner
         try
         {
             if (args.Length > 0 && args[0] == "--isolated-desktop") return CheckDesktop.Run(args);
+            if (Console.IsOutputRedirected) Console.OutputEncoding = new System.Text.UTF8Encoding(false);
             const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
             MethodInfo entry = CheckType.GetMethod("Main", flags, null, new[] { typeof(string[]) }, null)
                 ?? CheckType.GetMethod("Main", flags, null, Type.EmptyTypes, null);
