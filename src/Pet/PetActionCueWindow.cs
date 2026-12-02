@@ -36,12 +36,16 @@ internal sealed class PetActionCueWindow : Window
         ShowInTaskbar = false; ShowActivated = false; Focusable = false; IsHitTestVisible = false;
         Topmost = pet.Topmost;
         Content = canvas;
-        Brush accent = new SolidColorBrush(Color.FromRgb(238, 120, 150));
-        Brush surface = new SolidColorBrush(Color.FromRgb(37, 25, 37));
+        var theme = CharacterTheme.Current;
+        theme.Attach(Resources);
+        Brush accent = theme.Brush("Accent");
+        Brush surface = theme.Brush("BubbleFill");
         var panel = new StackPanel { Margin = new Thickness(14, 9, 14, 8) };
-        panel.Children.Add(new TextBlock { Text = "火花", FontSize = 12, Foreground = accent, Margin = new Thickness(0, 0, 0, 5) });
+        var speaker = new TextBlock { FontSize = 12, Foreground = accent, Margin = new Thickness(0, 0, 0, 5) };
+        speaker.SetResourceReference(TextBlock.TextProperty, "CharacterName");
+        panel.Children.Add(speaker);
         words = new TextBlock { FontFamily = new FontFamily("Microsoft YaHei UI"), FontSize = 16,
-            FontWeight = FontWeights.SemiBold, Foreground = Brushes.SeaShell, TextWrapping = TextWrapping.Wrap };
+            FontWeight = FontWeights.SemiBold, Foreground = theme.Brush("Ink"), TextWrapping = TextWrapping.Wrap };
         panel.Children.Add(words);
         var bubble = new Grid { Width = 232, Height = 92 };
         tail = new Polygon { Fill = surface, Stroke = accent, StrokeThickness = 1.2 };
@@ -51,7 +55,7 @@ internal sealed class PetActionCueWindow : Window
         speech = new Viewbox { Child = bubble, Stretch = Stretch.Fill };
         canvas.Children.Add(speech);
         var mark = new Path { Data = Geometry.Parse("M2,15 Q13,15 13,2 M27,2 Q27,15 38,15 M38,27 Q27,27 27,38 M13,38 Q13,27 2,27"),
-            Stroke = new SolidColorBrush(Color.FromRgb(255, 84, 115)), StrokeThickness = 3.4,
+            Stroke = theme.Brush("Error"), StrokeThickness = 3.4,
             StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
             Width = 40, Height = 40, RenderTransform = pulse, RenderTransformOrigin = new Point(.5, .5) };
         var markSpace = new Grid { Width = 48, Height = 48 };

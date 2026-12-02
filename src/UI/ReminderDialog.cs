@@ -396,7 +396,7 @@ internal sealed partial class ReminderDialog : Window
             }
             if (day.Date == selected.Date)
             {
-                button.Background = (Brush)FindResource("Accent");
+                button.Background = (Brush)FindResource("Primary");
                 button.BorderBrush = (Brush)FindResource("Accent");
                 button.BorderThickness = new Thickness(1);
             }

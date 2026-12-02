@@ -34,6 +34,9 @@ internal sealed partial class PetWindow
 
     private void ApplyLayer(bool force = false)
     {
+        // Closing an owned dialog can run after Windows has detached the pet's
+        // visual tree. There are no screen coordinates to update at that point.
+        if (source != null && (source.IsDisposed || PresentationSource.FromVisual(sprite) == null)) return;
         bool raised = alwaysOnTop || AlertRaised;
         bool changed = Topmost != raised || (source != null && ((GetWindowLong(source.Handle, -20) & 8) != 0) != raised);
         if (Topmost != raised) Topmost = raised;

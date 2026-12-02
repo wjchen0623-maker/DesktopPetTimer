@@ -6,9 +6,43 @@ using System.Windows.Media.Effects;
 
 internal static class DialogTheme
 {
+    internal static Image Portrait(int size)
+    {
+        var icon = new Image { Width = size, Height = size, Margin = new Thickness(6, 0, 8, 0) };
+        icon.SetResourceReference(Image.SourceProperty, "CharacterPortrait");
+        icon.SetResourceReference(FrameworkElement.ToolTipProperty, "CharacterName");
+        RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
+        return icon;
+    }
+
+    internal static bool Message(Window owner, string title, string text, string confirm = null)
+    {
+        var window = new Window { Title = title, Owner = owner, Width = 356, SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var body = new StackPanel { Margin = new Thickness(16) };
+        Apply(window, body, true);
+        body.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap });
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0,14,0,0) };
+        body.Children.Add(row);
+        if (confirm != null)
+        {
+            var cancel = new Button { Content = "取消", IsDefault = true, Margin = new Thickness(0,0,8,0) };
+            cancel.Click += delegate { window.DialogResult = false; };
+            row.Children.Add(cancel);
+            window.ContentRendered += delegate { cancel.Focus(); };
+        }
+        var ok = new Button { Content = confirm ?? "知道了", IsDefault = confirm == null };
+        ok.SetResourceReference(FrameworkElement.StyleProperty, "PrimaryButton");
+        ok.Click += delegate { window.DialogResult = true; };
+        row.Children.Add(ok);
+        return window.ShowDialog() == true;
+    }
+
     internal static void Apply(Window window, UIElement body, bool compact = false)
     {
         window.Resources.MergedDictionaries.Add(AppResources.Theme("DialogTheme.xaml"));
+        window.SetResourceReference(Window.IconProperty, "CharacterPortrait");
         window.WindowStyle = WindowStyle.None;
         window.AllowsTransparency = true;
         window.Background = Brushes.Transparent;
@@ -22,20 +56,20 @@ internal static class DialogTheme
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         var header = new Border
         {
-            Background = (Brush)window.FindResource("Plaid"),
             CornerRadius = new CornerRadius(12, 12, 0, 0),
             Padding = compact ? new Thickness(14, 8, 10, 8) : new Thickness(20, 15, 16, 15),
             BorderBrush = (Brush)window.FindResource("Outline"),
             BorderThickness = new Thickness(0, 0, 0, 1)
         };
+        header.SetResourceReference(Border.BackgroundProperty, "CharacterHeader");
         var heading = new DockPanel();
         var close = new Button { Content = "×", IsCancel = true, Width = 30, Height = 30, FontSize = 20, Padding = new Thickness(0) };
         System.Windows.Automation.AutomationProperties.SetName(close, "关闭");
         close.Click += delegate { window.Close(); };
         DockPanel.SetDock(close, Dock.Right);
         heading.Children.Add(close);
-        var icon = new Image { Source = AppResources.Image("AppIcon.ico"), Width = compact ? 28 : 34, Height = compact ? 28 : 34, Margin = new Thickness(0, 0, 10, 0) };
-        DockPanel.SetDock(icon, Dock.Left);
+        var icon = Portrait(compact ? 28 : 34);
+        DockPanel.SetDock(icon, Dock.Right);
         heading.Children.Add(icon);
         heading.Children.Add(new TextBlock { Text = window.Title, FontSize = compact ? 16 : 18, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         header.Child = heading;
@@ -54,7 +88,7 @@ internal static class DialogTheme
         layout.Children.Add(scroll);
         window.Content = new Border
         {
-            Background = new SolidColorBrush(Color.FromRgb(23, 19, 25)),
+            Background = (Brush)window.FindResource("WindowFill"),
             BorderBrush = (Brush)window.FindResource("Outline"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),

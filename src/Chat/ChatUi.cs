@@ -9,6 +9,7 @@ internal static class ChatUi
     {
         if (includeBase) window.Resources.MergedDictionaries.Add(AppResources.Theme("DialogTheme.xaml"));
         window.Resources.MergedDictionaries.Add(AppResources.Theme("ChatTheme.xaml"));
+        window.SetResourceReference(Window.IconProperty, "CharacterPortrait");
         window.FontFamily = new FontFamily("Microsoft YaHei UI");
         window.FontSize = 14;
         window.Foreground = (Brush)window.FindResource("Ink");

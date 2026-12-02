@@ -27,6 +27,7 @@ internal sealed class ReminderBubbleWindow : Window
         FontFamily = new FontFamily("Microsoft YaHei UI");
         FontSize = 14;
         Resources.MergedDictionaries.Add(AppResources.Theme("DialogTheme.xaml"));
+        SetResourceReference(IconProperty, "CharacterPortrait");
 
         var content = new StackPanel();
         headingText = new TextBlock
@@ -35,7 +36,12 @@ internal sealed class ReminderBubbleWindow : Window
             FontWeight = FontWeights.SemiBold,
             Foreground = (Brush)FindResource("Accent"),
         };
-        content.Children.Add(headingText);
+        var header = new DockPanel();
+        var icon = DialogTheme.Portrait(24);
+        DockPanel.SetDock(icon, Dock.Right);
+        header.Children.Add(icon);
+        header.Children.Add(headingText);
+        content.Children.Add(header);
         messageText = new TextBlock
         {
             TextWrapping = TextWrapping.Wrap,
@@ -74,7 +80,7 @@ internal sealed class ReminderBubbleWindow : Window
 
         var card = new Border
         {
-            Background = new SolidColorBrush(Color.FromRgb(44, 27, 39)),
+            Background = CharacterTheme.Current.Brush("BubbleFill"),
             BorderBrush = (Brush)FindResource("Accent"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),

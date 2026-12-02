@@ -29,7 +29,7 @@ internal sealed class ReminderDateTimeInput : Border
         CornerRadius = new CornerRadius(9);
         BorderThickness = new Thickness(1);
         SetResourceReference(BorderBrushProperty, "Outline");
-        Background = new SolidColorBrush(Color.FromRgb(16, 14, 18));
+        Background = CharacterTheme.Current.Brush("Inset");
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center };
         Child = row;

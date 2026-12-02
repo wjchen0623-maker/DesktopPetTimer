@@ -62,7 +62,9 @@ internal static class ThoughtBubbleCheck
         Pump(800);
         Require(thought.Caption == caption && thought.ShapeIndex == shape && bubble.ActualWidth <= ThoughtBubbleView.NaturalWidth + 1 && bubble.ActualHeight <= ThoughtBubbleView.NaturalHeight + 1,
             "Thought caption/outline stay stable across ticks in a compact cloud");
-        foreach (PetAppearance art in PetAppearance.All)
+        // A pending conversation belongs to one character. Switching character
+        // closes its controller; CheckPlacement above covers every pack's anchors.
+        foreach (PetAppearance art in ((PetAppearance)Get(pet,"appearance")).Character.Appearances)
         {
             Call(pet, "SetAppearance", art);
             foreach (int scale in new[] { 20, 100, 120 })

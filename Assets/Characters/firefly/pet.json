@@ -2,6 +2,7 @@
   "version": 1,
   "id": "firefly",
   "name": "流萤",
+  "theme": { "accent": "#70C9B5", "trim": "#E5C784", "pattern": "wings", "caption": "萤翼流光" },
   "poses": [
     {
       "id": "standing-timer",

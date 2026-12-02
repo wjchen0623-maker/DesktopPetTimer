@@ -197,7 +197,7 @@ internal sealed partial class PetWindow
     {
         if (chat != null && chat.BackupBusy)
         {
-            MessageBox.Show(this, "请等当前备份或同步结束后再切换角色。", "聊天", MessageBoxButton.OK, MessageBoxImage.Information);
+            DialogTheme.Message(this, "聊天", "请等当前备份或同步结束后再切换角色。");
             return;
         }
         CancelIdleAnimation();
@@ -232,8 +232,7 @@ internal sealed partial class PetWindow
         }
         catch (Exception e)
         {
-            MessageBox.Show(this, e is ChatException ? e.Message : "聊天模块未能打开，请检查本地数据目录是否可读写。",
-                "聊天", MessageBoxButton.OK, MessageBoxImage.Information);
+            DialogTheme.Message(this, "聊天", e is ChatException ? e.Message : "聊天模块未能打开，请检查本地数据目录是否可读写。");
         }
     }
 

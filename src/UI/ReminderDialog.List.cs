@@ -212,8 +212,7 @@ internal sealed partial class ReminderDialog
         var remove = new Button { Content = "删除", Padding = new Thickness(8, 3, 8, 3), FontSize = 11, Margin = new Thickness(6, 0, 0, 0) };
         remove.Click += delegate
         {
-            if (MessageBox.Show(this, "删除“" + evt.Title + "”？之后的提醒都会取消。", "日程提醒",
-                MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+            if (!DialogTheme.Message(this, "日程提醒", "删除“" + evt.Title + "”？之后的提醒都会取消。", "删除")) return;
             if (!delete(evt.Id)) { ShowError("删除未能写入本地文件，请检查配置目录权限。"); return; }
             if (editingId == evt.Id) ResetEditor(DateTime.Now);
             RefreshList();

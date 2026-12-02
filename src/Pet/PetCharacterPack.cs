@@ -31,6 +31,7 @@ internal sealed class PetCharacterPack
     public int version { get; set; }
     public string id { get; set; }
     public string name { get; set; }
+    public CharacterThemeSpec theme { get; set; }
     public string chatPersona { get; set; }
     public string entrance { get; set; }
     public Pose[] poses { get; set; }

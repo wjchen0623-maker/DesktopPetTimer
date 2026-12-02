@@ -1,0 +1,134 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+internal static class CharacterThemeCheck
+{
+    const BindingFlags Member = BindingFlags.NonPublic | BindingFlags.Instance;
+    [STAThread] static void Main()
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"theme-check");
+        Directory.CreateDirectory(folder);
+        var pet = new PetWindow(Path.Combine(folder,"prefs.txt"));
+        pet.Show();
+        try { Check(pet, folder); }
+        finally { pet.Close(); app.Shutdown(); }
+    }
+
+    static void Check(PetWindow pet, string folder)
+    {
+        typeof(PetWindow).GetMethod("OpenSettings",Member,null,Type.EmptyTypes,null).Invoke(pet,null);
+        var timer = (TimerDialog)typeof(PetWindow).GetField("settingsDialog",Member).GetValue(pet);
+        var hours = (TextBox)typeof(TimerDialog).GetField("hours",Member).GetValue(timer);
+        hours.Text = "7";
+        var menu = ((Image)typeof(PetWindow).GetField("sprite",Member).GetValue(pet)).ContextMenu;
+        var reminder = new ReminderBubbleWindow("日程提醒","测试任务","", delegate {}, delegate {}, delegate {});
+        reminder.Show();
+        var cloud = new ThoughtBubbleView(delegate {}, delegate {});
+        var thought = new Window { Content = cloud, SizeToContent = SizeToContent.WidthAndHeight };
+        ChatUi.Resources(thought,true);
+        thought.Show();
+        var cloudEdge = ((System.Windows.Shapes.Path)typeof(ThoughtBubbleView).GetField("cloud",Member).GetValue(cloud)).Stroke;
+        var existing = (SolidColorBrush)timer.FindResource("Accent");
+        var seen = new HashSet<Color>();
+        var switchPose = typeof(PetWindow).GetMethod("SetAppearance",Member);
+        foreach (var pack in PetAppearance.All.Select(p => p.Character).Distinct())
+        {
+            switchPose.Invoke(pet,new object[]{pack.Appearances[0]});
+            menu.IsOpen = true;
+            Pump();
+            var style = CharacterTheme.Current.Style;
+            Require(hours.Text == "7" && timer.IsVisible && ReferenceEquals(timer.Icon,style.Portrait), "计时输入和已打开窗口的头像");
+            Require(ReferenceEquals(reminder.Icon,style.Portrait) && ReferenceEquals(cloudEdge, existing) && existing.Color == style.Accent, "已打开的日程卡和思考云换色");
+            Require(Visuals(timer).OfType<Image>().Any(i => i.Source == style.Portrait) &&
+                Visuals(menu).OfType<Image>().Any(i => i.Source == style.Portrait) &&
+                Visuals(menu).OfType<TextBlock>().Any(t => t.Text == pack.name), "真实菜单和标题栏显示当前角色");
+            var header = Visuals(timer).OfType<Border>().Single(b => b.Background == style.Header);
+            Require(Visuals(menu).OfType<Border>().Any(b => b.Background == header.Background), "菜单和窗口使用相同纹样");
+            seen.Add(existing.Color);
+            double text = CharacterStyle.Luminance(((SolidColorBrush)timer.FindResource("Ink")).Color);
+            double button = CharacterStyle.Luminance(((SolidColorBrush)timer.FindResource("Primary")).Color);
+            Require((text+.05)/(button+.05) >= 4.5,"主按钮文字对比度");
+            string preview = Environment.GetEnvironmentVariable("DESKTOP_PET_THEME_PREVIEWS");
+            if (!string.IsNullOrEmpty(preview))
+            {
+                Directory.CreateDirectory(preview);
+                Save(timer,Path.Combine(preview,pack.id+"-timer.png"));
+                Save(menu,Path.Combine(preview,pack.id+"-menu.png"));
+            }
+            menu.IsOpen = false;
+            switchPose.Invoke(pet,new object[]{pack.Appearances.Last()});
+            Require(ReferenceEquals(style, CharacterTheme.Current.Style),"同角色更换姿态共用主题");
+            Console.WriteLine("PASS " + pack.name + " " + existing.Color + " · 计时窗口、菜单、日程、思考云与头像");
+        }
+        Require(seen.Count >= 4, "四款内置主题使用不同的主色");
+        var library = (PetCharacterLibrary)typeof(PetWindow).GetField("characters",Member).GetValue(pet);
+        string file = Path.Combine(folder,"sample.petpack");
+        WritePack(file,System.Drawing.Color.FromArgb(40,180,130));
+        var sample = library.Import(file);
+        switchPose.Invoke(pet,new object[]{sample.Appearances[0]});
+        var mint = CharacterTheme.Current.Style;
+        Require(mint.Accent.G > mint.Accent.R + 45 && mint.Caption == "桌宠计时","无主题包自动取色");
+        WritePack(file,System.Drawing.Color.FromArgb(110,110,110));
+        var revision = library.Import(file);
+        switchPose.Invoke(pet,new object[]{revision.Appearances[0]});
+        Pump();
+        var gray = CharacterTheme.Current.Style;
+        Require(gray.Accent != mint.Accent && gray.Portrait != mint.Portrait && timer.Icon == gray.Portrait &&
+            Math.Abs(gray.Accent.R-gray.Accent.B) <= 25,"同 ID 更新与灰阶回退");
+        Console.WriteLine("PASS 无主题角色包、灰阶角色、同 ID 更新、既有控件实时刷新");
+        thought.Close(); reminder.Close();
+    }
+
+    static void WritePack(string path, System.Drawing.Color color)
+    {
+        using (var file = File.Create(path))
+        using (var archive = new ZipArchive(file,ZipArchiveMode.Create))
+        {
+            using (var writer = new StreamWriter(archive.CreateEntry("pet.json").Open()))
+                writer.Write("{\"version\":1,\"id\":\"sample\",\"name\":\"取色样本\",\"poses\":[{\"id\":\"standing\",\"style\":\"立绘\",\"label\":\"站姿\",\"image\":\"Art.png\",\"screen\":[0.4,0.4,0.2,0.1],\"head\":[0.5,0.2]}]}");
+            using (var bitmap = new System.Drawing.Bitmap(1024,1536))
+            using (var graphics = System.Drawing.Graphics.FromImage(bitmap))
+            using (var brush = new System.Drawing.SolidBrush(color))
+            using (var output = archive.CreateEntry("Art.png").Open())
+            {
+                graphics.FillRectangle(brush,280,160,464,1200);
+                using (var png = new MemoryStream())
+                { bitmap.Save(png,System.Drawing.Imaging.ImageFormat.Png); png.Position=0; png.CopyTo(output); }
+            }
+        }
+    }
+
+    static IEnumerable<DependencyObject> Visuals(DependencyObject root)
+    {
+        for (int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
+        {
+            var child=VisualTreeHelper.GetChild(root,i);
+            yield return child;
+            foreach (var item in Visuals(child)) yield return item;
+        }
+    }
+    static void Pump()
+    {
+        var frame = new DispatcherFrame();
+        Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate { frame.Continue=false; }));
+        Dispatcher.PushFrame(frame);
+    }
+    static void Save(FrameworkElement view, string path)
+    {
+        var bmp = new RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth),(int)Math.Ceiling(view.ActualHeight),96,96,PixelFormats.Pbgra32);
+        bmp.Render(view);
+        var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bmp));
+        using(var file = File.Create(path)) encoder.Save(file);
+    }
+    static void Require(bool ok,string message) { if (!ok) throw new InvalidOperationException(message); }
+}

@@ -322,8 +322,7 @@ internal sealed class ChatWindow : Window
 
     private void Clear()
     {
-        if (MessageBox.Show(this, "清空「" + session.CurrentConversation.Title + "」的全部聊天记录？另一端下次同步时也会清空这批消息。", "清空本对话", MessageBoxButton.YesNo,
-            MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        if (!DialogTheme.Message(this, "清空本对话", "清空「" + session.CurrentConversation.Title + "」的全部聊天记录？另一端下次同步时也会清空这批消息。", "清空")) return;
         try { session.ClearHistory(); }
         catch { status.Text = "记录未能清空，请检查数据目录权限。"; }
     }

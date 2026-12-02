@@ -50,6 +50,9 @@ internal sealed class ChatBubbleWindow : Window
         close.ToolTip = "收起气泡，保留聊天记录";
         DockPanel.SetDock(close, Dock.Right);
         header.Children.Add(close);
+        var icon = DialogTheme.Portrait(24);
+        DockPanel.SetDock(icon, Dock.Right);
+        header.Children.Add(icon);
         var configure = ChatUi.Button("设置", settings);
         DockPanel.SetDock(configure, Dock.Right);
         header.Children.Add(configure);
@@ -65,7 +68,7 @@ internal sealed class ChatBubbleWindow : Window
         layout.Children.Add(content);
         normalSurface = new Border
         {
-            Child = layout, Background = new SolidColorBrush(Color.FromRgb(28, 20, 30)),
+            Child = layout, Background = CharacterTheme.Current.Brush("BubbleFill"),
             BorderBrush = (Brush)FindResource("Accent"), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(20, 20, 20, 5), Padding = new Thickness(16, 12, 16, 14), Margin = new Thickness(8),
             Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 14, ShadowDepth = 2, Opacity = 0.4 }

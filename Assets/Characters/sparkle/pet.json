@@ -2,6 +2,7 @@
   "version": 1,
   "id": "sparkle",
   "name": "花火",
+  "theme": { "accent": "#EC615C", "trim": "#EABB78", "pattern": "petals", "caption": "朱红花纹" },
   "poses": [
     {
       "id": "sparkle-standing-timer",

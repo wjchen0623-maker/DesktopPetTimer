@@ -19,6 +19,7 @@ internal static class AppResources
         if (!themes.TryGetValue(name, out value))
         {
             using (Stream stream = Open(name)) value = (ResourceDictionary)XamlReader.Load(stream);
+            CharacterTheme.Current.Attach(value);
             themes.Add(name, value);
         }
         return value;

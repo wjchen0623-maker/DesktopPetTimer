@@ -102,8 +102,7 @@ internal sealed class ChatMemoryPanel : ScrollViewer
 
     private void Remove(string id)
     {
-        if (MessageBox.Show(Window.GetWindow(this), "从所有对话的共享记忆中删除这条内容？", "删除记忆",
-            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        if (!DialogTheme.Message(Window.GetWindow(this), "删除记忆", "从所有对话的共享记忆中删除这条内容？", "删除")) return;
         if (TryUpdate(delegate { library.Remove(id); })) RefreshNotes();
     }
 

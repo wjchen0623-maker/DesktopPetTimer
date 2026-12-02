@@ -34,7 +34,7 @@ internal sealed partial class PetWindow : Window
     private readonly Canvas art;
     private readonly TranslateTransform motion = new TranslateTransform();
     private readonly Forms.NotifyIcon tray;
-    private readonly System.Drawing.Icon appIcon;
+    private System.Drawing.Icon appIcon;
     private readonly MenuItem topItem;
     private readonly MenuItem bottomItem;
     private readonly string preferencesPath;
@@ -116,10 +116,10 @@ internal sealed partial class PetWindow : Window
         characters = new PetCharacterLibrary(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(preferencesPath)),"Characters"));
         LoadPreferences();
         Title = "甜梦计时";
-        using (Stream stream = AppResources.Open("AppIcon.ico"))
-        using (var loadedIcon = new System.Drawing.Icon(stream, 32, 32))
-            appIcon = (System.Drawing.Icon)loadedIcon.Clone();
-        Icon = AppResources.Image("AppIcon.ico");
+        CharacterTheme.Use(appearance.Character);
+        appIcon = CharacterTheme.Current.TrayIcon();
+        CharacterTheme.Current.Attach(Resources);
+        SetResourceReference(IconProperty, "CharacterPortrait");
         Width = PetScale.BaseWidth * ScaleFactor;
         Height = PetScale.BaseHeight * ScaleFactor;
         WindowStyle = WindowStyle.None;
@@ -284,6 +284,14 @@ internal sealed partial class PetWindow : Window
         CancelIdleAnimation();
         selected.Arrange(sprite, screen, digits, 280, 420, 10);
         appearance = selected;
+        if (characterChanged)
+        {
+            CharacterTheme.Use(selected.Character);
+            var previousIcon = appIcon;
+            appIcon = CharacterTheme.Current.TrayIcon();
+            tray.Icon = appIcon;
+            previousIcon.Dispose();
+        }
         UpdateIdleChecks();
         ApplyMotion();
         if (alerting || previewing) StartVisuals();

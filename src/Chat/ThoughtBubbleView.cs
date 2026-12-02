@@ -36,8 +36,8 @@ internal sealed class ThoughtBubbleView : Viewbox
         var ornament = new Canvas { Width = NaturalWidth, Height = NaturalHeight };
         var canvas = new Canvas { Width = NaturalWidth, Height = 144 };
         Child = ornament;
-        Brush edge = new SolidColorBrush(Color.FromRgb(215, 111, 147));
-        Brush fill = new LinearGradientBrush(Color.FromRgb(54, 33, 48), Color.FromRgb(29, 21, 31), 90);
+        Brush edge = CharacterTheme.Current.Brush("Accent");
+        Brush fill = CharacterTheme.Current.Brush("BubbleFill");
         // Ears sit behind the cloud; the extra top inset keeps all three cloud
         // variants, their decoration and the close target inside the window.
         // Broad, tangent-continuous curves soften both outer tips and inner ears.
@@ -46,7 +46,7 @@ internal sealed class ThoughtBubbleView : Viewbox
         AddEar(ornament, "M165,44 C168,32 170,20 168,11 C167,6.5 164,6.5 160,8.5 C150,13.5 142,24 138,36 Z",
             "M161,34 C163,27 164,20 163,16 C162.5,13.5 161,13.5 159,14.5 C153,18 148,24 145,31 Z", fill, edge);
         var star = new Path { Data = Shape("M58,16 L59.8,19.4 L63.5,20 L60.8,22.6 L61.4,26.3 L58,24.5 L54.6,26.3 L55.2,22.6 L52.5,20 L56.2,19.4 Z"),
-            Fill = new SolidColorBrush(Color.FromRgb(230, 153, 179)), IsHitTestVisible = false };
+            Fill = CharacterTheme.Current.Brush("DisclosureTint"), IsHitTestVisible = false };
         ornament.Children.Add(star);
         ornament.Children.Add(canvas); Canvas.SetTop(canvas, 16);
         cloud = new Path { Data = clouds[0], Fill = fill, Stroke = edge, StrokeThickness = 1.4,
@@ -57,9 +57,9 @@ internal sealed class ThoughtBubbleView : Viewbox
         canvas.Children.Add(near); canvas.Children.Add(far);
         Canvas.SetTop(near, 119); Canvas.SetTop(far, 135);
         caption = new TextBlock { Width = 164, Height = 26, FontSize = 16, FontWeight = FontWeights.SemiBold,
-            TextAlignment = TextAlignment.Center, Foreground = new SolidColorBrush(Color.FromRgb(251, 229, 239)) };
+            TextAlignment = TextAlignment.Center, Foreground = CharacterTheme.Current.Brush("Ink") };
         dots = new TextBlock { Text = "· · ·", Width = 136, Height = 24, FontSize = 19, TextAlignment = TextAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center, Foreground = new SolidColorBrush(Color.FromRgb(230, 153, 179)), IsHitTestVisible = false };
+            HorizontalAlignment = HorizontalAlignment.Center, Foreground = CharacterTheme.Current.Brush("DisclosureTint"), IsHitTestVisible = false };
         // Center the caption and dots together inside the cloud body, excluding
         // the ears and trailing bubbles. Footer states reserve their bottom row.
         textArea = new Grid { Width = 164 };
@@ -67,7 +67,7 @@ internal sealed class ThoughtBubbleView : Viewbox
         textGroup.Children.Add(caption); textGroup.Children.Add(dots); textArea.Children.Add(textGroup);
         Canvas.SetLeft(textArea, 26); canvas.Children.Add(textArea); ArrangeText(false);
         hint = new TextBlock { Width = 152, Height = 20, FontSize = 10.5, TextAlignment = TextAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis, Foreground = new SolidColorBrush(Color.FromRgb(230, 184, 204)) };
+            TextTrimming = TextTrimming.CharacterEllipsis, Foreground = CharacterTheme.Current.Brush("Muted") };
         Canvas.SetLeft(hint, 32); Canvas.SetTop(hint, 80); canvas.Children.Add(hint);
         retry = AddButton(canvas, "重试", retryHint, 145, 43, 77, retryRequest);
         retry.Visibility = Visibility.Collapsed;
