@@ -96,7 +96,7 @@ internal sealed partial class PetWindow
             SetLayer, delegate(bool value) { playSound = value; SavePreferences(); }, OpenAppearance,
             alertEffect, SetEffect, PreviewEffect, scalePercent, SetScalePercent,
             wheelScalingEnabled, SetWheelScalingEnabled, defaultDuration, SetDefaultDuration, animationSettingsPanel,
-            settingsExpandedByDefault, SetSettingsExpandedDefault, OpenReminders, ReminderSummary) { Owner = this };
+            settingsExpandedByDefault, SetSettingsExpandedDefault, OpenReminders, ReminderSummary) { Owner = this, Topmost = Topmost };
         settingsDialog = dialog;
         dialog.WindowStartupLocation = WindowStartupLocation.Manual;
         PositionNearPet(dialog);
@@ -127,16 +127,46 @@ internal sealed partial class PetWindow
     {
         PetChatAnchor anchor = ChatAnchor();
         Rect work = anchor.WorkArea;
+        Rect room = work;
+        room.Inflate(-8, -8);
+        double width = Math.Min(dialog.Width, room.Width);
+        double x = LeftNearPet(anchor.Body, room, width);
+        if (dialog is ReminderDialog)
+        {
+            // Keep a clickable strip of the timer exposed, in either opening order.
+            // Derive both slots from the pet so activating a sibling never moves it.
+            const double exposed = 48;
+            double timerWidth = Math.Min(TimerDialog.PreferredWidth, room.Width);
+            double timerX = LeftNearPet(anchor.Body, room, timerWidth);
+            double leftEnd = timerX + timerWidth - exposed, rightStart = timerX + exposed;
+            if (x + width > leftEnd && x < rightStart)
+            {
+                double leftSpace = leftEnd - room.Left, rightSpace = room.Right - rightStart;
+                bool useLeft = x + width - leftEnd <= rightStart - x;
+                if (leftSpace < width || rightSpace < width) useLeft = leftSpace >= rightSpace;
+                width = Math.Min(width, useLeft ? leftSpace : rightSpace);
+                x = useLeft ? leftEnd - width : rightStart;
+            }
+        }
+        dialog.MaxWidth = width;
         dialog.MaxHeight = Math.Max(100, work.Height - 24);
-        double width = dialog.Width;
-        double height = dialog.ActualHeight > 0 ? dialog.ActualHeight : Math.Min(670, dialog.MaxHeight);
-        double right = anchor.Body.Right + 12;
-        double left = anchor.Body.Left - width - 12;
-        double x = right + width <= work.Right - 8 ? right : left;
-        x = Math.Max(work.Left + 8, Math.Min(x, work.Right - width - 8));
-        double y = Math.Max(work.Top + 8, Math.Min(anchor.Head.Y - 40, work.Bottom - height - 8));
+        double height = dialog.ActualHeight;
+        if (height <= 0)
+        {
+            var content = (FrameworkElement)dialog.Content;
+            content.Measure(new Size(width, dialog.MaxHeight));
+            height = content.DesiredSize.Height;
+        }
+        double y = Math.Max(room.Top, Math.Min(anchor.Head.Y - 40, room.Bottom - height));
         if (double.IsNaN(dialog.Left) || Math.Abs(dialog.Left - x) > .5) dialog.Left = x;
         if (double.IsNaN(dialog.Top) || Math.Abs(dialog.Top - y) > .5) dialog.Top = y;
+    }
+
+    private static double LeftNearPet(Rect body, Rect room, double width)
+    {
+        double beside = body.Right + 12;
+        if (beside + width > room.Right) beside = body.Left - width - 12;
+        return Math.Max(room.Left, Math.Min(beside, room.Right - width));
     }
 
     private void AttachFollowPlacement(Window dialog)

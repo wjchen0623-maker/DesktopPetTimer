@@ -8,6 +8,7 @@ using System.Windows.Media;
 
 internal sealed class TimerDialog : Window
 {
+    internal const double PreferredWidth = 360;
     private readonly TextBox hours;
     private readonly TextBox minutes;
     private readonly TextBox seconds;
@@ -37,7 +38,7 @@ internal sealed class TimerDialog : Window
         Func<string> reminderSummary = null)
     {
         Title = "设置倒计时";
-        Width = 360;
+        Width = PreferredWidth;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

@@ -28,13 +28,14 @@ internal static class ReminderWindowCheck
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         try
         {
+            DialogEntryAndFollow(false);
+            DialogEntryAndFollow(true);
             RunScenario(false);
             RunScenario(true);
             RestartKeepsProgress();
             QueueAndCountdown();
             LivePollAndUnansweredReminder();
             ReminderDuringDraftAndEditing();
-            DialogEntryAndFollow();
             ReminderPreview();
             app.Shutdown();
             Console.WriteLine("All reminder window checks passed.");
@@ -416,15 +417,31 @@ internal static class ReminderWindowCheck
         }
     }
 
-    private static void DialogEntryAndFollow()
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr window, uint command);
+
+    private static bool Above(Window front, Window back)
     {
-        string folder = NewFolder("dialog-entry");
-        PetWindow pet = OpenPet(folder, true);
+        IntPtr target = new WindowInteropHelper(front).Handle;
+        for (IntPtr h = GetWindow(new WindowInteropHelper(back).Handle, 3); h != IntPtr.Zero; h = GetWindow(h, 3))
+            if (h == target) return true;
+        return false;
+    }
+
+    private static Rect Bounds(Window window)
+    {
+        return new Rect(window.Left, window.Top, window.ActualWidth, window.ActualHeight);
+    }
+
+    private static void DialogEntryAndFollow(bool onTop)
+    {
+        string folder = NewFolder("dialog-entry-" + onTop);
+        PetWindow pet = OpenPet(folder, onTop);
         try
         {
             var work = SystemParameters.WorkArea;
-            pet.Left = work.Left + work.Width / 2 - pet.Width / 2;
-            pet.Top = work.Top + 300;
+            pet.Left = work.Right - pet.Width - 16;
+            pet.Top = work.Bottom - pet.Height - 16;
             Pump(150);
             var tomorrow = DateTime.Today.AddDays(1);
             Require(SaveEvent(pet, new ReminderEvent
@@ -442,9 +459,33 @@ internal static class ReminderWindowCheck
             Require(button != null, "计时设置框里有日程入口按钮");
             Require(button.ActualHeight >= 32, "日程入口按钮大小足够");
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Pump(250);
             var dialog = Get(pet, "reminderDialog") as Window;
             Require(dialog != null && dialog.IsVisible, "按钮打开日程设置框");
+            Point first = new Point(dialog.Left, dialog.Top);
+            bool initiallyInFront = Above(dialog, settings);
+            Pump(250);
+            Console.WriteLine("日程窗口首次位置 {0}，稳定后 {1}；首次在计时框之前 {2}，稳定后 {3}",
+                first, new Point(dialog.Left, dialog.Top), initiallyInFront, Above(dialog, settings));
+            Require(initiallyInFront && Above(dialog, settings), "日程框自首次显示起就在计时框前面");
+            Require((first - new Point(dialog.Left, dialog.Top)).Length <= 1.5, "日程框显示后不会跳到第二个位置");
+            Require(!dialog.ShowInTaskbar && NativeTopmost(dialog) == onTop && NativeTopmost(settings) == onTop,
+                "两个工具窗口与桌宠同层，日程框不新增任务栏入口");
+            var timerBounds = Bounds(settings);
+            Rect overlap = Rect.Intersect(timerBounds, Bounds(dialog));
+            Require(overlap.IsEmpty || timerBounds.Width - overlap.Width >= 32 || timerBounds.Height - overlap.Height >= 32,
+                "日程框在前时，计时框保留足够的可点击区域");
+            ((TextBox)Get(dialog, "title")).Text = "切换窗口后保留草稿";
+            for (int i = 0; i < 2; i++)
+            {
+                settings.Activate(); Pump(35);
+                Require(Above(settings, dialog), "计时框激活时到日程框上方");
+                if (i == 0) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); else dialog.Activate();
+                Pump(35);
+                Require(Above(dialog, settings) && ReferenceEquals(dialog, Get(pet, "reminderDialog")),
+                    "日程框重新激活时回到前面，复用原来的窗口");
+            }
+            Require(((TextBox)Get(dialog, "title")).Text == "切换窗口后保留草稿" && Bounds(settings) == timerBounds &&
+                (first - new Point(dialog.Left, dialog.Top)).Length <= 1.5, "切换保留位置和正在编辑的内容");
             Require(dialog.Owner == pet, "日程设置框属于角色窗口");
             Require(dialog.WindowStartupLocation == WindowStartupLocation.Manual, "日程设置框按角色位置摆放");
             var anchor = (PetChatAnchor)CallResult(pet, "ChatAnchor");
@@ -452,6 +493,9 @@ internal static class ReminderWindowCheck
                 "日程设置框在屏幕内");
             Require(Math.Abs(dialog.Left - (anchor.Body.Left - dialog.Width - 12)) < 60 ||
                 Math.Abs(dialog.Left - (anchor.Body.Right + 12)) < 60, "日程设置框贴近角色身体");
+            pet.Left = work.Left + work.Width / 2 - pet.Width / 2;
+            pet.Top = work.Top + 300;
+            Pump(120);
             double left = dialog.Left, top = dialog.Top;
             pet.Left += 40;
             pet.Top += 30;

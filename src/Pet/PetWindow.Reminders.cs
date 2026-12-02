@@ -231,7 +231,6 @@ internal sealed partial class PetWindow
             ApplyLayer();
         };
         dialog.Show();
-        ApplyLayer(true);
     }
 
     private string RestoreReminder(string id)

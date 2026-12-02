@@ -59,6 +59,7 @@ internal sealed partial class ReminderDialog : Window
         this.numberFontSize = timerFontSize > 0 ? timerFontSize : PetWindow.TimerFontSize;
 
         Title = "日程提醒";
+        ShowInTaskbar = false;
         Width = 540;
         SizeToContent = SizeToContent.Height;
         MaxHeight = SystemParameters.WorkArea.Height - 40;
