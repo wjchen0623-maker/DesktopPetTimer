@@ -13,14 +13,13 @@ internal delegate bool ReminderSaveHandler(ReminderEvent evt, out string error);
 /// 日程管理窗口：列出未来几天的安排，新建 / 编辑 / 取消。
 /// 窗口只负责收集输入；校验、持久化与调度都交给 PetWindow。
 /// </summary>
-internal sealed class ReminderDialog : Window
+internal sealed partial class ReminderDialog : Window
 {
     private readonly IList<ReminderEvent> events;
     private readonly ReminderSaveHandler save;
     private readonly Func<string, bool> delete;
     private readonly DateTime now;
     private readonly double numberFontSize;
-    private readonly StackPanel listPanel;
     private readonly StackPanel leadRow;
     private readonly StackPanel askRow;
     private readonly StackPanel remindRow;
@@ -42,7 +41,8 @@ internal sealed class ReminderDialog : Window
     private readonly TextBlock error;
     private string editingId;
 
-    internal ReminderDialog(IList<ReminderEvent> events, ReminderSaveHandler save, Func<string, bool> delete, DateTime now, double timerFontSize = 0)
+    internal ReminderDialog(IList<ReminderEvent> events, ReminderSaveHandler save, Func<string, bool> delete, DateTime now, double timerFontSize = 0,
+        int visibleCount = DefaultVisibleCount, Func<int, bool> saveVisibleCount = null)
     {
         this.events = events ?? new List<ReminderEvent>();
         this.save = save;
@@ -61,16 +61,7 @@ internal sealed class ReminderDialog : Window
         DialogTheme.Apply(this, root);
         Resources["EmptyInputHint"] = "";
 
-        listPanel = new StackPanel();
-        var listHost = new ScrollViewer
-        {
-            Content = listPanel,
-            MaxHeight = 190,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Margin = new Thickness(0, 0, 0, 4)
-        };
-        root.Children.Add(listHost);
+        AddEventList(root, visibleCount, saveVisibleCount);
 
         root.Children.Add(new Border
         {
@@ -398,69 +389,6 @@ internal sealed class ReminderDialog : Window
         remindRow.Visibility = atTime ? Visibility.Visible : Visibility.Collapsed;
         leadRow.Visibility = atTime ? Visibility.Collapsed : Visibility.Visible;
         askRow.Visibility = withAsk ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    internal void RefreshList()
-    {
-        listPanel.Children.Clear();
-        List<ReminderEvent> ordered = events.OrderBy(evt => evt.Status == ReminderStatus.Pending ? 0 : 1).ThenBy(evt => evt.LocalStart).ToList();
-        if (ordered.Count == 0)
-        {
-            listPanel.Children.Add(new TextBlock
-            {
-                Text = "还没有日程。填写下面的表单保存第一条吧。",
-                Foreground = (Brush)FindResource("Muted"),
-                FontSize = 12,
-                Margin = new Thickness(2, 6, 0, 6)
-            });
-            return;
-        }
-        foreach (ReminderEvent evt in ordered) listPanel.Children.Add(BuildRow(evt));
-    }
-
-    private FrameworkElement BuildRow(ReminderEvent evt)
-    {
-        var grid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var text = new StackPanel();
-        text.Children.Add(new TextBlock
-        {
-            Text = evt.Title,
-            FontWeight = FontWeights.SemiBold,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            Foreground = (Brush)FindResource(evt.Status == ReminderStatus.Pending ? "Ink" : "Muted")
-        });
-        text.Children.Add(new TextBlock
-        {
-            Text = evt.RangeText() + " · " + evt.LevelText() + " · " + evt.StatusText(now),
-            Foreground = (Brush)FindResource("Muted"),
-            FontSize = 11
-        });
-        grid.Children.Add(text);
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetColumn(buttons, 1);
-        var edit = new Button { Content = "编辑", Padding = new Thickness(8, 3, 8, 3), FontSize = 11, Margin = new Thickness(8, 0, 0, 0) };
-        edit.Click += delegate { LoadEditor(evt); };
-        var remove = new Button { Content = "删除", Padding = new Thickness(8, 3, 8, 3), FontSize = 11, Margin = new Thickness(6, 0, 0, 0) };
-        remove.Click += delegate
-        {
-            if (MessageBox.Show(this, "删除“" + evt.Title + "”？之后的提醒都会取消。", "日程提醒",
-                MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-            if (!delete(evt.Id)) { ShowError("删除未能写入本地文件，请检查配置目录权限。"); return; }
-            if (editingId == evt.Id) ResetEditor(DateTime.Now);
-            RefreshList();
-        };
-        buttons.Children.Add(edit);
-        buttons.Children.Add(remove);
-        grid.Children.Add(buttons);
-        return new Border
-        {
-            Background = (Brush)FindResource("Surface"),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(10, 7, 10, 7),
-            Child = grid
-        };
     }
 
     private void LoadEditor(ReminderEvent evt)

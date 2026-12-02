@@ -6,6 +6,7 @@ using System.Linq;
 internal sealed partial class PetWindow
 {
     private bool settingsExpandedByDefault;
+    private int reminderVisibleCount = ReminderDialog.DefaultVisibleCount;
     private void LoadPreferences()
     {
         try
@@ -36,6 +37,9 @@ internal sealed partial class PetWindow
             { idleMinimumMinutes = minimum; idleMaximumMinutes = maximum; }
             if (values.Length > 10 && bool.TryParse(values[10], out parsed)) settingsExpandedByDefault = parsed;
             if (values.Length > 11) disabledIdleActions.UnionWith(values[11].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
+            int visibleCount;
+            if (values.Length > 13 && int.TryParse(values[13], out visibleCount) &&
+                visibleCount >= 0 && visibleCount <= ReminderDialog.MaxVisibleCount) reminderVisibleCount = visibleCount;
             if (values.Length > 12 && bool.TryParse(values[12],out parsed)) startupEntrance = parsed;
         }
         catch (IOException) { }
@@ -60,11 +64,21 @@ internal sealed partial class PetWindow
                 ((int)alertEffect).ToString(), scalePercent.ToString(CultureInfo.InvariantCulture), wheelScalingEnabled.ToString(),
                 ((int)defaultDuration.TotalSeconds).ToString(CultureInfo.InvariantCulture), idleAnimationEnabled.ToString(),
                 idleMinimumMinutes.ToString(CultureInfo.InvariantCulture), idleMaximumMinutes.ToString(CultureInfo.InvariantCulture),
-                settingsExpandedByDefault.ToString(), string.Join(",", disabledIdleActions.OrderBy(id => id, StringComparer.Ordinal)), startupEntrance.ToString() });
+                settingsExpandedByDefault.ToString(), string.Join(",", disabledIdleActions.OrderBy(id => id, StringComparer.Ordinal)), startupEntrance.ToString(),
+                reminderVisibleCount.ToString(CultureInfo.InvariantCulture) });
             return true;
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+        return false;
+    }
+
+    private bool SetReminderVisibleCount(int count)
+    {
+        int previous = reminderVisibleCount;
+        reminderVisibleCount = count;
+        if (SavePreferences()) return true;
+        reminderVisibleCount = previous;
         return false;
     }
 

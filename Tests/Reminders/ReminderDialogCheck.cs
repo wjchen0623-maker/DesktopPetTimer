@@ -30,6 +30,7 @@ internal static class ReminderDialogCheck
         {
             TimeParsing();
             SaveAndEdit();
+            FoldedList();
             app.Shutdown();
             Console.WriteLine("All reminder dialog checks passed.");
             return 0;
@@ -233,6 +234,46 @@ internal static class ReminderDialogCheck
     {
         box.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
             PresentationSource.FromVisual(box), Environment.TickCount, key) { RoutedEvent = UIElement.PreviewKeyDownEvent });
+    }
+
+    private static void FoldedList()
+    {
+        string prefs = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "list-data", "prefs.txt");
+        var pet = new PetWindow(prefs) { ShowActivated = false };
+        pet.Show(); Pump(80);
+        try
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                var day = DateTime.Today.AddDays(i + 1).AddHours(12);
+                string error;
+                Require(pet.SaveReminder(new ReminderEvent { Title = "列表事件" + i, LocalStart = day,
+                    LocalEnd = day.AddHours(1), LocalRemindAt = day }, out error), "保存列表事件");
+            }
+            Invoke(pet, "OpenReminders");
+            var dialog = (ReminderDialog)Get(pet, "reminderDialog");
+            var list = (StackPanel)Get(dialog, "listPanel");
+            var more = (Button)Get(dialog, "overflowButton");
+            Require(list.Children.Count == 3 && more.IsVisible, "五项中默认显示三项");
+            more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(80);
+            var side = (Window)Get(dialog, "allWindow");
+            Require(side.IsVisible && side.Owner == dialog && ((StackPanel)Get(dialog, "allRows")).Children.Count == 5,
+                "侧框完整展示五项");
+            Render(dialog, "reminder-list.png");
+            Render(side, "reminder-all.png");
+            side.Close();
+            ((ComboBox)Get(dialog, "countPicker")).SelectedIndex = 5;
+            Require(list.Children.Count == 5 && !more.IsVisible, "全部容纳时收起入口消失");
+            pet.Close(); Pump(50);
+            pet = new PetWindow(prefs) { ShowActivated = false };
+            pet.Show(); Pump(80);
+            Invoke(pet, "OpenReminders");
+            dialog = (ReminderDialog)Get(pet, "reminderDialog");
+            Require(((ComboBox)Get(dialog, "countPicker")).SelectedIndex == 5 &&
+                ((StackPanel)Get(dialog, "listPanel")).Children.Count == 5, "重启后仍使用指定数量");
+        }
+        finally { pet.Close(); Pump(60); }
+        Console.WriteLine("PASS 列表收纳、全部日程侧框、数量与偏好重启恢复");
     }
 
     private static void Render(FrameworkElement element, string name)
