@@ -17,6 +17,7 @@ internal sealed class ChatTopic
     });
 
     internal readonly string Id, Label, Guide;
+    public string DisplayName { get { return Label; } }
     private ChatTopic(string id, string label, string guide) { Id = id; Label = label; Guide = guide; }
 
     internal static ChatTopic Next(ChatProactiveSettings settings, string previous)
@@ -24,6 +25,13 @@ internal sealed class ChatTopic
         var selected = All.Where(topic => settings.Includes(topic.Id)).ToList();
         if (selected.Count == 0) return null;
         return selected[(selected.FindIndex(topic => topic.Id == previous) + 1) % selected.Count];
+    }
+
+    internal static bool IsOpeningRequest(string text)
+    {
+        text = text.TrimEnd('。', '！', '？', '!', '?', '.', ' ');
+        return text == "开个话题" || text == "开个话题吧" || text == "换个话题" ||
+            text == "按我的偏好开个话题" || text == "按我的偏好开个话题吧";
     }
 }
 

@@ -135,6 +135,7 @@ internal sealed class ChatBackupService
     {
         var turns = storage.LoadHistory(item.Id, true);
         AssignLegacyIds(turns, id);
+        turns.RemoveAll(turn => turn.TopicMaterial != null);
         var state = synchronization ? storage.LoadSyncState(item.Id, true) : null;
         if (state != null) state.Title = item.Title;
         return new ChatBackupConversation { Id = id, Title = item.Title, Turns = turns,

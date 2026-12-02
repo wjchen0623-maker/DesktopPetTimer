@@ -94,6 +94,8 @@ internal sealed class ChatTurn
     public string TimeUtc { get; set; }
     public bool IsOpening { get; set; }
     public bool LocalOnlyOpening { get; set; }
+    public ChatTopicReference TopicMaterial { get; set; }
+    internal bool IncludedInModelHistory { get { return !LocalOnlyOpening && TopicMaterial == null; } }
     internal ChatTurn Snapshot() { return (ChatTurn)MemberwiseClone(); }
 }
 
@@ -151,6 +153,8 @@ internal sealed class ChatStorage
         CharacterId = characterId;
     }
     internal static JavaScriptSerializer Json() { return new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 }; }
+
+    internal ChatTopicLibrary OpenTopicLibrary() { return new ChatTopicLibrary(Path.Combine(root, "topic-library")); }
 
     internal FileStream OpenBackupLock()
     {
@@ -473,8 +477,10 @@ internal sealed class ChatStorage
 
     internal void ApplySyncedConversation(string localId, ChatBackupConversation conversation)
     {
+        var localTopics = LoadHistory(localId, true).Where(turn => turn.TopicMaterial != null).ToList();
         SaveSyncState(localId, conversation.Sync);
-        SaveHistory(conversation.Turns, localId);
+        SaveHistory(localTopics.Count == 0 ? conversation.Turns :
+            conversation.Turns.Concat(localTopics).OrderBy(ChatSyncMerge.TurnTime).ToList(), localId);
     }
 
     internal void AddRestoredConversation(ChatBackupConversation conversation)
@@ -539,7 +545,7 @@ internal sealed class ChatStorage
         return Path.Combine("conversations", id, name);
     }
 
-    private T Read<T>(string name, bool strict = false) where T : class
+    internal T Read<T>(string name, bool strict = false) where T : class
     {
         string path = Path.Combine(root, name);
         if (!File.Exists(path)) return null;
@@ -565,7 +571,7 @@ internal sealed class ChatStorage
         }
     }
 
-    private void Write(string name, string text)
+    internal void Write(string name, string text)
     {
         Write(name, path => File.WriteAllText(path, text, new UTF8Encoding(false)));
     }

@@ -19,6 +19,7 @@ internal sealed class ChatController : IDisposable
     private readonly Func<IList<ChatCharacter>> characters;
     private readonly Action<string> selectCharacter;
     private ReminderChatHint openingHint;
+    private ChatTopicReference openingMaterial;
     private string openingConversation;
     private readonly DispatcherTimer proactiveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
     private ChatBubbleWindow bubble;
@@ -72,7 +73,7 @@ internal sealed class ChatController : IDisposable
             if (!settings.IsVisible) settings.Show();
             settings.Activate(); return;
         }
-        settings = new ChatSettingsWindow(session.Settings, session.Character, session.DefaultPersona, client, delegate(ChatSettings value, string persona)
+        settings = new ChatSettingsWindow(session.Settings, session.Character, session.DefaultPersona, session.TopicLibrary, client, delegate(ChatSettings value, string persona)
         {
             session.SaveSettings(value, persona);
             useFull = value.FullWindow;
@@ -178,6 +179,7 @@ internal sealed class ChatController : IDisposable
         if (hint != null && (claimHint == null || !claimHint(hint))) return;
         var topic = hint == null ? ChatTopic.Next(config, previousTopic) : null;
         if (hint == null && topic == null) return;
+        var material = session.FindTopicMaterial(topic);
         string conversation = session.CurrentConversation.Id;
         bool useModel = hint == null || (hint.AllowModel && settingsNow.ReminderModelGreetings);
         string text = hint == null ? null : hint.Greeting;
@@ -188,7 +190,7 @@ internal sealed class ChatController : IDisposable
                 openingRequest = request;
                 try
                 {
-                    string generated = await session.GenerateOpeningAsync(topic, request.Token, hint);
+                    string generated = await session.GenerateOpeningAsync(topic, request.Token, hint, material);
                     if (request.IsCancellationRequested || GetOpeningAvailability() != ProactiveAvailability.Ready ||
                         session.Settings.Proactive.IsQuiet(session.Now.ToLocalTime().Hour)) return;
                     if (hint == null || session.Settings.ReminderModelGreetings) text = generated ?? text;
@@ -204,10 +206,11 @@ internal sealed class ChatController : IDisposable
             previousTopic = topic.Id;
         }
         openingHint = hint;
+        openingMaterial = material == null ? null : material.Reference;
         openingConversation = conversation;
         opening = text;
         EnsureBubble();
-        bubble.DisplayOpening(text, AcceptOpening);
+        bubble.DisplayOpening(text, AcceptOpening, openingMaterial);
         OwnedWindowLayers.SyncChildren(pet, anchor().Topmost);
     }
 
@@ -223,8 +226,9 @@ internal sealed class ChatController : IDisposable
         if (text == null || !session.Settings.Proactive.Enabled) return;
         if (openingHint != null && !CanShowHint(openingHint, openingConversation)) { CloseOpening(); return; }
         bool localOnly = openingHint != null && !(openingHint.AllowModel && session.Settings.ReminderModelGreetings);
+        var material = openingMaterial;
         CloseOpening();
-        session.AcceptOpening(text, localOnly);
+        session.AcceptOpening(text, localOnly, material);
         Open();
     }
 
@@ -233,6 +237,7 @@ internal sealed class ChatController : IDisposable
         if (opening == null) return;
         opening = null;
         openingHint = null;
+        openingMaterial = null;
         openingConversation = null;
         if (bubble != null && bubble.IsVisible) bubble.Conceal();
     }

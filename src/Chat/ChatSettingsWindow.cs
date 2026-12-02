@@ -24,7 +24,7 @@ internal sealed class ChatSettingsWindow : Window
     private CancellationTokenSource operation;
     private bool closed;
 
-    internal ChatSettingsWindow(ChatSettings settings, ChatCharacter character, string defaultPersona,
+    internal ChatSettingsWindow(ChatSettings settings, ChatCharacter character, string defaultPersona, ChatTopicLibrary topicLibrary,
         IChatModelClient modelClient, Action<ChatSettings, string> save)
     {
         this.modelClient = modelClient;
@@ -135,6 +135,21 @@ internal sealed class ChatSettingsWindow : Window
         proactiveOptions.Children.Add(topics);
         customTopic = AddField(proactiveOptions, "自定义话题内容", proactive.CustomTopic, 38);
         customTopic.MaxLength = ChatTopic.CustomLimit;
+        var libraryPanel = new ChatTopicLibraryPanel(topicLibrary, this) { Visibility = Visibility.Collapsed };
+        bool libraryOpened = false;
+        var libraryButton = ChatUi.Button("话题素材库", delegate
+        {
+            if (libraryPanel.Visibility == Visibility.Visible) libraryPanel.Visibility = Visibility.Collapsed;
+            else
+            {
+                if (!libraryOpened) { libraryPanel.Refresh(); libraryOpened = true; }
+                libraryPanel.Visibility = Visibility.Visible;
+            }
+        });
+        libraryButton.HorizontalAlignment = HorizontalAlignment.Left;
+        libraryButton.Margin = new Thickness(0, 8, 0, 6);
+        proactiveOptions.Children.Add(libraryButton);
+        proactiveOptions.Children.Add(libraryPanel);
         body.Children.Add(ChatUi.Hint("本次输入、人设、近期记录及电脑时间/时区会发送到配置的接口。聊天记录保存在本机，密钥由当前 Windows 用户加密保存。"));
         status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) };
         status.SetResourceReference(TextBlock.ForegroundProperty, "Error");

@@ -66,6 +66,7 @@ internal sealed class ChatTranscriptView : StackPanel
         if (!turn.IsOpening) AddMessage(panel, library, "我", turn.User, turn.UserStickerId);
         AddMessage(panel, library, turn.IsOpening ? characterName + " · 主动搭话" : characterName,
             turn.Assistant, turn.AssistantStickerId);
+        if (turn.TopicMaterial != null) panel.Children.Add(ChatUi.TopicAttribution(turn.TopicMaterial));
         Children.Add(panel);
     }
 

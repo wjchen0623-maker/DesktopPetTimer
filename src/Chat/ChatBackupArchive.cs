@@ -154,7 +154,7 @@ internal sealed class ChatBackupArchive : IDisposable
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var turn in conversation.Turns)
         {
-            if (turn == null || !IsId(turn.Id) || !ids.Add(turn.Id) || turn.User == null || turn.Assistant == null ||
+            if (turn == null || turn.TopicMaterial != null || !IsId(turn.Id) || !ids.Add(turn.Id) || turn.User == null || turn.Assistant == null ||
                 (turn.ConflictedFromId != null && (!IsId(turn.ConflictedFromId) || turn.ConflictedFromId == turn.Id))) throw InvalidBackup();
         }
     }
@@ -220,7 +220,22 @@ internal sealed class ChatBackupArchive : IDisposable
     {
         using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
     }
-    private static byte[] Encode(object value) { return utf8.GetBytes(ChatStorage.Json().Serialize(value)); }
+    private static byte[] Encode(object value)
+    {
+        var conversation = value as ChatBackupConversation;
+        if (conversation != null)
+            value = new { conversation.Id, conversation.Title, conversation.Draft, Turns = conversation.Turns.Select(PortableTurn), conversation.Sync };
+        var turn = value as ChatTurn;
+        if (turn != null) value = PortableTurn(turn);
+        return utf8.GetBytes(ChatStorage.Json().Serialize(value));
+    }
+
+    private static object PortableTurn(ChatTurn turn)
+    {
+        // Keep the portable JSON and merge fingerprints independent of device-only metadata.
+        return new { turn.Id, turn.ConflictedFromId, turn.User, turn.Assistant, turn.UserStickerId, turn.AssistantStickerId,
+            turn.UserTimeUtc, turn.TimeUtc, turn.IsOpening, turn.LocalOnlyOpening };
+    }
     private static T Decode<T>(byte[] bytes) { return ChatStorage.Json().Deserialize<T>(utf8.GetString(bytes)); }
     private static ChatException InvalidBackup() { return new ChatException("聊天备份内容不完整或格式有误。"); }
     public void Dispose() { zip.Dispose(); }

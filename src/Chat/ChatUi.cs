@@ -67,6 +67,13 @@ internal static class ChatUi
         return hint;
     }
 
+    internal static TextBlock TopicAttribution(ChatTopicReference material)
+    {
+        var hint = Hint("素材来源 · " + material.Source + " · " + material.Title);
+        if (!string.IsNullOrWhiteSpace(material.Url)) hint.ToolTip = material.Url;
+        return hint;
+    }
+
     internal static void Copy(string text)
     {
         try { Clipboard.SetText(text ?? ""); }

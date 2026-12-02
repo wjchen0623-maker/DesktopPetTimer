@@ -75,7 +75,7 @@ internal static class ChatSyncMerge
 
     private static string ConflictId(string id, string digest) { return ChatBackupArchive.DerivedId("sync-turn\n" + id + "\n" + digest); }
 
-    private static DateTimeOffset TurnTime(ChatTurn turn)
+    internal static DateTimeOffset TurnTime(ChatTurn turn)
     {
         DateTimeOffset time;
         const DateTimeStyles style = DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal;

@@ -22,6 +22,7 @@ internal sealed class ChatSession : IDisposable
     private int generation;
     private bool disposed, historyNeedsSaving;
     private ChatRoleSettings roleSettings;
+    private string previousRequestedTopic;
     internal event EventHandler Changed;
     internal ChatSettings Settings { get; private set; }
     internal ChatCharacter Character { get; private set; }
@@ -47,6 +48,7 @@ internal sealed class ChatSession : IDisposable
     internal string Notice { get; private set; }
     internal ChatMemoryLibrary Memory { get; private set; }
     internal ChatStickerLibrary Stickers { get; private set; }
+    internal ChatTopicLibrary TopicLibrary { get; private set; }
     internal ChatConversation CurrentConversation { get; private set; }
     internal ChatConversationOptions CurrentOptions { get; private set; }
     internal bool UsesUserProfile { get { return CurrentOptions.UseUserProfile ?? Settings.DefaultUseUserProfile; } }
@@ -68,6 +70,7 @@ internal sealed class ChatSession : IDisposable
     {
         this.storage = storage;
         this.sharedStorage = sharedStorage ?? storage;
+        TopicLibrary = this.sharedStorage.OpenTopicLibrary();
         this.model = model;
         Character = character ?? ChatCharacter.Sparxie;
         if (Character.Id != storage.CharacterId) throw new ArgumentException("The chat storage belongs to another character.", "storage");
@@ -358,7 +361,26 @@ internal sealed class ChatSession : IDisposable
         historyNeedsSaving = false;
     }
 
-    internal async Task<string> GenerateOpeningAsync(ChatTopic topic, CancellationToken cancellation, ReminderChatHint hint = null)
+    internal ChatTopicSelection FindTopicMaterial(ChatTopic topic)
+    {
+        if (topic == null) return null;
+        try { return TopicLibrary.Select(topic, Settings.Endpoint(false).IsLoopback, Now); }
+        catch (ChatException) { return null; }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    private void NoteTopicUsed(ChatTopicSelection material)
+    {
+        if (material == null) return;
+        try { TopicLibrary.MarkUsed(material, Now); }
+        catch (ChatException) { }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    internal async Task<string> GenerateOpeningAsync(ChatTopic topic, CancellationToken cancellation, ReminderChatHint hint = null,
+        ChatTopicSelection material = null)
     {
         ChatSettings settings = ConversationSettings();
         if (disposed || Busy || BackupBusy || !settings.Proactive.Enabled || cancellation.IsCancellationRequested) return null;
@@ -371,11 +393,13 @@ internal sealed class ChatSession : IDisposable
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
             {
                 timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
-                var messages = hint == null ? ChatContext.BuildOpening(settings, topic, Character.IdentityPrompt) :
+                var messages = hint == null ? ChatContext.BuildOpening(settings, topic, Character.IdentityPrompt, material) :
                     ChatContext.BuildReminderOpening(settings, hint, Character.IdentityPrompt);
                 var text = await WaitForReply(model.ReplyAsync(settings, messages, timeout.Token), timeout.Token);
                 text = (text ?? "").Trim();
-                return !timeout.IsCancellationRequested && text.Length > 0 && text.Length <= 160 ? text : null;
+                if (timeout.IsCancellationRequested || text.Length == 0 || text.Length > 160) return null;
+                NoteTopicUsed(material);
+                return text;
             }
         }
         catch (OperationCanceledException) { return null; }
@@ -384,10 +408,10 @@ internal sealed class ChatSession : IDisposable
         catch (UnauthorizedAccessException) { return null; }
     }
 
-    internal void AcceptOpening(string text, bool localOnly = false)
+    internal void AcceptOpening(string text, bool localOnly = false, ChatTopicReference material = null)
     {
         if (disposed || Busy || string.IsNullOrWhiteSpace(text)) return;
-        SaveTurn(new ChatTurn { User = "", Assistant = text, IsOpening = true, LocalOnlyOpening = localOnly,
+        SaveTurn(new ChatTurn { User = "", Assistant = text, IsOpening = true, LocalOnlyOpening = localOnly, TopicMaterial = material,
             TimeUtc = Now.ToUniversalTime().ToString("o") });
         Reply = Error = ErrorSummary = LastInput = "";
         ReplyStickerId = LastInputStickerId = null;
@@ -430,6 +454,8 @@ internal sealed class ChatSession : IDisposable
         DateTimeOffset sentAt = utcNow().ToUniversalTime();
         var memories = Memory.ForConversation(CurrentConversation.Id);
         var profile = UsesUserProfile ? UserProfile : null;
+        var topic = string.IsNullOrEmpty(stickerId) && ChatTopic.IsOpeningRequest(text) ? ChatTopic.Next(settings.Proactive, previousRequestedTopic) : null;
+        var material = FindTopicMaterial(topic);
         int current = ++generation;
         var cancellation = new CancellationTokenSource();
         pending = cancellation;
@@ -443,7 +469,8 @@ internal sealed class ChatSession : IDisposable
         try
         {
             string reply = await WaitForReply(model.ReplyAsync(settings,
-                ChatContext.Build(settings, history, text, sentAt, TimeZoneInfo.Local, memories, Stickers, stickerId, profile, Character.IdentityPrompt), cancellation.Token), cancellation.Token);
+                ChatContext.Build(settings, history, text, sentAt, TimeZoneInfo.Local, memories, Stickers, stickerId, profile, Character.IdentityPrompt,
+                    topic, material), cancellation.Token), cancellation.Token);
             if (disposed || current != generation) return;
             cancellation.Token.ThrowIfCancellationRequested();
             string replySticker;
@@ -451,8 +478,10 @@ internal sealed class ChatSession : IDisposable
             if (string.IsNullOrWhiteSpace(reply) && replySticker == null) throw new ChatException("这次没有收到可显示的回复，请重试。", "未收到有效回复");
             Reply = reply;
             ReplyStickerId = replySticker;
+            if (topic != null) previousRequestedTopic = topic.Id;
+            NoteTopicUsed(material);
             SaveTurn(new ChatTurn { User = text, Assistant = reply, UserStickerId = stickerId, AssistantStickerId = replySticker, UserTimeUtc = sentAt.ToString("o"),
-                TimeUtc = utcNow().ToUniversalTime().ToString("o") });
+                TimeUtc = utcNow().ToUniversalTime().ToString("o"), TopicMaterial = material == null ? null : material.Reference });
             State = ChatState.Replied;
         }
         catch (OperationCanceledException)

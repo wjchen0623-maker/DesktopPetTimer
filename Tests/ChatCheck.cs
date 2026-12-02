@@ -44,6 +44,7 @@ internal static class ChatCheck
             Await(TestSharedPreferences());
             Await(TestCharacterChatStorage());
             Await(TestRoleDefaultPersonas());
+            Await(TestTopicLibrary());
             Await(TestSharedMemory());
             Await(TestLongHistoryMemory());
             Await(TestStickers());
@@ -560,6 +561,76 @@ internal static class ChatCheck
         Console.WriteLine("PASS role default persona fallback, isolation, persistence, proactive override and pack updates");
     }
 
+    static async Task TestTopicLibrary()
+    {
+        string folder = Path.Combine(root, "topics");
+        var shared = new ChatStorage(folder);
+        var role = ChatCharacter.Sparxie.OpenStorage(folder);
+        var library = shared.OpenTopicLibrary();
+        var clock = new DateTimeOffset(2026, 6, 14, 11, 50, 0, TimeSpan.Zero);
+        var study = ChatTopic.All.Single(item => item.Id == "study");
+        var gossip = ChatTopic.All.Single(item => item.Id == "gossip");
+        var sample = new ChatTopicMaterial { Id = "manual-1", Title = "测试科技动态", Excerpt = "手动素材的摘录", Topics = new[] { study.Id } };
+        var imported = new ChatTopicMaterial { Id = "fixture-1", Title = "测试生活趣事", Excerpt = "导入来源的摘录", Topics = new[] { gossip.Id } };
+        Require(library.Select(study, true, clock) == null && !Directory.Exists(Path.Combine(folder, "topic-library")),
+            "The disabled library performs no first-run writes");
+        library.Import(ChatTopicLibrary.ManualId, ChatTopicLibrary.ManualName, new[] { sample }, clock);
+        library.Import("future-source", "测试来源", new[] { imported }, clock);
+        library.Import("future-source", "测试来源", new[] { imported }, clock.AddMinutes(1));
+        Require(library.LoadItems("future-source").Single().ImportedUtc == clock.ToString("o"),
+            "Ingestion with a stable source ID is idempotent");
+        library.SaveSettings(new ChatTopicLibrarySettings { Enabled = true });
+        Require(library.Select(study, false, clock) == null && library.Select(gossip, true, clock) == null,
+            "Remote-model permission and new-source activation are independent opt-ins");
+        library.SetSourceEnabled("future-source", true);
+        Require(library.Select(gossip, true, clock).Material.Id == imported.Id, "The eligible source contributes its matching tag");
+        library.SetSourceEnabled("future-source", false);
+        Require(library.Select(gossip, true, clock) == null, "A disabled source yields no candidate for its tag");
+
+        var config = Config();
+        config.Proactive.Topics = new[] { study.Id };
+        shared.SaveSettings(config);
+        var model = new ControlledModel();
+        using (var session = new ChatSession(role, model, () => clock, sharedStorage: shared))
+        {
+            Task requested = session.SendAsync("开个话题吧！");
+            string prompt = model.Messages.Last()[0].content;
+            Require(prompt.Contains(study.Label) && prompt.Contains(sample.Excerpt) && !prompt.Contains(imported.Excerpt),
+                "An explicit opener uses the selected local topic without enabling automatic chat or including a different source");
+            const string localReply = "根据摘录生成的本地开场";
+            model.Calls.Last().SetResult(localReply);
+            await requested;
+            Require(session.History.Single().TopicMaterial.Title == sample.Title && library.Select(study, true, clock) == null,
+                "The accepted reply retains its source and the same material is skipped for seven days");
+
+            clock = clock.AddDays(8);
+            config.ServiceUrl = "https://example.invalid/v1";
+            session.SaveSettings(config);
+            requested = session.SendAsync("按我的偏好开个话题");
+            Require(model.Messages.Last()[0].content.Contains(study.Label) &&
+                model.Messages.Last().All(message => !message.content.Contains(sample.Excerpt) && !message.content.Contains(localReply)),
+                "An external model without permission receives the preset only and cannot receive a stored material-derived reply");
+            model.Calls.Last().SetResult("简单聊聊最近的科研进展？");
+            await requested;
+            Require(session.History.Last().TopicMaterial == null, "Preset fallback produces a normal chat turn");
+            library.SaveSettings(new ChatTopicLibrarySettings { Enabled = true, AllowExternalModel = true });
+            Require(library.Select(study, false, clock).Material.Id == sample.Id, "Explicit external-model permission permits a matching excerpt");
+
+            var backup = new ChatBackupService(role).Snapshot(session.CurrentConversation, role.DefaultBackupId(), true);
+            Require(backup.Turns.Count == 1 && backup.Turns[0].Assistant != localReply, "The portable snapshot never contains the material-derived turn");
+            var normal = backup.Turns[0];
+            string legacyWire = ChatStorage.Json().Serialize(new { normal.Id, normal.ConflictedFromId, normal.User, normal.Assistant,
+                normal.UserStickerId, normal.AssistantStickerId, normal.UserTimeUtc, normal.TimeUtc, normal.IsOpening, normal.LocalOnlyOpening });
+            Require(ChatBackupArchive.Fingerprint(normal) == ChatBackupArchive.Hash(Encoding.UTF8.GetBytes(legacyWire)),
+                "Material metadata does not change the normal portable turn fingerprint");
+            backup.Turns.Add(new ChatTurn { Id = Guid.NewGuid().ToString("N"), User = "同步消息", Assistant = "收到", TimeUtc = clock.ToString("o") });
+            role.ApplySyncedConversation(session.CurrentConversation.Id, backup);
+            Require(role.LoadHistory().Count == 3 && role.LoadHistory().Any(turn => turn.TopicMaterial != null),
+                "Applying a merged conversation keeps device-local topics in history");
+        }
+        Console.WriteLine("PASS topic-library persistence, source consent, tags, cooldown, explicit opening and local-only history");
+    }
+
     static async Task TestSharedMemory()
     {
         string folder = Path.Combine(root, "memory");
@@ -1035,6 +1106,11 @@ internal static class ChatCheck
         foreach (var choice in choices) choice.Value.IsChecked = choice.Key == "study" || choice.Key == "gossip";
         Call(settings, "Save"); Pump(25);
         Require(shared.HasProactiveConsent() && session.Settings.Proactive.DailyLimit == 2, "Settings save consent, topics and the daily cap");
+        session.TopicLibrary.Import(ChatTopicLibrary.ManualId, ChatTopicLibrary.ManualName, new[]
+        {
+            new ChatTopicMaterial { Id = "proactive-1", Title = "测试科研话题", Excerpt = "测试用：分享一个小技巧", Topics = new[] { "study" } }
+        }, clock);
+        session.TopicLibrary.SaveSettings(new ChatTopicLibrarySettings { Enabled = true });
         clock = clock.AddMinutes(5);
         Await(controller.CheckProactiveAsync());
         Require(fake.Calls.Count == 0, "Quiet hours block a due request");
@@ -1059,13 +1135,15 @@ internal static class ChatCheck
         Task attempt = controller.CheckProactiveAsync();
         Require(!animator.PlayNow(), "An automatic action cannot interrupt a pending opening request");
         var prompt = fake.Messages[0];
-        Require(prompt.Count == 2 && prompt[1].content.Contains("知识、技能与科研") &&
-            prompt.All(message => !message.content.Contains("私有")), "Only the selected preset and persona enter the opening request");
+        Require(prompt.Count == 2 && prompt[1].content.Contains("知识、技能与科研") && prompt[1].content.Contains("测试用：分享一个小技巧") &&
+            prompt.All(message => !message.content.Contains("私有")), "The proactive opening uses one matching excerpt and no private history or memory");
         fake.Calls[0].SetResult("搭档，最近学到什么值得分享的小技巧？");
         Await(attempt); Pump(30);
         var bubble = (ChatBubbleWindow)Get(controller, "bubble");
         Require(bubble.IsVisible && !bubble.ShowActivated && bubble.Kind == ChatBubbleKind.Opening && session.History.Count == 1,
             "The temporary opening uses a non-activating bubble and is not logged before acceptance");
+        Require(LogicalDescendants(bubble).OfType<TextBlock>().Any(block => block.Text.Contains("测试科研话题")),
+            "The opening bubble displays the selected material source");
         SaveImage(bubble, "chat-proactive-opening.png");
         ClickButton(bubble, "稍后"); Pump(20);
         clock = clock.AddMinutes(5);
@@ -1358,6 +1436,14 @@ internal static class ChatCheck
             "Firefly has an editable default-persona field, using its own bundled text when available");
         ClickButton(settings, "展开话题与主动搭话"); Pump(25);
         Require(((CheckBox)Get(settings, "proactiveEnabled")).IsVisible, "Firefly exposes the proactive controls too");
+        ClickButton(settings, "话题素材库"); Pump(25);
+        var editor = LogicalDescendants(settings).OfType<ChatTopicLibraryPanel>().Single();
+        ((TextBox)Get(editor, "title")).Text = "界面手动素材";
+        ((TextBox)Get(editor, "excerpt")).Text = "一段用于本机选题的摘录";
+        ClickButton(editor, "保存素材"); Pump(25);
+        Require(session.TopicLibrary.LoadItems(ChatTopicLibrary.ManualId).Single().Title == "界面手动素材" &&
+            File.Exists(Path.Combine(chat, "topic-library", "sources", "manual", "items.json")),
+            "The production settings editor saves a manual source in shared chat storage");
         ((CheckBox)Get(settings, "defaultUseProfile")).IsChecked = false;
         persona.Text = "流萤的本地性格";
         ClickButton(settings, "保存设置"); Pump(25);

@@ -100,12 +100,12 @@ internal sealed class ChatBubbleWindow : Window
         Render(kind, focus, null, null);
     }
 
-    internal void DisplayOpening(string text, Action accept)
+    internal void DisplayOpening(string text, Action accept, ChatTopicReference material = null)
     {
-        Render(ChatBubbleKind.Opening, false, text, accept);
+        Render(ChatBubbleKind.Opening, false, text, accept, material);
     }
 
-    private void Render(ChatBubbleKind kind, bool focus, string opening, Action acceptOpening)
+    private void Render(ChatBubbleKind kind, bool focus, string opening, Action acceptOpening, ChatTopicReference material = null)
     {
         Kind = kind;
         bool cloud = kind == ChatBubbleKind.Thinking || kind == ChatBubbleKind.Error;
@@ -133,6 +133,7 @@ internal sealed class ChatBubbleWindow : Window
                 content.Children.Add(ChatUi.Hint(session.Character.Name + "上次说"));
                 var last = session.History[session.History.Count - 1];
                 AddReply(last.Assistant, 150, last.AssistantStickerId);
+                if (last.TopicMaterial != null) content.Children.Add(ChatUi.TopicAttribution(last.TopicMaterial));
                 if (reply != null) reply.Margin = new Thickness(0, 0, 0, 10);
             }
             input = ChatUi.Input(session.Draft, true, 82);
@@ -160,6 +161,7 @@ internal sealed class ChatBubbleWindow : Window
         else if (kind == ChatBubbleKind.Opening)
         {
             AddReply(opening, 140);
+            if (material != null) content.Children.Add(ChatUi.TopicAttribution(material));
             var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
             var accept = ChatUi.Button("聊两句", acceptOpening, true);
             accept.ToolTip = "接受后写入「" + session.CurrentConversation.Title + "」";
@@ -170,6 +172,8 @@ internal sealed class ChatBubbleWindow : Window
         else
         {
             AddReply(session.Reply, 230, session.ReplyStickerId);
+            if (session.History.Count > 0 && session.History[session.History.Count - 1].TopicMaterial != null)
+                content.Children.Add(ChatUi.TopicAttribution(session.History[session.History.Count - 1].TopicMaterial));
             var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
             actions.Children.Add(ChatUi.Button("继续聊", delegate { Display(ChatBubbleKind.Input, true); }, true));
             if (!string.IsNullOrEmpty(session.Reply)) actions.Children.Add(ChatUi.Button("复制", delegate { ChatUi.Copy(session.Reply); }));
