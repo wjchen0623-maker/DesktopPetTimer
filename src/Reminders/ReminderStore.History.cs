@@ -45,11 +45,60 @@ internal sealed partial class ReminderStore
         catch (InvalidOperationException e) { throw new IOException("日程历史解析失败。", e); }
     }
 
+    private void WriteHistory(IEnumerable<HistoryEntry> entries)
+    {
+        var doc = new HistoryDocument { Version = 1, Events = entries.OrderBy(entry => entry.ArchivedUtcTicks).ToList() };
+        WriteAtomic(HistoryPath, new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(doc));
+    }
+
+    internal List<ReminderEvent> RestorableEvents(IEnumerable<ReminderEvent> active, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        var activeIds = new HashSet<string>(active.Select(evt => evt.Id));
+        return ReadHistory().Where(entry => entry.Event.Status == (int)ReminderStatus.Done && !activeIds.Contains(entry.Event.Id))
+            .Select(entry => entry.Event.ToEvent()).Where(evt => evt != null && ReminderSchedule.ToUtc(evt.LocalEnd, zone) > now)
+            .OrderBy(evt => evt.LocalEnd).ToList();
+    }
+
+    internal bool TryRestore(List<ReminderEvent> active, string id, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        ReminderEvent restored = null;
+        bool saved = WithWriteLock(delegate
+        {
+            if (active.Count >= MaxEvents) { SaveError = "日程已满，请先腾出一项再恢复。"; return false; }
+            restored = RestorableEvents(active, now, zone).FirstOrDefault(evt => evt.Id == id);
+            if (restored == null) { SaveError = "这项日程已结束或已恢复。"; return false; }
+            ReminderSchedule.Restore(restored, now, zone);
+            return SaveLocked(active.Concat(new[] { restored }), id);
+        });
+        if (!saved) return false;
+        active.Add(restored);
+        // 活动事件和待清理的历史 ID 已一起落盘。即使随后退出，也能在下次写入前完成清理。
+        HistoryError = WithWriteLock(delegate { return true; }) ? null : SaveError;
+        return true;
+    }
+
+    private void FinishRestoreLocked()
+    {
+        var history = ReadHistory();
+        if (history.RemoveAll(entry => entry.Event.Id == restoredHistoryId) != 0) WriteHistory(history);
+        var doc = Json().Deserialize<ReminderDocument>(loadedJson);
+        doc.RestoredHistoryId = null;
+        string json = Json().Serialize(doc);
+        WriteAtomic(file, json);
+        loadedJson = json;
+        restoredHistoryId = null;
+    }
+
     // 在同一写锁内先更新历史，再精简活动文件。中断后可按稳定 ID 重试。
     internal bool ArchiveEnded(List<ReminderEvent> events, ReminderEvent showing, DateTimeOffset now, TimeZoneInfo zone)
     {
         var ended = events.Where(evt => !evt.IsCurrent(now, zone)).ToList();
-        if (ended.Count == 0) { HistoryError = null; return true; }
+        if (ended.Count == 0)
+        {
+            bool ready = restoredHistoryId == null || WithWriteLock(delegate { return true; });
+            HistoryError = ready ? null : SaveError;
+            return ready;
+        }
         var due = new HashSet<ReminderEvent>(ReminderSchedule.Evaluate(ended, now, zone).Select(item => item.Event));
         var retired = new HashSet<ReminderEvent>();
         var changed = new List<ReminderEvent>();
@@ -78,8 +127,7 @@ internal sealed partial class ReminderStore
                     entry.Outcome = evt.Status == ReminderStatus.Done ? "已完成" :
                         evt.Status == ReminderStatus.Cancelled ? "已取消" : "完成情况未确认";
                 }
-                var doc = new HistoryDocument { Version = 1, Events = history.Values.OrderBy(entry => entry.ArchivedUtcTicks).ToList() };
-                WriteAtomic(HistoryPath, new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(doc));
+                WriteHistory(history.Values);
             }
             return retired.Count == 0 || SaveLocked(events.Where(evt => !retired.Contains(evt)).ToList());
         });

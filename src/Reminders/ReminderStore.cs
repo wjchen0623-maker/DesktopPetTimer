@@ -18,6 +18,7 @@ internal sealed partial class ReminderStore
     private readonly string file;
     private readonly string daysDirectory;
     private string loadedJson;
+    private string restoredHistoryId;
     private bool readFailed;
 
     internal ReminderStore(string folder)
@@ -35,6 +36,7 @@ internal sealed partial class ReminderStore
     internal List<ReminderEvent> Load()
     {
         readFailed = false;
+        restoredHistoryId = null;
         var events = new List<ReminderEvent>();
         try
         {
@@ -42,6 +44,7 @@ internal sealed partial class ReminderStore
             ReminderDocument document = Json().Deserialize<ReminderDocument>(loadedJson);
             if (document == null || document.Events == null) throw new ArgumentException("日程文件缺少 Events。");
             if (document.Version != 1) throw new IOException("无法读取此版本的日程。");
+            restoredHistoryId = document.RestoredHistoryId;
             foreach (ReminderRecord record in document.Events)
             {
                 ReminderEvent evt = record == null ? null : record.ToEvent();
@@ -74,6 +77,7 @@ internal sealed partial class ReminderStore
             {
                 string current = File.Exists(file) ? File.ReadAllText(file, Encoding.UTF8) : null;
                 if (current != loadedJson) { SaveError = "其他实例已修改日程，请重新打开桌宠后再试。"; return false; }
+                if (restoredHistoryId != null) FinishRestoreLocked();
                 return write();
             }
         }
@@ -82,15 +86,16 @@ internal sealed partial class ReminderStore
         return false;
     }
 
-    private bool SaveLocked(IEnumerable<ReminderEvent> events)
+    private bool SaveLocked(IEnumerable<ReminderEvent> events, string restoredId = null)
     {
-        var document = new ReminderDocument { Version = 1, Events = new List<ReminderRecord>() };
+        var document = new ReminderDocument { Version = 1, Events = new List<ReminderRecord>(), RestoredHistoryId = restoredId };
         if (events != null)
             foreach (ReminderEvent evt in events.Where(item => item != null).Take(MaxEvents))
                 document.Events.Add(ReminderRecord.FromEvent(evt));
         string json = Json().Serialize(document);
         WriteAtomic(file, json);
         loadedJson = json;
+        restoredHistoryId = restoredId;
         try { RefreshMirrors(events); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
@@ -202,6 +207,7 @@ internal sealed partial class ReminderStore
     {
         public int Version { get; set; }
         public List<ReminderRecord> Events { get; set; }
+        public string RestoredHistoryId { get; set; }
     }
 
     internal sealed class ReminderRecord

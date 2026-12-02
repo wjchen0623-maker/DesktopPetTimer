@@ -28,6 +28,7 @@ internal static class ReminderCheck
             RestartDoesNotRepeat();
             StoreRoundTrip();
             ArchiveHistory();
+            RestoreBeforeEnd();
             DayMirror();
             ChatHint();
             ValidationRules();
@@ -281,6 +282,52 @@ internal static class ReminderCheck
             Require(store.TrySave(events) && store.ArchiveEnded(events, null, now, Zone) && store.ReadHistory().Count == 2,
                 "中断与重试不会重复归档");
             Console.WriteLine("PASS 历史归档、写入失败保全、重启去重、完成与未知区分，结束询问和稍后均保留");
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    private static void RestoreBeforeEnd()
+    {
+        string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "restore-" + Guid.NewGuid().ToString("N"));
+        var store = new ReminderStore(folder);
+        var evt = EventAt(Local(2, 15, 0), Local(2, 16, 0), ReminderLevel.RepeatWithAsk);
+        var now = At(2, 15, 13);
+        var end = At(2, 16, 0);
+        var events = new List<ReminderEvent> { evt };
+        try
+        {
+            ReminderSchedule.Complete(evt, now);
+            Require(store.TrySave(events) && store.ArchiveEnded(events, null, now, Zone) && events.Count == 0, "完成立即归档");
+            Require(ReminderSchedule.Evaluate(new[] { evt }, end, Zone).Count == 0, "完成后连结束询问也停止");
+            store = new ReminderStore(folder);
+            events = store.Load();
+            Require(store.RestorableEvents(events, end.AddTicks(-1), Zone).Single().Id == evt.Id &&
+                store.RestorableEvents(events, end, Zone).Count == 0 && !store.TryRestore(events, evt.Id, end, Zone) &&
+                !store.TryRestore(events, evt.Id, end.AddMinutes(1), Zone), "只允许在结束前恢复，包括重启后的记录");
+            using (File.Open(store.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                Require(!store.TryRestore(events, evt.Id, now, Zone) && events.Count == 0 && store.ReadHistory().Count == 1,
+                    "活动文件写入失败后仍可重试");
+            using (File.Open(store.HistoryPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                Require(store.TryRestore(events, evt.Id, now, Zone) && events.Count == 1 && store.HistoryError != null &&
+                    store.RestorableEvents(events, now, Zone).Count == 0, "历史暂时占用时，恢复记录已生效且不能恢复两次");
+            store = new ReminderStore(folder);
+            events = store.Load();
+            Require(store.ArchiveEnded(events, null, now, Zone) && events.Count == 1 && store.ReadHistory().Count == 0 &&
+                !store.TryRestore(events, evt.Id, now, Zone), "中断后自动清理旧完成记录，恢复保持同一 ID");
+            Require(events[0].Id == evt.Id && events[0].IsCurrent(now, Zone) && !events[0].Muted &&
+                ReminderSchedule.Evaluate(events, now, Zone).Count == 0 &&
+                ReminderSchedule.Evaluate(events, At(2, 15, 30), Zone).Single().Kind == ReminderOccurrenceKind.Reminder &&
+                ReminderSchedule.Evaluate(events, end, Zone).Single().Kind == ReminderOccurrenceKind.Ask, "恢复后沿用原重复节奏和结束询问");
+            ReminderSchedule.Complete(events[0], end);
+            Require(store.TrySave(events) && store.ArchiveEnded(events, null, end, Zone) &&
+                store.ReadHistory().Single().Outcome == "已完成" && !store.TryRestore(events, evt.Id, end, Zone), "再次完成只归档一次");
+            var fixedTime = EventAt(Local(2, 15, 0), Local(2, 16, 0), ReminderLevel.AtTime);
+            ReminderSchedule.Complete(fixedTime, now);
+            ReminderSchedule.Restore(fixedTime, now, Zone);
+            var repeatOnce = ReminderSchedule.Evaluate(new[] { fixedTime }, now, Zone).Single();
+            ReminderSchedule.MarkShown(fixedTime, repeatOnce, now);
+            Require(ReminderSchedule.Evaluate(new[] { fixedTime }, now.AddSeconds(10), Zone).Count == 0, "已响过的定点日程恢复后只补一次");
+            Console.WriteLine("PASS 完成归档、严格恢复期限、重启与写入中断恢复、原定节奏和定点补发");
         }
         finally { Directory.Delete(folder, true); }
     }

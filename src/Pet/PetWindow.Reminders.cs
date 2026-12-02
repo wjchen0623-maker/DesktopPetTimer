@@ -49,7 +49,8 @@ internal sealed partial class PetWindow
         reminderStore.ArchiveEnded(reminderEvents, reminderOccurrence == null ? null : reminderOccurrence.Event, now, TimeZoneInfo.Local);
         if (reminderDialog != null)
         {
-            reminderDialog.RefreshIfExpired(now);
+            if (before != reminderEvents.Count) reminderDialog.RefreshList();
+            else reminderDialog.RefreshIfExpired(now);
             reminderDialog.SetHistoryError(reminderStore.HistoryError);
         }
         if (settingsDialog != null && before != reminderEvents.Count) settingsDialog.RefreshReminderSummary();
@@ -212,7 +213,8 @@ internal sealed partial class PetWindow
         CancelIdleAnimation();
         if (reminderDialog != null) { reminderDialog.Activate(); return; }
         var dialog = new ReminderDialog(reminderEvents, SaveReminder, DeleteReminder, DateTime.Now, digits.FontSize,
-            reminderVisibleCount, SetReminderVisibleCount)
+            reminderVisibleCount, SetReminderVisibleCount,
+            delegate(DateTimeOffset now) { return reminderStore.RestorableEvents(reminderEvents, now, TimeZoneInfo.Local); }, RestoreReminder)
         {
             Owner = this,
             Topmost = Topmost
@@ -229,6 +231,15 @@ internal sealed partial class PetWindow
         };
         dialog.Show();
         ApplyLayer(true);
+    }
+
+    private string RestoreReminder(string id)
+    {
+        if (!reminderStore.TryRestore(reminderEvents, id, DateTimeOffset.UtcNow, TimeZoneInfo.Local))
+            return "恢复失败。" + reminderStore.SaveError;
+        if (settingsDialog != null) settingsDialog.RefreshReminderSummary();
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(CheckReminders));
+        return null;
     }
 
     /// <summary>计时设置框里展示的“下一条日程”摘要。</summary>

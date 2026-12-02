@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -11,7 +13,9 @@ internal sealed partial class ReminderDialog
     internal const int MaxVisibleCount = 10;
     private int visibleLimit;
     private StackPanel listPanel, allRows;
-    private Button overflowButton;
+    private Button overflowButton, completedButton;
+    private bool showingCompleted;
+    private string historyReadError;
     private ComboBox countPicker;
     private Window allWindow;
     private TextBlock historyError;
@@ -20,13 +24,13 @@ internal sealed partial class ReminderDialog
 
     internal void SetHistoryError(string message)
     {
-        historyError.Text = message == null ? "" : "日程历史暂未保存，将自动重试。" + message;
-        historyError.Visibility = message == null ? Visibility.Collapsed : Visibility.Visible;
+        historyError.Text = message == null ? historyReadError : "日程历史暂未保存，将自动重试。" + message;
+        historyError.Visibility = string.IsNullOrEmpty(historyError.Text) ? Visibility.Collapsed : Visibility.Visible;
     }
 
     internal void RefreshIfExpired(DateTimeOffset now)
     {
-        if (now >= nextEnd) RefreshListAt(now);
+        if (now >= nextEnd || historyReadError != null) RefreshListAt(now);
     }
 
 
@@ -69,8 +73,14 @@ internal sealed partial class ReminderDialog
         root.Children.Add(listPanel);
         overflowButton = new Button { HorizontalAlignment = HorizontalAlignment.Left, FontSize = 12,
             Padding = new Thickness(10, 4, 10, 4) };
-        overflowButton.Click += delegate { OpenAllEvents(); };
-        root.Children.Add(overflowButton);
+        overflowButton.Click += delegate { OpenEventList(false); };
+        var listActions = new WrapPanel();
+        listActions.Children.Add(overflowButton);
+        completedButton = new Button { FontSize = 12, Padding = new Thickness(10, 4, 10, 4),
+            ToolTip = "原定结束时间前，可以恢复误点完成的日程。" };
+        completedButton.Click += delegate { OpenEventList(true); };
+        listActions.Children.Add(completedButton);
+        root.Children.Add(listActions);
         LocationChanged += delegate { PositionAllEvents(); };
         SizeChanged += delegate { PositionAllEvents(); };
     }
@@ -80,10 +90,16 @@ internal sealed partial class ReminderDialog
     private void RefreshListAt(DateTimeOffset now)
     {
         var upcoming = events.Where(item => item.IsCurrent(now, TimeZoneInfo.Local)).OrderBy(item => item.LocalStart).ToList();
+        var completed = new List<ReminderEvent>();
+        historyReadError = null;
+        try { if (readRestorable != null) completed = readRestorable(now); }
+        catch (IOException ex) { historyReadError = "无法读取可恢复日程。" + ex.Message; }
+        catch (UnauthorizedAccessException ex) { historyReadError = "无法读取可恢复日程。" + ex.Message; }
+        SetHistoryError(null);
         expiryTimer.Stop();
-        nextEnd = upcoming.Select(item => ReminderSchedule.ToUtc(item.LocalEnd, TimeZoneInfo.Local))
+        nextEnd = upcoming.Concat(completed).Select(item => ReminderSchedule.ToUtc(item.LocalEnd, TimeZoneInfo.Local))
             .DefaultIfEmpty(DateTimeOffset.MaxValue).Min();
-        if (upcoming.Count > 0)
+        if (nextEnd != DateTimeOffset.MaxValue)
         {
             expiryTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1, Math.Min(TimeSpan.FromDays(1).TotalMilliseconds, (nextEnd - now).TotalMilliseconds)));
             expiryTimer.Start();
@@ -102,19 +118,25 @@ internal sealed partial class ReminderDialog
         int folded = upcoming.Count - visibleLimit;
         overflowButton.Visibility = folded > 0 ? Visibility.Visible : Visibility.Collapsed;
         overflowButton.Content = "另有 " + folded + " 项　查看全部日程 ›";
+        completedButton.Content = "可恢复的已完成日程（" + completed.Count + "）";
+        completedButton.Margin = new Thickness(folded > 0 ? 6 : 0, 0, 0, 0);
+        completedButton.Visibility = completed.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (allRows != null)
         {
             allRows.Children.Clear();
-            foreach (var evt in upcoming) allRows.Children.Add(BuildRow(evt));
-            if (upcoming.Count == 0) allWindow.Close();
+            var rows = showingCompleted ? completed : upcoming;
+            foreach (var evt in rows) allRows.Children.Add(BuildRow(evt));
+            if (rows.Count == 0) allWindow.Close();
         }
     }
 
-    private void OpenAllEvents()
+    private void OpenEventList(bool completed)
     {
-        if (allWindow != null) { allWindow.Activate(); return; }
+        if (allWindow != null && showingCompleted == completed) { allWindow.Activate(); return; }
+        if (allWindow != null) allWindow.Close();
+        showingCompleted = completed;
         allRows = new StackPanel { Margin = new Thickness(12, 8, 12, 10) };
-        var side = new Window { Title = "全部日程", Owner = this, Width = 360, SizeToContent = SizeToContent.Height,
+        var side = new Window { Title = completed ? "可恢复的已完成日程" : "全部日程", Owner = this, Width = 360, SizeToContent = SizeToContent.Height,
             ShowInTaskbar = false, Topmost = Topmost, ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.Manual };
         allWindow = side;
@@ -122,6 +144,7 @@ internal sealed partial class ReminderDialog
         side.Closed += delegate { allWindow = null; allRows = null; };
         side.SizeChanged += delegate { PositionAllEvents(); };
         RefreshList();
+        if (allWindow == null) return;
         PositionAllEvents();
         side.Show();
     }
@@ -164,6 +187,31 @@ internal sealed partial class ReminderDialog
         grid.Children.Add(text);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(buttons, 1);
+        if (evt.Status == ReminderStatus.Done)
+        {
+            var undo = new Button { Content = "恢复提醒", Padding = new Thickness(8, 3, 8, 3), FontSize = 11,
+                Margin = new Thickness(8, 0, 0, 0), ToolTip = "恢复这项日程的提醒安排" };
+            undo.Click += delegate
+            {
+                string failure = restore(evt.Id);
+                RefreshList();
+                if (failure != null) ShowError(failure);
+            };
+            buttons.Children.Add(undo);
+        }
+        else AddEditButtons(buttons, evt);
+        grid.Children.Add(buttons);
+        return new Border
+        {
+            Background = (Brush)FindResource("Surface"),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10, 7, 10, 7),
+            Child = grid
+        };
+    }
+
+    private void AddEditButtons(Panel buttons, ReminderEvent evt)
+    {
         var edit = new Button { Content = "编辑", Padding = new Thickness(8, 3, 8, 3), FontSize = 11, Margin = new Thickness(8, 0, 0, 0) };
         edit.Click += delegate { LoadEditor(evt); if (allWindow != null) allWindow.Close(); title.Focus(); };
         var remove = new Button { Content = "删除", Padding = new Thickness(8, 3, 8, 3), FontSize = 11, Margin = new Thickness(6, 0, 0, 0) };
@@ -177,14 +225,6 @@ internal sealed partial class ReminderDialog
         };
         buttons.Children.Add(edit);
         buttons.Children.Add(remove);
-        grid.Children.Add(buttons);
-        return new Border
-        {
-            Background = (Brush)FindResource("Surface"),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(10, 7, 10, 7),
-            Child = grid
-        };
     }
 
 }

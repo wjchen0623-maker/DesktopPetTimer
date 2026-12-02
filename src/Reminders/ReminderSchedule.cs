@@ -184,9 +184,9 @@ internal static class ReminderSchedule
                 occurrence.Detail = evt.LocalEnd > evt.LocalStart ? "这段时间的事，做完了就告诉我。" : "到点了，完成了就告诉我。";
                 break;
             case ReminderOccurrenceKind.Snooze:
-                occurrence.Heading = "稍后提醒";
+                occurrence.Heading = "再次提醒";
                 occurrence.Message = string.Format("{0} 要做的{1}完成了吗？", startClock, evt.Title);
-                occurrence.Detail = "你之前说稍后再提醒。";
+                occurrence.Detail = "按你的设置，再提醒你一次。";
                 break;
             default:
                 occurrence.Heading = "日程提醒";
@@ -269,6 +269,17 @@ internal static class ReminderSchedule
         evt.Status = ReminderStatus.Done;
         evt.Muted = true;
         evt.SnoozeUntilUtcTicks = 0;
+        evt.UpdatedUtcTicks = now.UtcTicks;
+    }
+
+    internal static void Restore(ReminderEvent evt, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        evt.Status = ReminderStatus.Pending;
+        evt.Muted = false;
+        evt.LastFiredUtcTicks = now.UtcTicks;
+        evt.LastAskUtcTicks = now.UtcTicks;
+        // 定点已过时补一次；重复提醒从恢复后的下一个原定时刻继续。
+        evt.SnoozeUntilUtcTicks = evt.Level == ReminderLevel.AtTime && ToUtc(evt.LocalRemindAt, zone) <= now ? now.UtcTicks : 0;
         evt.UpdatedUtcTicks = now.UtcTicks;
     }
 
