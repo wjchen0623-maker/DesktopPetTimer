@@ -55,6 +55,12 @@ internal sealed class ReminderDateTimeInput : Border
             {
                 e.Handled = true;
                 string value = e.Text.Normalize(NormalizationForm.FormKC);
+                if ((value == separator || (date && (value == "/" || value == "."))) &&
+                    box.SelectionLength != box.Text.Length && index + 1 < parts.Length)
+                {
+                    parts[index + 1].Focus();
+                    return;
+                }
                 if (!Digits(value) || box.Text.Length - box.SelectionLength + value.Length > digits) return;
                 int caret = box.SelectionStart + value.Length;
                 box.SelectedText = value;

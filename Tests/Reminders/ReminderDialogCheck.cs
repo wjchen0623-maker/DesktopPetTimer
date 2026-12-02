@@ -6,6 +6,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -147,6 +148,16 @@ internal static class ReminderDialogCheck
             Require(endHour.IsKeyboardFocused, "跨框切换至结束小时");
             Press(endHour, System.Windows.Input.Key.Left);
             Require(clockParts[1].IsKeyboardFocused, "向左回到开始分钟");
+            clockParts[0].Focus();
+            Type(clockParts[0], "９"); Type(clockParts[0], "：");
+            Require(clockParts[1].IsKeyboardFocused, "一位小时后也可键入中文冒号跳到分钟");
+            Type(clockParts[1], "０"); Type(clockParts[1], "７");
+            Require(((ReminderDateTimeInput)Get(dialog, "start")).Text == "9:07", "全角数字分段录入");
+            clockParts[1].RaiseEvent(new DataObjectPastingEventArgs(new DataObject(DataFormats.UnicodeText, "１５：００"), false, DataFormats.UnicodeText));
+            Require(((ReminderDateTimeInput)Get(dialog, "start")).Text == "15:00", "在分钟段粘贴完整中文时间");
+            var dateParts = Descendants(dateText).OfType<TextBox>().ToArray();
+            dateParts[2].Focus(); Press(dateParts[2], Key.Right);
+            Require(clockParts[0].IsKeyboardFocused, "日期与开始时刻也能用方向键跨框");
             TimeSpan pasted;
             Require(ReminderDialog.TryParseTime("１５：０６", out pasted) && pasted.Minutes == 6, "兼容全角时间");
             level.SelectedIndex = 2;
@@ -228,6 +239,13 @@ internal static class ReminderDialogCheck
             pet.Close();
             Pump(80);
         }
+    }
+
+    private static void Type(TextBox box, string text)
+    {
+        var composition = new TextComposition(InputManager.Current, box, text);
+        box.RaiseEvent(new TextCompositionEventArgs(Keyboard.PrimaryDevice, composition)
+            { RoutedEvent = TextCompositionManager.PreviewTextInputEvent });
     }
 
     private static void Press(TextBox box, System.Windows.Input.Key key)
