@@ -307,21 +307,23 @@ internal static class ChatCheck
         string folder = Path.Combine(root, "user-profile");
         var storage = new ChatStorage(folder);
         storage.SaveSettings(Config());
+        File.WriteAllText(Path.Combine(folder, "conversation-settings.json"), "{\"Persona\":\"旧设置保留性格\"}");
         var model = new ControlledModel();
         const string interest = "偏好纸质地图";
         const string update = "偏好电子地图";
         using (var session = new ChatSession(storage, model))
         {
-            session.SaveUserProfile(new ChatUserProfile { Interests = interest, Communication = "先看结论" });
-            Require(!(await CaptureSystemMessage(session, model)).Contains(interest),
-                "Saving a profile does not authorize the current conversation");
-            session.SetUserProfileEnabled(true);
-            session.SaveConversationPersona("独立性格");
             var context = await CaptureSystemMessage(session, model);
-            Require(context.Contains(interest) && context.Contains("独立性格"), "The authorized profile and persona are separate context inputs");
+            Require(session.CurrentOptions.UseUserProfile && context.Contains("旧设置保留性格") &&
+                !context.Contains("【用户确认的基础画像】"), "Legacy settings gain the default and an empty profile adds no context");
+            session.SaveUserProfile(new ChatUserProfile { Interests = interest, Communication = "先看结论" });
+            session.SaveConversationPersona("独立性格");
+            context = await CaptureSystemMessage(session, model);
+            Require(context.Contains(interest) && context.Contains("独立性格"), "The default profile and persona are separate context inputs");
             session.CreateConversation();
-            Require(!session.CurrentOptions.UseUserProfile && !(await CaptureSystemMessage(session, model)).Contains(interest),
-                "A new conversation starts without the profile");
+            Require(session.CurrentOptions.UseUserProfile && (await CaptureSystemMessage(session, model)).Contains(interest),
+                "A new conversation uses the current profile by default");
+            session.SetUserProfileEnabled(false);
             session.SaveUserProfile(new ChatUserProfile { Interests = update });
         }
         model = new ControlledModel();
@@ -334,7 +336,7 @@ internal static class ChatCheck
             session.SetUserProfileEnabled(false);
             Require(!(await CaptureSystemMessage(session, model)).Contains(update), "Disabling the profile takes effect on the next request");
         }
-        Console.WriteLine("PASS editable user profile, explicit conversation opt-in, persistence, corrections and revocation");
+        Console.WriteLine("PASS default-enabled user profile, legacy settings, per-conversation opt-out, persistence and corrections");
     }
 
     static async Task TestCharacterChatStorage()
@@ -362,8 +364,7 @@ internal static class ChatCheck
                 "Legacy history is preserved and newly imported characters share only the connection and profile source");
             string context = await CaptureSystemMessage(session, model);
             Require(context.Contains(character.Name) && context.Contains("测试角色用短句") && !context.Contains(config.Persona) &&
-                !context.Contains("称呼测试搭档"), "Role identity and default style are scoped and the profile starts disabled");
-            session.SetUserProfileEnabled(true);
+                context.Contains("称呼测试搭档"), "Role identity and style stay scoped when using the shared profile by default");
             session.Memory.Add("角色专用记忆", session.CurrentConversation.Id);
             context = await CaptureSystemMessage(session, model);
             Require(context.Contains("称呼测试搭档") && context.Contains("角色专用记忆") && legacy.Memory.Notes.Count == 0,
@@ -1075,7 +1076,9 @@ internal static class ChatCheck
         fullInput.Text = "默认对话留着的草稿";
         ClickButton(conversationWindow, "新建对话"); Pump(30);
         Require(picker.Items.Count == 2 && session.History.Count == 0 && fullInput.Text == "", "The window opens an empty second conversation");
-        Require(session.PrepareCurrentHistoryFolder() == Path.Combine(root, "ui", "conversations", session.CurrentConversation.Id),
+        string createdFolder = Path.Combine(root, "ui", "conversations", session.CurrentConversation.Id);
+        Require(Directory.Exists(createdFolder) && !File.Exists(Path.Combine(createdFolder, "history.json")) &&
+            session.PrepareCurrentHistoryFolder() == createdFolder,
             "The folder shortcut follows the selected conversation");
         ClickButton(conversationWindow, "重命名");
         ((TextBox)Get(conversationWindow, "conversationTitle")).Text = "研究笔记";
@@ -1091,11 +1094,11 @@ internal static class ChatCheck
         ((TextBox)Get(options, "preferredName")).Text = "搭档";
         ClickButton(options, "保存用户画像");
         var useProfile = (CheckBox)Get(options, "useProfile");
-        Require(!session.CurrentOptions.UseUserProfile && session.UserProfile.PreferredName == "搭档",
-            "Saving a profile from the window leaves its use disabled");
-        useProfile.IsChecked = true;
+        Require(session.CurrentOptions.UseUserProfile && session.UserProfile.PreferredName == "搭档",
+            "The profile saved from the window applies by default");
+        useProfile.IsChecked = false;
         useProfile.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Require(session.CurrentOptions.UseUserProfile, "The active conversation can authorize the profile from its settings");
+        Require(!session.CurrentOptions.UseUserProfile, "The active conversation can turn off the profile from its settings");
         ClickButton(conversationWindow, "返回聊天");
         ClickButton(conversationWindow, "共享记忆"); Pump(20);
         var memory = (ChatMemoryPanel)Get(conversationWindow, "memory");

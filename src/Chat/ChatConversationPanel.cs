@@ -38,7 +38,7 @@ internal sealed class ChatConversationPanel : ScrollViewer
             useProfile.IsChecked = session.CurrentOptions.UseUserProfile;
         };
         body.Children.Add(useProfile);
-        body.Children.Add(ChatUi.Hint("画像保存在本机，供你勾选的会话参考。已启用的会话会把它随普通消息发给模型。"));
+        body.Children.Add(ChatUi.Hint("会话默认使用用户画像，可在这里关闭。已填写的画像会随启用会话的普通消息发给模型。"));
         var editProfile = ChatUi.Button("编辑用户画像", ToggleProfile);
         editProfile.HorizontalAlignment = HorizontalAlignment.Left;
         body.Children.Add(editProfile);

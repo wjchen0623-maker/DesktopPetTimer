@@ -105,6 +105,8 @@ internal sealed class ChatConversationOptions
 {
     public string Persona { get; set; }
     public bool UseUserProfile { get; set; }
+
+    public ChatConversationOptions() { UseUserProfile = true; }
 }
 
 internal sealed class ChatMessage
@@ -295,7 +297,8 @@ internal sealed class ChatStorage
 
     internal ChatConversationOptions LoadConversationOptions(string id)
     {
-        var options = Read<ChatConversationOptions>(ConversationFile(id, "conversation-settings.json")) ?? new ChatConversationOptions();
+        string file = ConversationFile(id, "conversation-settings.json");
+        var options = Read<ChatConversationOptions>(file) ?? new ChatConversationOptions { UseUserProfile = !File.Exists(Path.Combine(root, file)) };
         if (string.IsNullOrWhiteSpace(options.Persona) || options.Persona.Length > ChatSettings.PersonaLimit) options.Persona = null;
         return options;
     }
