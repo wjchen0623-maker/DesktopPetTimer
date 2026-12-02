@@ -228,8 +228,7 @@ internal static class ReminderReliabilityCheck
             error = (string)args[1];
             return ok;
         };
-        double fontSize = ((TextBlock)Get(pet, "digits")).FontSize;
-        var dialog = new ReminderDialog(events, save, delegate { return false; }, DateTime.Now, fontSize) { Owner = pet };
+        var dialog = new ReminderDialog(events, save, delegate { return false; }, DateTime.Now) { Owner = pet };
         dialog.ShowActivated = false;
         dialog.Show();
         Pump(150);

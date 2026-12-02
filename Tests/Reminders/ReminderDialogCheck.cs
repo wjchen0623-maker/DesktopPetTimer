@@ -339,8 +339,27 @@ internal static class ReminderDialogCheck
                 Require(pet.SaveReminder(new ReminderEvent { Title = "列表事件" + i, LocalStart = day,
                     LocalEnd = day.AddHours(1), LocalRemindAt = day }, out error), "保存列表事件");
             }
+            Invoke(pet, "SetScalePercent", 20);
             Invoke(pet, "OpenReminders");
             var dialog = (ReminderDialog)Get(pet, "reminderDialog");
+            var lead = (TextBox)Get(dialog, "lead");
+            ((ComboBox)Get(dialog, "leadUnit")).SelectedIndex = 0;
+            lead.Text = ReminderEvent.MaxLeadMinutes.ToString();
+            var level = (ComboBox)Get(dialog, "level");
+            foreach (string field in new[] { "lead", "repeat", "dateText", "start", "end", "remind" })
+            {
+                if (field == "remind") level.SelectedIndex = 0;
+                dialog.UpdateLayout();
+                var control = (FrameworkElement)Get(dialog, field);
+                foreach (var box in new[] { control }.Concat(Descendants(control).OfType<FrameworkElement>()).OfType<TextBox>())
+                {
+                    var host = (ScrollViewer)box.Template.FindName("PART_ContentHost", box);
+                    Require(box.IsVisible && box.FontSize >= 18 && host.ViewportWidth > 0 &&
+                        host.ExtentWidth <= host.ViewportWidth + 0.5 && host.ExtentHeight <= host.ViewportHeight + 0.5,
+                        field + " 在最小桌宠尺寸下字号清晰，数字横向和纵向完整");
+                }
+            }
+            Invoke(dialog, "ResetEditor", DateTime.Now);
             var list = (StackPanel)Get(dialog, "listPanel");
             var more = (Button)Get(dialog, "overflowButton");
             Require(list.Children.Count == 3 && more.IsVisible, "五项中默认显示三项");

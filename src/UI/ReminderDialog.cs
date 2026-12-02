@@ -21,7 +21,7 @@ internal sealed partial class ReminderDialog : Window
     private readonly Func<List<ReminderStore.HistoryEntry>> readHistory;
     private readonly Func<string, string> restore;
     private readonly DateTime now;
-    private readonly double numberFontSize;
+    private const double NumberFontSize = 18;
     private readonly StackPanel leadRow;
     private readonly StackPanel askRow;
     private readonly StackPanel remindRow;
@@ -46,7 +46,7 @@ internal sealed partial class ReminderDialog : Window
     private readonly TextBlock error;
     private string editingId;
 
-    internal ReminderDialog(IList<ReminderEvent> events, ReminderSaveHandler save, Func<string, bool> delete, DateTime now, double timerFontSize = 0,
+    internal ReminderDialog(IList<ReminderEvent> events, ReminderSaveHandler save, Func<string, bool> delete, DateTime now,
         int visibleCount = DefaultVisibleCount, Func<int, bool> saveVisibleCount = null,
         Func<List<ReminderStore.HistoryEntry>> readHistory = null, Func<string, string> restore = null)
     {
@@ -56,7 +56,6 @@ internal sealed partial class ReminderDialog : Window
         this.readHistory = readHistory;
         this.restore = restore;
         this.now = now;
-        this.numberFontSize = timerFontSize > 0 ? timerFontSize : PetWindow.TimerFontSize;
 
         Title = "日程提醒";
         ShowInTaskbar = false;
@@ -114,7 +113,7 @@ internal sealed partial class ReminderDialog : Window
         var dateColumn = new StackPanel();
         dateColumn.Children.Add(Caption("日期", "年－月－日"));
         var dateInputs = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
-        dateText = new ReminderDateTimeInput(true, "事件日期", numberFontSize);
+        dateText = new ReminderDateTimeInput(true, "事件日期", NumberFontSize);
         DockPanel.SetDock(dateText, Dock.Left);
         dateInputs.Children.Add(dateText);
         var pick = new Button { Width = 34, Height = 34, Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(0), ToolTip = "打开日历选择日期" };
@@ -128,9 +127,9 @@ internal sealed partial class ReminderDialog : Window
         Grid.SetColumn(timeColumn, 2);
         timeColumn.Children.Add(Caption("时间", "结束早于开始按次日计算"));
         var timeInputs = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
-        start = new ReminderDateTimeInput(false, "开始时间", numberFontSize); DockPanel.SetDock(start, Dock.Left); timeInputs.Children.Add(start);
+        start = new ReminderDateTimeInput(false, "开始时间", NumberFontSize); DockPanel.SetDock(start, Dock.Left); timeInputs.Children.Add(start);
         timeInputs.Children.Add(new TextBlock { Text = " – ", VerticalAlignment = VerticalAlignment.Center });
-        end = new ReminderDateTimeInput(false, "结束时间", numberFontSize); timeInputs.Children.Add(end);
+        end = new ReminderDateTimeInput(false, "结束时间", NumberFontSize); timeInputs.Children.Add(end);
         timeColumn.Children.Add(timeInputs);
         dateRow.Children.Add(timeColumn);
         form.Children.Add(dateRow);
@@ -147,7 +146,7 @@ internal sealed partial class ReminderDialog : Window
 
         remindRow = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
         remindRow.Children.Add(Caption("提醒时刻", "默认跟随开始时间，可单独修改"));
-        remind = new ReminderDateTimeInput(false, "提醒时刻", numberFontSize);
+        remind = new ReminderDateTimeInput(false, "提醒时刻", NumberFontSize);
         remindRow.Children.Add(remind);
         form.Children.Add(remindRow);
         start.Follow(dateText);
@@ -174,6 +173,7 @@ internal sealed partial class ReminderDialog : Window
         leadInputs.Children.Add(new TextBlock { Text = "提前 ", VerticalAlignment = VerticalAlignment.Center });
         lead = NumberBox("2", "提前量");
         lead.MaxLength = 6;
+        lead.Width = 88;
         leadInputs.Children.Add(lead);
         leadUnit = new ComboBox { Width = 72, VerticalAlignment = VerticalAlignment.Center };
         foreach (string unit in new[] { "分钟", "小时", "天" }) leadUnit.Items.Add(unit);
@@ -251,7 +251,7 @@ internal sealed partial class ReminderDialog : Window
     {
         box.FontFamily = PetWindow.TimerFontFamily;
         box.FontWeight = FontWeights.Bold;
-        box.FontSize = numberFontSize;
+        box.FontSize = NumberFontSize;
         box.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "Ink");
     }
 

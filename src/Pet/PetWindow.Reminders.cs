@@ -213,7 +213,7 @@ internal sealed partial class PetWindow
     {
         CancelIdleAnimation();
         if (reminderDialog != null) { reminderDialog.Activate(); return; }
-        var dialog = new ReminderDialog(reminderEvents, SaveReminder, DeleteReminder, DateTime.Now, digits.FontSize,
+        var dialog = new ReminderDialog(reminderEvents, SaveReminder, DeleteReminder, DateTime.Now,
             reminderVisibleCount, SetReminderVisibleCount,
             reminderStore.HistoryForDisplay, RestoreReminder)
         {

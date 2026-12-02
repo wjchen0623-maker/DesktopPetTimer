@@ -189,7 +189,7 @@ internal sealed partial class ReminderDialog
         {
             Text = evt.RangeText() + " · " + evt.LevelText() + " · " + evt.StatusText(DateTime.Now),
             Foreground = (Brush)FindResource("Muted"),
-            FontSize = 11
+            FontSize = 12, TextWrapping = TextWrapping.Wrap
         });
         grid.Children.Add(text);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
