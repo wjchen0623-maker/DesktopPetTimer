@@ -279,10 +279,15 @@ internal sealed partial class PetWindow : Window
     private void SetAppearance(PetAppearance selected)
     {
         bool characterChanged = !ReferenceEquals(appearance.Character, selected.Character);
-        if (characterChanged && chat != null && chat.BackupBusy) return;
+        if (characterChanged && chat != null && chat.BackupBusy)
+        {
+            if (appearanceDialog != null) appearanceDialog.ReflectSelection(appearance, "请等当前备份或同步结束后再切换角色。");
+            return;
+        }
         CancelIdleAnimation();
         selected.Arrange(sprite, screen, digits, 280, 420, 10);
         appearance = selected;
+        if (appearanceDialog != null) appearanceDialog.ReflectSelection(selected);
         if (characterChanged)
         {
             if (settingsDialog != null) settingsDialog.ShowAlertEffects(selected.Character, CurrentAlertEffect);

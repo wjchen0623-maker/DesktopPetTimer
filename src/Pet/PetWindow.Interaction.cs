@@ -195,24 +195,31 @@ internal sealed partial class PetWindow
 
     private void OpenAppearance()
     {
+        if (appearanceDialog != null)
+        {
+            appearanceDialog.Activate();
+            return;
+        }
         if (chat != null && chat.BackupBusy)
         {
             DialogTheme.Message(this, "聊天", "请等当前备份或同步结束后再切换角色。");
             return;
         }
         CancelIdleAnimation();
-        if (appearanceDialog != null)
+        var dialog = new AppearanceDialog(appearance, SetAppearance,characters,startupEntrance,SetStartupEntrance)
         {
-            appearanceDialog.Activate();
-            return;
-        }
-        appearanceDialog = new AppearanceDialog(appearance, SetAppearance,characters,startupEntrance,SetStartupEntrance)
-        {
-            Owner = (Window)settingsDialog ?? this
+            Owner = this, Topmost = Topmost
         };
-        PetDialogPlacement.Place(appearanceDialog, ChatAnchor());
-        try { appearanceDialog.ShowDialog(); }
-        finally { appearanceDialog = null; ApplyLayer(); }
+        PetDialogPlacement.Place(dialog, ChatAnchor());
+        dialog.Closed += delegate
+        {
+            if (appearanceDialog == dialog) appearanceDialog = null;
+            ApplyLayer();
+        };
+        appearanceDialog = dialog;
+        try { dialog.Show(); }
+        catch { appearanceDialog = null; throw; }
+        AttachFollowPlacement(dialog);
     }
 
     private void OpenChat(bool configure)

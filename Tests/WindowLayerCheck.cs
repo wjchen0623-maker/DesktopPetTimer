@@ -45,8 +45,8 @@ internal static class WindowLayerCheck
             Call(pet, "OpenSettings"); dialog = (Window)Get(pet, "settingsDialog");
             if (kind == "appearance")
             {
-                dialog = new AppearanceDialog(PetAppearance.All[0], delegate { }) { Owner = dialog };
-                dialog.Show();
+                Call(pet, "OpenAppearance");
+                dialog = (Window)Get(pet, "appearanceDialog");
             }
         }
         else
@@ -65,7 +65,7 @@ internal static class WindowLayerCheck
             ShowInTaskbar = false, Background = Brushes.SlateGray };
         cover.Show(); cover.Activate(); Pump(60);
         // Explicit layer changes must include the entire owned tree, including a
-        // second-level appearance or model-settings window.
+        // sibling appearance window or a second-level model-settings window.
         stage = kind + "/" + top + ": toggle away";
         Call(pet, "SetLayer", !top); Pump(40); CheckGroup(pet, cover, !top);
         stage = kind + "/" + top + ": toggle back";

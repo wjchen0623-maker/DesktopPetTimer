@@ -237,14 +237,9 @@ internal static class CharacterPackCheck
 
     static void Gallery(PetWindow pet,Action<AppearanceDialog> run)
     {
-        Exception error = null;
-        pet.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate
-        {
-            var dialog = (AppearanceDialog)Get(pet,"appearanceDialog");
-            try { run(dialog); } catch (Exception e) { error=e; } finally { dialog.Close(); }
-        }));
         Call(pet,"OpenAppearance");
-        if (error != null) throw error;
+        var dialog = (AppearanceDialog)Get(pet,"appearanceDialog");
+        try { run(dialog); } finally { dialog.Close(); }
     }
 
     static void Fixture(string path,string name,bool invalid,string id = "reader", bool includeAlerts = true)

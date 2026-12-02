@@ -141,6 +141,7 @@ internal static class InteractionCheck
         Console.WriteLine("PASS modeless Start/Stop and unchanged countdown while converting a second click to chat");
 
         CheckWindowSwitching(pet, sprite, controller, wait);
+        CheckAppearanceInteraction(pet, sprite, controller, wait);
 
         var menu = sprite.ContextMenu;
         Click(sprite, 1); menu.PlacementTarget = sprite; menu.IsOpen = true; Pump(50);
@@ -161,6 +162,55 @@ internal static class InteractionCheck
         Console.WriteLine("PASS rendered menu, right-click cancellation, layer check and chat command");
         pet.Close(); Pump(30);
         Require(app.Windows.Count == 0, "Cleanup");
+    }
+
+    static void CheckAppearanceInteraction(PetWindow pet, Image sprite, ChatController controller, int wait)
+    {
+        var menu = sprite.ContextMenu;
+        var command = menu.Items.OfType<MenuItem>().Single(m => (string)m.Header == "形象与表情…");
+        bool blocked = false;
+        // A reintroduced ShowDialog would otherwise hang the check in its nested message loop.
+        pet.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(delegate
+        {
+            var open = (AppearanceDialog)Get(pet, "appearanceDialog");
+            if (open != null && !IsWindowEnabled(new WindowInteropHelper(pet).Handle))
+            { blocked = true; open.Close(); }
+        }));
+        command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(35);
+        var gallery = (AppearanceDialog)Get(pet, "appearanceDialog");
+        Require(!blocked && gallery != null && gallery.IsVisible && gallery.Owner == pet, "Gallery leaves the pet's native input enabled");
+        menu.IsOpen = true; Pump(30);
+        Require(menu.IsOpen && command.IsEnabled, "Pet menu reopens while the gallery stays visible");
+        menu.IsOpen = false;
+        command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Require(Get(pet, "appearanceDialog") == gallery, "Menu reuses the visible gallery");
+        Call(pet, "CancelClickGesture"); Click(sprite, 1); Pump(wait + 65);
+        var timer = (TimerDialog)Get(pet, "settingsDialog");
+        Require(timer != null && timer.IsVisible && gallery.IsVisible, "Single click opens the timer alongside the gallery");
+        Descendants(gallery).OfType<Button>().Single(b => (string)b.Content == "完成").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(!gallery.IsVisible && Get(pet, "appearanceDialog") == null && timer.IsVisible, "Done releases only the gallery");
+        ((Expander)Get(timer, "advanced")).IsExpanded = true; Pump(30);
+        Descendants(timer).OfType<Button>().Single(b => (string)b.Content == "形象与表情…").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        gallery = (AppearanceDialog)Get(pet, "appearanceDialog");
+        Require(gallery != null && gallery.IsVisible && gallery.Owner == pet, "Timer entry opens an independent gallery");
+        Call(pet, "CancelClickGesture"); Click(sprite, 1); Pump(35); Click(sprite, 2); Pump(wait + 40);
+        Require(Get(pet, "settingsDialog") == null && ((ChatBubbleWindow)Get(controller,"bubble")).IsVisible && gallery.IsVisible,
+            "Double click switches the timer to chat without closing its gallery");
+        var pose = PetAppearance.Find("portrait-happy");
+        CallResult(pet, "SetAppearance", pose); Pump(20);
+        Require(((ComboBox)Get(gallery,"expression")).SelectedItem == pose, "Open gallery follows external pose selection");
+        var session = (ChatSession)Get(controller, "session");
+        CallResult(session, "BeginBackup", false);
+        try
+        {
+            ((ComboBox)Get(gallery,"character")).SelectedItem = PetAppearance.All.First(p => p.Character != pose.Character).Character;
+            Require(Get(pet,"appearance") == pose && ((ComboBox)Get(gallery,"expression")).SelectedItem == pose,
+                "A busy backup preserves the active character and the gallery selection");
+        }
+        finally { Call(session,"EndBackup"); }
+        gallery.Close();
+        Call(controller, "Dismiss");
+        Console.WriteLine("PASS gallery from both entries, native input, repeated menu, single/double clicks, close/reopen and live selection");
     }
 
     static void CheckWindowSwitching(PetWindow pet, Image sprite, ChatController controller, int wait)

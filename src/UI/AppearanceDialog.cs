@@ -100,7 +100,8 @@ internal sealed class AppearanceDialog : Window
             };
             form.Children.Add(entry);
         }
-        var done = new Button { Content = "完成", IsCancel = true };
+        var done = new Button { Content = "完成" };
+        done.Click += delegate { Close(); };
         done.SetResourceReference(StyleProperty, "PrimaryButton");
         form.Children.Add(done);
         Populate(current);
@@ -134,6 +135,16 @@ internal sealed class AppearanceDialog : Window
         }
         finally { populating = false; }
     }
+    internal void ReflectSelection(PetAppearance look, string notice = null)
+    {
+        if (expression.SelectedItem != look)
+        {
+            Populate(look);
+            ShowPreview(look);
+        }
+        if (notice != null) Status(notice);
+    }
+
     private void Select(PetAppearance look) { Populate(look); ApplySelection(); }
     private void Status(string text)
     {

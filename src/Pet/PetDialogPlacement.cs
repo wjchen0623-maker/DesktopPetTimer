@@ -11,7 +11,7 @@ internal static class PetDialogPlacement
         room.Inflate(-8, -8);
         double width = Math.Min(dialog.Width, room.Width);
         double x = LeftNearPet(anchor.Body, room, width);
-        if (dialog is ReminderDialog)
+        if (dialog is ReminderDialog || dialog is AppearanceDialog)
         {
             // Keep a clickable strip of the timer exposed, in either opening order.
             // Derive both slots from the pet so activating a sibling never moves it.
