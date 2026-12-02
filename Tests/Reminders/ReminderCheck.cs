@@ -1,0 +1,354 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+/// <summary>
+/// 日程提醒的纯逻辑检查：用固定 UTC+8 时区和可控“当前时间”，
+/// 验证三档发生点、收到/稍后/完成语义、重启不重复与错过恢复。
+/// 不创建窗口、不读本地配置。
+/// </summary>
+internal static class ReminderCheck
+{
+    private static readonly TimeZoneInfo Zone = TimeZoneInfo.CreateCustomTimeZone("Test/UTC+8",
+        TimeSpan.FromHours(8), "UTC+8", "UTC+8");
+
+    [STAThread]
+    private static int Main()
+    {
+        try
+        {
+            AtTimeOnlyFiresOnce();
+            RepeatCadenceAndAcknowledge();
+            SnoozeCreatesOneNewPoint();
+            LongGapKeepsOnlyLatest();
+            DoneClosesFutureReminders();
+            AskAtEndSurvivesAcknowledge();
+            AskAtStart();
+            RestartDoesNotRepeat();
+            StoreRoundTrip();
+            DayMirror();
+            ChatHint();
+            ValidationRules();
+            SlotCapAndMidnight();
+            Console.WriteLine("All reminder scheduler checks passed.");
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error.ToString());
+            return 1;
+        }
+    }
+
+    private static ReminderEvent EventAt(DateTime start, DateTime end, ReminderLevel level)
+    {
+        var evt = new ReminderEvent
+        {
+            Title = "整理实验记录",
+            LocalStart = start,
+            LocalEnd = end,
+            Level = level,
+            LocalRemindAt = start,
+            LeadMinutes = 120,
+            RepeatMinutes = 30
+        };
+        return evt;
+    }
+
+    private static DateTime Local(int day, int hour, int minute)
+    {
+        return new DateTime(2026, 12, day, hour, minute, 0, DateTimeKind.Unspecified);
+    }
+
+    private static DateTimeOffset At(int day, int hour, int minute)
+    {
+        return new DateTimeOffset(2026, 12, day, hour, minute, 0, TimeSpan.FromHours(8));
+    }
+
+    private static void AtTimeOnlyFiresOnce()
+    {
+        ReminderEvent evt = EventAt(Local(2, 15, 0), Local(2, 16, 0), ReminderLevel.AtTime);
+        evt.LocalRemindAt = Local(2, 15, 0);
+        var list = new List<ReminderEvent> { evt };
+        Require(ReminderSchedule.Evaluate(list, At(2, 14, 59), Zone).Count == 0, "第一档：到点之前不提醒");
+        List<ReminderOccurrence> due = ReminderSchedule.Evaluate(list, At(2, 15, 0), Zone);
+        Require(due.Count == 1 && due[0].Kind == ReminderOccurrenceKind.Reminder, "第一档：到点提醒一次");
+        Require(due[0].Message.Contains("15:00") && due[0].Message.Contains("整理实验记录"), "第一档：提示包含提醒时刻与标题");
+        ReminderSchedule.MarkShown(evt, due[0], At(2, 15, 0));
+        Require(ReminderSchedule.Evaluate(list, At(2, 15, 1), Zone).Count == 0, "第一档：展示过不重复");
+        Console.WriteLine("PASS 第一档定点提醒只出现一次，并区分提醒时刻");
+    }
+
+    private static void RepeatCadenceAndAcknowledge()
+    {
+        ReminderEvent evt = EventAt(Local(2, 15, 0), Local(2, 16, 0), ReminderLevel.Repeat);
+        var list = new List<ReminderEvent> { evt };
+        IList<DateTimeOffset> slots = ReminderSchedule.ReminderSlots(evt, Zone);
+        Require(slots.Count == 6, "第二档：13:00–15:30 共 6 个提醒点，实际 " + slots.Count);
+        Require(slots[0] == At(2, 13, 0) && slots[5] == At(2, 15, 30), "第二档：首尾提醒点正确");
+
+        List<ReminderOccurrence> due = ReminderSchedule.Evaluate(list, At(2, 13, 0), Zone);
+        Require(due.Count == 1 && due[0].Kind == ReminderOccurrenceKind.Reminder, "第二档：提前量开始提醒");
+        MarkAll(evt, due, At(2, 13, 0));
+        Require(ReminderSchedule.Evaluate(list, At(2, 13, 10), Zone).Count == 0, "第二档：间隔未到不提醒");
+        due = ReminderSchedule.Evaluate(list, At(2, 13, 30), Zone);
+        Require(due.Count == 1, "第二档：间隔到点再次提醒");
+
+        ReminderSchedule.Acknowledge(evt, At(2, 13, 30));
+        MarkAll(evt, due, At(2, 13, 30));
+        Require(ReminderSchedule.Evaluate(list, At(2, 14, 0), Zone).Count == 0, "收到：停止本轮后续追提醒");
+        Console.WriteLine("PASS 第二档按提前量与间隔提醒，收到后停止追提醒");
+    }
+
+    private static void SnoozeCreatesOneNewPoint()
+    {
+        ReminderEvent evt = EventAt(Local(2, 15, 0), Local(2, 16, 0), ReminderLevel.Repeat);
+        var list = new List<ReminderEvent> { evt };
+        List<ReminderOccurrence> due = ReminderSchedule.Evaluate(list, At(2, 13, 0), Zone);
+        MarkAll(evt, due, At(2, 13, 0));
+        ReminderSchedule.Snooze(evt, At(2, 13, 5), 10);
+        ReminderEvent reloaded = RoundTrip(evt);
+        list = new List<ReminderEvent> { reloaded };
+        Require(ReminderSchedule.Evaluate(list, At(2, 13, 10), Zone).Count == 0, "稍后：还没到新的提醒点");
+        due = ReminderSchedule.Evaluate(list, At(2, 13, 15), Zone);
+        Require(due.Count == 1 && due[0].Kind == ReminderOccurrenceKind.Snooze, "稍后：到点显示一次稍后提醒");
+        MarkAll(reloaded, due, At(2, 13, 15));
+        Require(reloaded.SnoozeUntilUtcTicks == 0, "稍后：展示后清除一次性提醒点");
+        Require(ReminderSchedule.Evaluate(list, At(2, 13, 16), Zone).Count == 0, "稍后：同一点不重复");
+        Console.WriteLine("PASS 稍后提醒生成一个新的提醒点且不重复");
+    }
+
+    private static void LongGapKeepsOnlyLatest()
+    {
+        ReminderEvent evt = EventAt(Local(2, 15, 0), Local(2, 18, 0), ReminderLevel.Repeat);
+        var list = new List<ReminderEvent> { evt };
+        List<ReminderOccurrence> due = ReminderSchedule.Evaluate(list, At(2, 16, 45), Zone);
+        Require(due.Count == 1, "错过多个节点只补一条，实际 " + due.Count);
+        Require(due[0].Due == At(2, 16, 30), "补的是最近一条，实际 " + due[0].Due);
+        MarkAll(evt, due, At(2, 16, 45));
+        Require(ReminderSchedule.Evaluate(list, At(2, 16, 46), Zone).Count == 0, "补发后不连弹");
+        Console.WriteLine("PASS 休眠/关机恢复时每条事件只补最近一条提醒");
+    }
+
+    private static void DoneClosesFutureReminders()
+    {
+        ReminderEvent evt = EventAt(Local(2, 15, 0), Local(2, 18, 0), ReminderLevel.Repeat);
+        var list = new List<ReminderEvent> { evt };
+        ReminderSchedule.Complete(evt, At(2, 14, 0));
+        Require(ReminderSchedule.Evaluate(list, At(2, 15, 0), Zone).Count == 0, "已完成：关闭后续全部提醒");
+        Console.WriteLine("PASS 已完成关闭事件后续所有提醒");
+    }
+
+    private static void AskAtEndSurvivesAcknowledge()
+    {
+        ReminderEvent evt = EventAt(Local(2, 15, 0), Local(2, 16, 0), ReminderLevel.RepeatWithAsk);
+        evt.AskTiming = ReminderAskTiming.AtEnd;
+        var list = new List<ReminderEvent> { evt };
+
+        List<ReminderOccurrence> due = ReminderSchedule.Evaluate(list, At(2, 13, 0), Zone);
+        MarkAll(evt, due, At(2, 13, 0));
+        ReminderSchedule.Acknowledge(evt, At(2, 13, 1));
+        Require(ReminderSchedule.Evaluate(list, At(2, 14, 0), Zone).Count == 0, "第三档：收到后不再追提醒");
+        due = ReminderSchedule.Evaluate(list, At(2, 16, 0), Zone);
+        Require(due.Count == 1 && due[0].Kind == ReminderOccurrenceKind.Ask, "第三档：结束时仍会做完成询问");
+        Require(due[0].Message.Contains("完成了吗"), "第三档：问句文案可读");
+        MarkAll(evt, due, At(2, 16, 0));
+        Require(ReminderSchedule.Evaluate(list, At(2, 16, 1), Zone).Count == 0, "第三档：完成询问不重复");
+        Console.WriteLine("PASS 第三档结束后询问一次，收到不吞掉询问");
+    }
+
+    private static void AskAtStart()
+    {
+        ReminderEvent evt = EventAt(Local(2, 15, 0), Local(2, 16, 0), ReminderLevel.RepeatWithAsk);
+        evt.AskTiming = ReminderAskTiming.AtStart;
+        evt.LeadMinutes = 0;
+        var list = new List<ReminderEvent> { evt };
+        List<ReminderOccurrence> due = ReminderSchedule.Evaluate(list, At(2, 15, 0), Zone);
+        Require(due.Count == 1 && due[0].Kind == ReminderOccurrenceKind.Ask, "第三档：可选在开始时询问");
+        Console.WriteLine("PASS 第三档完成询问时机可选开始或结束");
+    }
+
+    private static void RestartDoesNotRepeat()
+    {
+        ReminderEvent evt = EventAt(Local(2, 15, 0), Local(2, 16, 0), ReminderLevel.Repeat);
+        var list = new List<ReminderEvent> { evt };
+        List<ReminderOccurrence> due = ReminderSchedule.Evaluate(list, At(2, 13, 30), Zone);
+        MarkAll(evt, due, At(2, 13, 30));
+        ReminderEvent restored = RoundTrip(evt);
+        var restarted = new List<ReminderEvent> { restored };
+        Require(ReminderSchedule.Evaluate(restarted, At(2, 13, 31), Zone).Count == 0, "重启后不重复已经展示的提醒");
+        due = ReminderSchedule.Evaluate(restarted, At(2, 14, 0), Zone);
+        Require(due.Count == 1, "重启后仍能按计划继续");
+        Console.WriteLine("PASS 提醒进度随事件持久化，重启不重复不丢失");
+    }
+
+    private static void ValidationRules()
+    {
+        var evt = EventAt(Local(2, 15, 0), Local(2, 14, 0), ReminderLevel.Repeat);
+        Require(evt.Validate(Local(2, 9, 0)) != null, "结束早于开始应被拒绝");
+        evt.LocalEnd = Local(3, 16, 0);
+        Require(evt.Validate(Local(2, 9, 0)) != null, "超过一天的事件应被拒绝");
+        evt.LocalEnd = Local(2, 16, 0);
+        Require(evt.Validate(Local(2, 9, 0)) == null, "合法事件通过校验");
+        evt.RepeatMinutes = 3000;
+        Require(evt.Validate(Local(2, 9, 0)) != null, "超出范围的间隔应被拒绝");
+        evt.RepeatMinutes = 30;
+        evt.Title = " ";
+        Require(evt.Validate(Local(2, 9, 0)) != null, "空标题应被拒绝");
+        Console.WriteLine("PASS 标题、时段与档位参数校验");
+    }
+
+    private static void SlotCapAndMidnight()
+    {
+        ReminderEvent evt = EventAt(Local(2, 23, 40), Local(3, 0, 20), ReminderLevel.Repeat);
+        evt.LeadMinutes = 120;
+        evt.RepeatMinutes = 5;
+        IList<DateTimeOffset> slots = ReminderSchedule.ReminderSlots(evt, Zone);
+        Require(slots.Count > 20, "跨午夜的时间段应连续生成提醒点");
+        Require(slots[0] == At(2, 21, 40), "跨午夜起点正确，实际 " + slots[0]);
+
+        evt = EventAt(Local(2, 8, 0), Local(2, 8, 1), ReminderLevel.Repeat);
+        evt.LeadMinutes = 2880;
+        evt.RepeatMinutes = 5;
+        slots = ReminderSchedule.ReminderSlots(evt, Zone);
+        Require(slots.Count <= ReminderSchedule.MaxSlotsPerEvent && slots[slots.Count - 1] == At(2, 8, 0),
+            "提前两天且每五分钟提醒，仍覆盖事件当天");
+        Console.WriteLine("PASS 跨午夜提醒连续，提醒点数量受上限保护");
+    }
+
+    private static void StoreRoundTrip()
+    {
+        string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "reminder-store-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var store = new ReminderStore(folder);
+            ReminderEvent evt = EventAt(Local(2, 15, 0), Local(2, 16, 0), ReminderLevel.RepeatWithAsk);
+            evt.Status = ReminderStatus.Pending;
+            evt.AskTiming = ReminderAskTiming.AtEnd;
+            evt.Muted = true;
+            evt.LastFiredUtcTicks = At(2, 13, 0).UtcTicks;
+            evt.LastAskUtcTicks = At(2, 16, 0).UtcTicks;
+            evt.SnoozeUntilUtcTicks = At(2, 13, 10).UtcTicks;
+            Require(store.TrySave(new[] { evt }), "存储写入成功");
+            List<ReminderEvent> loaded = store.Load();
+            Require(loaded.Count == 1, "存储读回一条事件");
+            ReminderEvent back = loaded[0];
+            Require(back.Id == evt.Id && back.Title == evt.Title, "标题和 ID 一致");
+            Require(back.LocalStart == evt.LocalStart && back.LocalEnd == evt.LocalEnd && back.LocalRemindAt == evt.LocalRemindAt, "本地日期时间一致");
+            Require(back.Level == evt.Level && back.AskTiming == evt.AskTiming && back.Muted == evt.Muted, "档位与询问时机一致");
+            Require(back.LastFiredUtcTicks == evt.LastFiredUtcTicks && back.LastAskUtcTicks == evt.LastAskUtcTicks &&
+                back.SnoozeUntilUtcTicks == evt.SnoozeUntilUtcTicks, "提醒进度一致");
+
+            File.WriteAllText(store.FilePath, "{ 这不是合法 JSON ");
+            Require(store.Load().Count == 0, "损坏文件返回空列表而不是抛异常");
+            Require(!File.Exists(store.FilePath), "损坏文件被移走");
+            Require(Directory.GetFiles(Path.GetDirectoryName(store.FilePath), "events.json.bad-*").Length == 1, "损坏文件保留为 .bad 备份");
+            Console.WriteLine("PASS 日程与提醒进度写入本地文件、重启可读，损坏文件被隔离");
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    private static void DayMirror()
+    {
+        string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "reminder-day-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var store = new ReminderStore(folder);
+            DateTime day1 = DateTime.Today.AddDays(2);
+            string date = day1.ToString("yyyy-MM-dd");
+            string nextDate = day1.AddDays(1).ToString("yyyy-MM-dd");
+            ReminderEvent late = EventAt(day1.AddHours(15), day1.AddHours(16), ReminderLevel.Repeat);
+            late.Title = "下午整理";
+            ReminderEvent early = EventAt(day1.AddHours(9), day1.AddHours(10), ReminderLevel.AtTime);
+            early.Title = "上午会议";
+            ReminderEvent next = EventAt(day1.AddDays(1).AddHours(10), day1.AddDays(1).AddHours(11), ReminderLevel.RepeatWithAsk);
+            next.Title = "次日事项";
+            Require(store.TrySave(new[] { late, early, next }), "写入事件与镜像");
+
+            string path = Path.Combine(store.DaysDirectory, date + ".txt");
+            Require(File.Exists(path), "按天生成 txt 镜像");
+            string text = File.ReadAllText(path);
+            Require(text.Contains(date), "镜像头部含日期");
+            Require(text.IndexOf("上午会议", StringComparison.Ordinal) < text.IndexOf("下午整理", StringComparison.Ordinal),
+                "镜像按时间从早到晚排列，不依赖写入顺序");
+            Require(text.Contains("第一档") && text.Contains("第二档"), "镜像包含档位说明");
+            Require(text.Contains("状态：待提醒"), "镜像包含状态");
+            Require(File.Exists(Path.Combine(store.DaysDirectory, nextDate + ".txt")), "不同日期分别成文件");
+
+            Require(store.TrySave(new[] { early }), "删除后重新写入 " + store.SaveError);
+            Require(!File.Exists(Path.Combine(store.DaysDirectory, nextDate + ".txt")), "没有事件的天不再保留 txt");
+            Require(text != File.ReadAllText(path), "镜像随事件变化更新");
+            var stale = new ReminderStore(folder);
+            stale.Load();
+            Require(store.TrySave(new[] { late }) && !stale.TrySave(new[] { early }), "拒绝覆盖另一实例已保存的修改");
+            string notes = Path.Combine(store.DaysDirectory, "notes.txt");
+            File.WriteAllText(notes, "keep");
+            Require(store.TrySave(new ReminderEvent[0]) && File.Exists(notes), "清空日程仅删除日期镜像");
+            Console.WriteLine("PASS 按天 txt 镜像：排序、档位、状态与清理");
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    private static void ChatHint()
+    {
+        ReminderEvent evt = EventAt(Local(2, 15, 0), Local(2, 16, 0), ReminderLevel.Repeat);
+        ReminderChatHint hint = ReminderSchedule.BuildChatHint(evt, At(2, 14, 40), Zone);
+        Require(hint != null, "临近日程可交给聊天");
+        Require(hint.Title == evt.Title && hint.EventId == evt.Id, "提示只带最少信息");
+        Require(hint.Greeting.Contains("15:00") && hint.Greeting.Contains("整理实验记录"), "固定句式包含时刻与标题");
+
+        hint = ReminderSchedule.BuildChatHint(evt, At(2, 12, 0), Zone);
+        Require(hint == null, "太远的日程不打扰聊天");
+        evt.Muted = true;
+        Require(ReminderSchedule.BuildChatHint(evt, At(2, 14, 40), Zone) == null, "已确认的日程不进入聊天");
+        evt.Muted = false;
+        evt.Status = ReminderStatus.Done;
+        Require(ReminderSchedule.BuildChatHint(evt, At(2, 14, 40), Zone) == null, "已完成的日程不进入聊天");
+
+        ReminderEvent running = EventAt(Local(2, 15, 0), Local(2, 16, 0), ReminderLevel.Repeat);
+        hint = ReminderSchedule.BuildChatHint(running, At(2, 15, 30), Zone);
+        Require(hint != null && hint.Greeting.Contains("时间到了"), "进行中的日程用进行中句式");
+        Console.WriteLine("PASS 聊天只读接口：临近才给、句式固定、已确认/完成不打扰");
+    }
+
+    private static void MarkAll(ReminderEvent evt, IEnumerable<ReminderOccurrence> due, DateTimeOffset now)
+    {
+        foreach (ReminderOccurrence occurrence in due) ReminderSchedule.MarkShown(evt, occurrence, now);
+    }
+
+    /// <summary>模拟写入本地存储再读回：只保留需要的字段。</summary>
+    private static ReminderEvent RoundTrip(ReminderEvent evt)
+    {
+        return new ReminderEvent
+        {
+            Id = evt.Id,
+            Title = evt.Title,
+            LocalStart = evt.LocalStart,
+            LocalEnd = evt.LocalEnd,
+            Level = evt.Level,
+            LocalRemindAt = evt.LocalRemindAt,
+            LeadMinutes = evt.LeadMinutes,
+            RepeatMinutes = evt.RepeatMinutes,
+            AskTiming = evt.AskTiming,
+            Status = evt.Status,
+            Muted = evt.Muted,
+            LastFiredUtcTicks = evt.LastFiredUtcTicks,
+            LastAskUtcTicks = evt.LastAskUtcTicks,
+            SnoozeUntilUtcTicks = evt.SnoozeUntilUtcTicks
+        };
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException("FAILED: " + message);
+    }
+}

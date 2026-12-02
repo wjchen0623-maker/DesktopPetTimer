@@ -1,0 +1,272 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Web.Script.Serialization;
+
+/// <summary>
+/// 日程与提醒进度单独持久化，和 preferences.txt、聊天记录分开。
+/// 写入采用“临时文件 + 替换”，读到损坏内容时隔离为 .bad 文件并返回空列表。
+/// </summary>
+internal sealed class ReminderStore
+{
+    internal const int MaxEvents = 200;
+    private const string TimeFormat = "yyyy-MM-dd HH:mm";
+    private readonly string directory;
+    private readonly string file;
+    private readonly string daysDirectory;
+    private string loadedJson;
+    private bool readFailed;
+
+    internal ReminderStore(string folder)
+    {
+        directory = Path.Combine(folder, "Reminders");
+        file = Path.Combine(directory, "events.json");
+        daysDirectory = Path.Combine(directory, "Days");
+    }
+
+    internal string FilePath { get { return file; } }
+
+    internal string DaysDirectory { get { return daysDirectory; } }
+    internal string SaveError { get; private set; }
+
+    internal List<ReminderEvent> Load()
+    {
+        readFailed = false;
+        var events = new List<ReminderEvent>();
+        try
+        {
+            loadedJson = File.ReadAllText(file, Encoding.UTF8);
+            ReminderDocument document = Json().Deserialize<ReminderDocument>(loadedJson);
+            if (document == null || document.Events == null) throw new ArgumentException("日程文件缺少 Events。");
+            if (document.Version != 1) throw new IOException("无法读取此版本的日程。");
+            foreach (ReminderRecord record in document.Events)
+            {
+                ReminderEvent evt = record == null ? null : record.ToEvent();
+                if (evt != null) events.Add(evt);
+            }
+        }
+        catch (FileNotFoundException) { loadedJson = null; }
+        catch (DirectoryNotFoundException) { loadedJson = null; }
+        catch (IOException) { readFailed = true; throw; }
+        catch (UnauthorizedAccessException) { readFailed = true; throw; }
+        catch (ArgumentException) { Quarantine(); }
+        catch (InvalidOperationException) { Quarantine(); }
+        return events;
+    }
+
+    internal bool TrySave(IEnumerable<ReminderEvent> events)
+    {
+        try
+        {
+            Directory.CreateDirectory(directory);
+            SaveError = null;
+            if (readFailed) { SaveError = "请检查日程文件的版本和读取权限，再重新打开桌宠。"; return false; }
+            using (var writeLock = new FileStream(file + ".lock", FileMode.OpenOrCreate,
+                FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose))
+            {
+                string current = File.Exists(file) ? File.ReadAllText(file, Encoding.UTF8) : null;
+                if (current != loadedJson) { SaveError = "其他实例已修改日程，请重新打开桌宠后再试。"; return false; }
+                return SaveLocked(events);
+            }
+        }
+        catch (IOException error) { SaveError = error.Message; }
+        catch (UnauthorizedAccessException error) { SaveError = error.Message; }
+        return false;
+    }
+
+    private bool SaveLocked(IEnumerable<ReminderEvent> events)
+    {
+        var document = new ReminderDocument { Version = 1, Events = new List<ReminderRecord>() };
+        if (events != null)
+            foreach (ReminderEvent evt in events.Where(item => item != null).Take(MaxEvents))
+                document.Events.Add(ReminderRecord.FromEvent(evt));
+        string json = Json().Serialize(document);
+        string temporary = file + ".tmp";
+        File.WriteAllText(temporary, json, new UTF8Encoding(false));
+        if (File.Exists(file)) File.Replace(temporary, file, null);
+        else File.Move(temporary, file);
+        loadedJson = json;
+        try { RefreshMirrors(events); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return true;
+    }
+
+    /// <summary>按天生成只读的 .txt 镜像，方便用户按天查看；权威数据仍是 events.json。</summary>
+    internal void RefreshMirrors(IEnumerable<ReminderEvent> events)
+    {
+        var byDay = new Dictionary<DateTime, List<ReminderEvent>>();
+        if (events != null)
+        {
+            foreach (ReminderEvent evt in events)
+            {
+                if (evt == null) continue;
+                DateTime day = evt.LocalStart.Date;
+                List<ReminderEvent> list;
+                if (!byDay.TryGetValue(day, out list)) { list = new List<ReminderEvent>(); byDay.Add(day, list); }
+                list.Add(evt);
+            }
+        }
+        if (byDay.Count == 0 && !Directory.Exists(daysDirectory)) return;
+        Directory.CreateDirectory(daysDirectory);
+        DateTime now = DateTime.Now;
+        foreach (KeyValuePair<DateTime, List<ReminderEvent>> pair in byDay)
+        {
+            string path = Path.Combine(daysDirectory, pair.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".txt");
+            File.WriteAllText(path, BuildDayText(pair.Value, pair.Key, now), new UTF8Encoding(false));
+        }
+        foreach (string existing in Directory.GetFiles(daysDirectory, "*.txt"))
+        {
+            DateTime day;
+            if (!DateTime.TryParseExact(Path.GetFileNameWithoutExtension(existing), "yyyy-MM-dd",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out day)) continue;
+            if (!byDay.ContainsKey(day.Date)) File.Delete(existing);
+        }
+    }
+
+    /// <summary>一天的人读文本：按时间从早到晚排列，不依赖写入顺序。</summary>
+    internal static string BuildDayText(IList<ReminderEvent> dayEvents, DateTime day, DateTime nowLocal)
+    {
+        var text = new StringBuilder();
+        text.Append(day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        text.Append("  ");
+        text.Append(day.ToString("dddd", CultureInfo.CurrentCulture));
+        text.Append("\r\n\r\n");
+        foreach (ReminderEvent evt in dayEvents.OrderBy(item => item.LocalStart))
+        {
+            text.Append(FormatRange(evt));
+            text.Append("  ");
+            text.Append(evt.Title);
+            text.Append("\r\n   ");
+            text.Append(LevelDetail(evt));
+            text.Append("  状态：");
+            text.Append(evt.StatusText(nowLocal));
+            text.Append("\r\n\r\n");
+        }
+        return text.ToString().TrimEnd('\r', '\n') + "\r\n";
+    }
+
+    private static string FormatRange(ReminderEvent evt)
+    {
+        string start = evt.LocalStart.ToString("H:mm", CultureInfo.CurrentCulture);
+        if (evt.LocalEnd <= evt.LocalStart) return start;
+        string end = evt.LocalEnd.ToString("H:mm", CultureInfo.CurrentCulture);
+        return evt.LocalEnd.Date == evt.LocalStart.Date ? start + "–" + end : start + "–次日 " + end;
+    }
+
+    private static string LevelDetail(ReminderEvent evt)
+    {
+        if (evt.Level == ReminderLevel.AtTime)
+            return "第一档（定点提醒 " + evt.LocalRemindAt.ToString("H:mm", CultureInfo.CurrentCulture) + "）";
+        string lead = evt.LeadMinutes > 0 ? "提前 " + evt.LeadMinutes + " 分钟" : "从开始时刻";
+        string text = (evt.Level == ReminderLevel.Repeat ? "第二档" : "第三档") + "（" + lead + "，每 " + evt.RepeatMinutes + " 分钟提醒";
+        if (evt.Level == ReminderLevel.RepeatWithAsk)
+            text += evt.AskTiming == ReminderAskTiming.AtStart ? "；开始时询问）" : "；结束时询问）";
+        else text += "）";
+        return text;
+    }
+
+    private void Quarantine()
+    {
+        try
+        {
+            if (File.Exists(file))
+                File.Move(file, file + ".bad-" + Guid.NewGuid().ToString("N"));
+            loadedJson = null;
+        }
+        catch (IOException) { readFailed = true; }
+        catch (UnauthorizedAccessException) { readFailed = true; }
+    }
+
+    private static JavaScriptSerializer Json()
+    {
+        return new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
+    }
+
+    internal sealed class ReminderDocument
+    {
+        public int Version { get; set; }
+        public List<ReminderRecord> Events { get; set; }
+    }
+
+    internal sealed class ReminderRecord
+    {
+        public string Id { get; set; }
+        public string Title { get; set; }
+        public string Start { get; set; }
+        public string End { get; set; }
+        public string RemindAt { get; set; }
+        public int Level { get; set; }
+        public int Status { get; set; }
+        public int AskTiming { get; set; }
+        public int Lead { get; set; }
+        public int Repeat { get; set; }
+        public bool Muted { get; set; }
+        public long LastFired { get; set; }
+        public long LastAsk { get; set; }
+        public long Snooze { get; set; }
+        public long Created { get; set; }
+        public long Updated { get; set; }
+
+        internal static ReminderRecord FromEvent(ReminderEvent evt)
+        {
+            return new ReminderRecord
+            {
+                Id = evt.Id,
+                Title = evt.Title,
+                Start = evt.LocalStart.ToString(TimeFormat, CultureInfo.InvariantCulture),
+                End = evt.LocalEnd.ToString(TimeFormat, CultureInfo.InvariantCulture),
+                RemindAt = evt.LocalRemindAt.ToString(TimeFormat, CultureInfo.InvariantCulture),
+                Level = (int)evt.Level,
+                Status = (int)evt.Status,
+                AskTiming = (int)evt.AskTiming,
+                Lead = evt.LeadMinutes,
+                Repeat = evt.RepeatMinutes,
+                Muted = evt.Muted,
+                LastFired = evt.LastFiredUtcTicks,
+                LastAsk = evt.LastAskUtcTicks,
+                Snooze = evt.SnoozeUntilUtcTicks,
+                Created = evt.CreatedUtcTicks,
+                Updated = evt.UpdatedUtcTicks
+            };
+        }
+
+        internal ReminderEvent ToEvent()
+        {
+            DateTime start, end, remindAt;
+            if (!DateTime.TryParseExact(Start, TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out start) ||
+                !DateTime.TryParseExact(End, TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out end) ||
+                !DateTime.TryParseExact(RemindAt, TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out remindAt))
+                return null;
+            if (string.IsNullOrWhiteSpace(Id)) return null;
+            if (string.IsNullOrWhiteSpace(Title) || end < start || (end - start).TotalDays > ReminderEvent.MaxDurationDays ||
+                Lead < 0 || Lead > ReminderEvent.MaxLeadMinutes || Repeat < 0 || Repeat > ReminderEvent.MaxRepeatMinutes ||
+                start < DateTime.MinValue.AddDays(3) || start > DateTime.MaxValue.AddDays(-2) ||
+                Snooze < 0 || Snooze > DateTime.MaxValue.Ticks) return null;
+            var evt = new ReminderEvent
+            {
+                Id = Id,
+                Title = Title ?? "",
+                LocalStart = start,
+                LocalEnd = end,
+                LocalRemindAt = remindAt,
+                LeadMinutes = Lead,
+                RepeatMinutes = Repeat,
+                Muted = Muted,
+                LastFiredUtcTicks = LastFired,
+                LastAskUtcTicks = LastAsk,
+                SnoozeUntilUtcTicks = Snooze,
+                CreatedUtcTicks = Created,
+                UpdatedUtcTicks = Updated
+            };
+            evt.Level = Level == 1 ? ReminderLevel.AtTime : Level == 2 ? ReminderLevel.Repeat :
+                Level == 3 ? ReminderLevel.RepeatWithAsk : ReminderLevel.AtTime;
+            evt.Status = Status == 1 ? ReminderStatus.Done : Status == 2 ? ReminderStatus.Cancelled : ReminderStatus.Pending;
+            evt.AskTiming = AskTiming == 0 ? ReminderAskTiming.AtStart : ReminderAskTiming.AtEnd;
+            return evt;
+        }
+    }
+}
