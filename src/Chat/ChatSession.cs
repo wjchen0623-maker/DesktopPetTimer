@@ -35,6 +35,7 @@ internal sealed class ChatSession : IDisposable
     internal ChatMemoryLibrary Memory { get; private set; }
     internal ChatStickerLibrary Stickers { get; private set; }
     internal ChatConversation CurrentConversation { get; private set; }
+    internal ChatConversationOptions CurrentOptions { get; private set; }
     internal IList<ChatConversation> Conversations { get; private set; }
     internal IList<ChatTurn> History { get { return historyView; } }
     internal bool Busy { get { return State == ChatState.Waiting; } }
@@ -56,6 +57,7 @@ internal sealed class ChatSession : IDisposable
         conversations = storage.LoadConversations();
         Conversations = conversations.AsReadOnly();
         CurrentConversation = FindConversation(storage.LoadActiveConversation()) ?? conversations[0];
+        CurrentOptions = storage.LoadConversationOptions(CurrentConversation.Id);
         history = storage.LoadHistory(CurrentConversation.Id);
         historyView = history.AsReadOnly();
         RestoreDraft(storage.LoadDraftState(CurrentConversation.Id));
@@ -113,6 +115,7 @@ internal sealed class ChatSession : IDisposable
 
     private void ActivateConversation(ChatConversation next, List<ChatTurn> nextHistory, ChatDraft nextDraft)
     {
+        var options = storage.LoadConversationOptions(next.Id);
         string notice = storage.Notice;
         try { storage.SaveActiveConversation(next.Id); }
         catch (IOException) { notice = "已切换对话，下次打开时可能无法恢复此选择。"; }
@@ -120,6 +123,7 @@ internal sealed class ChatSession : IDisposable
 
         if (Busy) CancelRequest();
         CurrentConversation = next;
+        CurrentOptions = options;
         history.Clear();
         history.AddRange(nextHistory);
         RestoreDraft(nextDraft);
@@ -135,6 +139,23 @@ internal sealed class ChatSession : IDisposable
         storage.SaveSettings(settings);
         Settings = settings.Snapshot();
         Notify();
+    }
+
+    internal void SaveConversationPersona(string persona)
+    {
+        persona = (persona ?? "").Trim();
+        if (persona.Length > ChatSettings.PersonaLimit) throw new ChatException("本对话的性格最多 4000 字。");
+        var options = new ChatConversationOptions { Persona = persona.Length == 0 ? null : persona };
+        storage.SaveConversationOptions(CurrentConversation.Id, options);
+        CurrentOptions = options;
+        Notify();
+    }
+
+    private ChatSettings ConversationSettings()
+    {
+        var settings = Settings.Snapshot();
+        if (CurrentOptions.Persona != null) settings.Persona = CurrentOptions.Persona;
+        return settings;
     }
 
     internal async Task<int> ExportBackupAsync(string path)
@@ -234,11 +255,13 @@ internal sealed class ChatSession : IDisposable
             var updated = storage.LoadConversations();
             var next = updated.Find(item => item.Id == selected) ?? updated[0];
             var updatedHistory = reloadHistory ? storage.LoadHistory(next.Id) : null;
+            var options = next.Id == selected ? CurrentOptions : storage.LoadConversationOptions(next.Id);
             var stickers = new ChatStickerLibrary(storage);
             conversations.Clear();
             conversations.AddRange(updated);
             Conversations = conversations.AsReadOnly();
             CurrentConversation = next;
+            CurrentOptions = options;
             Stickers = stickers;
             if (reloadHistory)
             {
@@ -280,7 +303,7 @@ internal sealed class ChatSession : IDisposable
 
     internal async Task<string> GenerateOpeningAsync(ChatTopic topic, CancellationToken cancellation)
     {
-        ChatSettings settings = Settings.Snapshot();
+        ChatSettings settings = ConversationSettings();
         if (disposed || Busy || BackupBusy || !settings.Proactive.Enabled || !settings.Proactive.Includes(topic.Id) ||
             cancellation.IsCancellationRequested) return null;
         try
@@ -331,7 +354,7 @@ internal sealed class ChatSession : IDisposable
         LastInputStickerId = stickerId;
         Reply = Error = ErrorSummary = "";
         ReplyStickerId = null;
-        ChatSettings settings = Settings.Snapshot();
+        ChatSettings settings = ConversationSettings();
         try
         {
             if (text.Length > 4000) throw new ChatException("单次输入最多 4000 字，请缩短后发送。");

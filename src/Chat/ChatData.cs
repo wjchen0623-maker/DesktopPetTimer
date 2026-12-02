@@ -10,6 +10,7 @@ using System.Web.Script.Serialization;
 internal sealed class ChatSettings
 {
     internal const string CharacterName = "火花";
+    internal const int PersonaLimit = 4000;
     internal const string LegacyDefaultPersona = "你是桌宠甜梦。性格活泼、调皮但体贴，称呼用户为‘搭档’。日常聊天回复一至三句；用户认真求助时收起玩笑，清楚、认真地回答。";
     internal const string DefaultPersona = "你是桌宠火花（Sparxie），使用‘甜梦电波’形象。性格活泼、调皮但体贴，称呼用户为‘搭档’。日常聊天回复一至三句；用户认真求助时收起玩笑，清楚、认真地回答。";
     public string ServiceUrl { get; set; }
@@ -63,7 +64,7 @@ internal sealed class ChatSettings
         if (connection && string.IsNullOrWhiteSpace(Model)) throw new ChatException("请先在聊天设置中填写或选择模型名称。");
         if (connection && !Endpoint(false).IsLoopback && string.IsNullOrWhiteSpace(ApiKey))
             throw new ChatException("请先在聊天设置中填写 API Key。");
-        if (string.IsNullOrWhiteSpace(Persona) || Persona.Length > 4000) throw new ChatException("人物性格需要填写，最多 4000 字。");
+        if (string.IsNullOrWhiteSpace(Persona) || Persona.Length > PersonaLimit) throw new ChatException("人物性格需要填写，最多 4000 字。");
         if (HistoryRounds < 0 || HistoryRounds > 20) throw new ChatException("携带历史的轮数应为 0–20。");
         if (AutoHideSeconds < 0 || AutoHideSeconds > 600) throw new ChatException("气泡停留时间应为 0–600 秒；0 表示常驻。");
         if (TimeoutSeconds < 10 || TimeoutSeconds > 180) throw new ChatException("请求超时应为 10–180 秒。");
@@ -98,6 +99,11 @@ internal sealed class ChatConversation
     public string Title { get; private set; }
 
     internal ChatConversation(string id, string title) { Id = id; Title = title; }
+}
+
+internal sealed class ChatConversationOptions
+{
+    public string Persona { get; set; }
 }
 
 internal sealed class ChatMessage
@@ -280,6 +286,18 @@ internal sealed class ChatStorage
 
     internal string LoadActiveConversation() { return Read<string>("active-conversation.json"); }
     internal void SaveActiveConversation(string id) { Write("active-conversation.json", Json().Serialize(id)); }
+
+    internal ChatConversationOptions LoadConversationOptions(string id)
+    {
+        var options = Read<ChatConversationOptions>(ConversationFile(id, "conversation-settings.json")) ?? new ChatConversationOptions();
+        if (string.IsNullOrWhiteSpace(options.Persona) || options.Persona.Length > ChatSettings.PersonaLimit) options.Persona = null;
+        return options;
+    }
+
+    internal void SaveConversationOptions(string id, ChatConversationOptions options)
+    {
+        Write(ConversationFile(id, "conversation-settings.json"), Json().Serialize(options));
+    }
 
     internal List<ChatMemoryNote> LoadMemory()
     {

@@ -16,13 +16,14 @@ internal sealed class ChatWindow : Window
     private readonly ChatTranscriptView messages;
     private readonly ScrollViewer scroll;
     private readonly ChatMemoryPanel memory;
+    private readonly ChatConversationPanel conversationOptions;
     private readonly ChatStickerPicker stickers;
     private readonly ComboBox conversations;
     private readonly DockPanel renameRow;
     private readonly StackPanel body, backupPanel;
     private readonly TextBox input, conversationTitle;
     private readonly TextBlock status, backupFeedback;
-    private readonly Button send, stop, retry, memoryButton, backupButton;
+    private readonly Button send, stop, retry, memoryButton, optionsButton, backupButton;
     private readonly DispatcherTimer draftSave = new DispatcherTimer();
     private bool syncing, syncingConversations;
 
@@ -42,8 +43,10 @@ internal sealed class ChatWindow : Window
         toolbar.Children.Add(ChatUi.Button("聊天设置", settings));
         toolbar.Children.Add(ChatUi.Button("切换气泡", bubbles));
         toolbar.Children.Add(ChatUi.Button("清空本对话", Clear));
-        memoryButton = ChatUi.Button("共享记忆", ToggleMemory);
+        memoryButton = ChatUi.Button("共享记忆", delegate { ToggleConversationPanel(memory); });
         toolbar.Children.Add(memoryButton);
+        optionsButton = ChatUi.Button("会话设置", delegate { ToggleConversationPanel(conversationOptions); });
+        toolbar.Children.Add(optionsButton);
         backupButton = ChatUi.Button("备份与恢复", delegate
         {
             backupPanel.Visibility = backupPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
@@ -108,6 +111,8 @@ internal sealed class ChatWindow : Window
         body.Children.Add(scroll);
         memory = new ChatMemoryPanel(session.Memory) { Height = scroll.Height, Visibility = Visibility.Collapsed };
         body.Children.Add(memory);
+        conversationOptions = new ChatConversationPanel(session) { Height = scroll.Height, Visibility = Visibility.Collapsed };
+        body.Children.Add(conversationOptions);
         status = ChatUi.Hint("");
         body.Children.Add(status);
         input = ChatUi.Input(session.Draft, true, 82);
@@ -142,7 +147,7 @@ internal sealed class ChatWindow : Window
         RefreshConversationPicker();
         body.IsEnabled = !session.BackupBusy;
         backupButton.IsEnabled = backupPanel.IsEnabled = !session.Busy;
-        if (memory.Visibility == Visibility.Visible) memory.ShowFor(session.CurrentConversation.Id);
+        RefreshConversationPanel();
         bool contentChanged = messages.Refresh(session);
         status.Text = session.Busy ? ChatSettings.CharacterName + "正在想…" : session.State == ChatState.Error ? session.Error :
             session.State == ChatState.Cancelled ? "已停止。可以修改输入后再发送。" : session.Notice ?? "";
@@ -231,13 +236,23 @@ internal sealed class ChatWindow : Window
         catch (NotSupportedException) { backupFeedback.Text = formatError; }
     }
 
-    private void ToggleMemory()
+    private void ToggleConversationPanel(FrameworkElement panel)
     {
-        bool showMemory = memory.Visibility != Visibility.Visible;
-        if (showMemory) memory.ShowFor(session.CurrentConversation.Id);
+        bool show = panel.Visibility != Visibility.Visible;
+        bool showMemory = show && ReferenceEquals(panel, memory);
+        bool showOptions = show && ReferenceEquals(panel, conversationOptions);
         memory.Visibility = showMemory ? Visibility.Visible : Visibility.Collapsed;
-        scroll.Visibility = showMemory ? Visibility.Collapsed : Visibility.Visible;
+        conversationOptions.Visibility = showOptions ? Visibility.Visible : Visibility.Collapsed;
+        scroll.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
         memoryButton.Content = showMemory ? "返回聊天" : "共享记忆";
+        optionsButton.Content = showOptions ? "返回聊天" : "会话设置";
+        RefreshConversationPanel();
+    }
+
+    private void RefreshConversationPanel()
+    {
+        if (memory.Visibility == Visibility.Visible) memory.ShowFor(session.CurrentConversation.Id, session.Conversations);
+        if (conversationOptions.Visibility == Visibility.Visible) conversationOptions.ShowCurrent();
     }
 
     private void RefreshConversationPicker()

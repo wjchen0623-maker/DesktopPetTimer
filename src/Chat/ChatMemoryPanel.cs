@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -7,9 +9,11 @@ internal sealed class ChatMemoryPanel : ScrollViewer
 {
     private readonly ChatMemoryLibrary library;
     private readonly TextBox editor;
+    private readonly ComboBox source;
     private readonly StackPanel entries;
     private readonly TextBlock feedback;
     private string conversationId;
+    private IList<ChatConversation> catalog;
 
     internal ChatMemoryPanel(ChatMemoryLibrary library)
     {
@@ -32,27 +36,39 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         System.Windows.Automation.AutomationProperties.SetName(editor, "新记忆内容");
         addRow.Children.Add(editor);
         body.Children.Add(addRow);
+        body.Children.Add(ChatUi.Hint("选择已有会话，可查看那里用过的记忆。只勾选本会话需要的条目。"));
+        source = new ComboBox { DisplayMemberPath = "Title" };
+        System.Windows.Automation.AutomationProperties.SetName(source, "记忆来源");
+        body.Children.Add(source);
         feedback = ChatUi.Hint("");
         feedback.SetResourceReference(TextBlock.ForegroundProperty, "Error");
         feedback.Visibility = Visibility.Collapsed;
         body.Children.Add(feedback);
         entries = new StackPanel();
         body.Children.Add(entries);
+        source.SelectionChanged += delegate { RefreshNotes(); };
     }
 
-    internal void ShowFor(string id)
+    internal void ShowFor(string id, IList<ChatConversation> conversations)
     {
-        if (conversationId == id) return;
+        if (conversationId == id && ReferenceEquals(catalog, conversations)) return;
         conversationId = id;
+        catalog = conversations;
+        var previous = source.SelectedItem as ChatConversation;
+        var sources = new[] { new ChatConversation(null, "全部记忆") }.Concat(conversations.Where(item => item.Id != id)).ToArray();
+        source.ItemsSource = sources;
+        source.SelectedItem = sources.FirstOrDefault(item => item.Id == (previous == null ? null : previous.Id)) ?? sources[0];
         feedback.Visibility = Visibility.Collapsed;
-        RefreshNotes();
     }
 
     private void RefreshNotes()
     {
         entries.Children.Clear();
-        if (library.Notes.Count == 0) entries.Children.Add(ChatUi.Hint("添加一条希望火花记住的信息。"));
-        foreach (var note in library.Notes)
+        var selected = source.SelectedItem as ChatConversation;
+        string from = selected == null ? null : selected.Id;
+        var notes = from == null ? library.Notes : library.Notes.Where(note => note.IsEnabled(from)).ToList();
+        if (notes.Count == 0) entries.Children.Add(ChatUi.Hint(from == null ? "添加一条希望桌宠记住的信息。" : "这个会话还没有启用记忆。"));
+        foreach (var note in notes)
         {
             var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
             var delete = ChatUi.Button("删除", delegate { Remove(note.Id); });
@@ -80,7 +96,8 @@ internal sealed class ChatMemoryPanel : ScrollViewer
     {
         if (!TryUpdate(delegate { library.Add(editor.Text, useInConversation); })) return;
         editor.Clear();
-        RefreshNotes();
+        if (source.SelectedIndex > 0) source.SelectedIndex = 0;
+        else RefreshNotes();
     }
 
     private void Remove(string id)

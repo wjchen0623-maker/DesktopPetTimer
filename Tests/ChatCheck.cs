@@ -38,6 +38,7 @@ internal static class ChatCheck
             Await(TestHttp());
             Await(TestSession());
             Await(TestConversations());
+            Await(TestConversationPersonas());
             Await(TestSharedMemory());
             Await(TestLongHistoryMemory());
             Await(TestStickers());
@@ -261,6 +262,41 @@ internal static class ChatCheck
                 session.Draft == "这段草稿还没有存下", "A failed draft write leaves the original conversation and input intact");
         }
         Console.WriteLine("PASS conversation isolation, old-file compatibility, draft and selection persistence, cancellation and write-failure safety");
+    }
+
+    static async Task TestConversationPersonas()
+    {
+        var folder = Path.Combine(root, "conversation-personas");
+        var storage = new ChatStorage(folder);
+        var config = Config();
+        const string common = "全局默认说话风格";
+        const string custom = "研究对话使用简洁语气";
+        config.Persona = common;
+        storage.SaveSettings(config);
+        var fake = new ControlledModel();
+        string second;
+        using (var session = new ChatSession(storage, fake))
+        {
+            Require((await CaptureSystemMessage(session, fake)).Contains(common), "Legacy conversations use the saved default persona");
+            session.CreateConversation();
+            second = session.CurrentConversation.Id;
+            session.SaveConversationPersona(custom);
+            string context = await CaptureSystemMessage(session, fake);
+            Require(context.Contains(custom) && !context.Contains(common) && session.Settings.Persona == common,
+                "The current conversation overrides the request without changing model settings");
+            session.SwitchConversation(ChatStorage.DefaultConversationId);
+            Require(!(await CaptureSystemMessage(session, fake)).Contains(custom), "Other conversations retain their own persona");
+            session.SwitchConversation(second);
+        }
+        fake = new ControlledModel();
+        using (var session = new ChatSession(new ChatStorage(folder), fake))
+        {
+            Require(session.CurrentConversation.Id == second && (await CaptureSystemMessage(session, fake)).Contains(custom),
+                "The conversation persona survives restart");
+            session.SaveConversationPersona(null);
+            Require((await CaptureSystemMessage(session, fake)).Contains(common), "Clearing an override restores the default");
+        }
+        Console.WriteLine("PASS conversation persona override, old defaults, scope, restart and reset");
     }
 
     static async Task TestSharedMemory()
@@ -945,6 +981,12 @@ internal static class ChatCheck
         ClickButton(conversationWindow, "保存名称"); Pump(20);
         Require(((ChatConversation)picker.SelectedItem).Title == "研究笔记", "The picker displays the saved conversation title");
         SaveImage(conversationWindow, "chat-conversations.png");
+        ClickButton(conversationWindow, "会话设置"); Pump(20);
+        var options = (ChatConversationPanel)Get(conversationWindow, "conversationOptions");
+        ((TextBox)Get(options, "persona")).Text = "给研究笔记用的问题式语气";
+        ClickButton(options, "保存性格"); Pump(20);
+        Require(session.CurrentOptions.Persona == "给研究笔记用的问题式语气", "The full window saves persona for the active conversation");
+        ClickButton(conversationWindow, "返回聊天");
         ClickButton(conversationWindow, "共享记忆"); Pump(20);
         var memory = (ChatMemoryPanel)Get(conversationWindow, "memory");
         ((TextBox)Get(memory, "editor")).Text = "讨论实验时先看对照组。";
@@ -957,6 +999,14 @@ internal static class ChatCheck
         picker.SelectedIndex = 0; Pump(30);
         Require(LogicalDescendants(memory).OfType<CheckBox>().Single().IsChecked == false, "The memory panel follows the new conversation's permissions");
         Require(fullInput.Text == "默认对话留着的草稿" && session.History.Count == 3, "The picker restores the previous conversation");
+        var sources = (ComboBox)Get(memory, "source");
+        sources.SelectedIndex = 1;
+        var inherited = LogicalDescendants(memory).OfType<CheckBox>().Single();
+        inherited.IsChecked = true;
+        inherited.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(session.Memory.ForConversation(ChatStorage.DefaultConversationId).Contains("讨论实验时先看对照组。"),
+            "A memory can be selected from a named conversation and enabled in the current one");
+        sources.SelectedIndex = 0;
         picker.SelectedIndex = 1; Pump(20);
         Require(LogicalDescendants(memory).OfType<CheckBox>().Single().IsChecked == true, "Selecting the original conversation restores its checkmark");
         ((TextBox)Get(memory, "editor")).Text = "闲聊时称我为搭档。";
