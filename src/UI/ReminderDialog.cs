@@ -36,6 +36,8 @@ internal sealed partial class ReminderDialog : Window
     private readonly ComboBox leadUnit;
     private readonly TextBox lead;
     private readonly TextBox repeat;
+    private readonly TextBlock repeatUnit;
+    private string minuteInterval = "30", dayInterval = "1";
     private readonly ComboBox level;
     private readonly ComboBox ask;
     private readonly TextBlock error;
@@ -161,7 +163,18 @@ internal sealed partial class ReminderDialog : Window
         leadInputs.Children.Add(new TextBlock { Text = "，每 ", VerticalAlignment = VerticalAlignment.Center });
         repeat = NumberBox("30", "重复间隔（分钟）");
         leadInputs.Children.Add(repeat);
-        leadInputs.Children.Add(new TextBlock { Text = " 分钟提醒", VerticalAlignment = VerticalAlignment.Center });
+        repeatUnit = new TextBlock { Text = " 分钟提醒", VerticalAlignment = VerticalAlignment.Center };
+        leadInputs.Children.Add(repeatUnit);
+        leadUnit.SelectionChanged += delegate(object sender, SelectionChangedEventArgs args)
+        {
+            bool wasDays = args.RemovedItems.Contains("天");
+            if (wasDays == DailyInterval) return;
+            if (wasDays) dayInterval = repeat.Text; else minuteInterval = repeat.Text;
+            repeat.Text = DailyInterval ? dayInterval : minuteInterval;
+            string unit = DailyInterval ? "天" : "分钟";
+            repeatUnit.Text = " " + unit + "提醒";
+            System.Windows.Automation.AutomationProperties.SetName(repeat, "重复间隔（" + unit + "）");
+        };
         leadRow.Children.Add(leadInputs);
         form.Children.Add(leadRow);
 
@@ -402,8 +415,7 @@ internal sealed partial class ReminderDialog : Window
         end.Text = evt.LocalEnd.ToString("H:mm", CultureInfo.CurrentCulture);
         remind.Text = evt.LocalRemindAt.ToString("H:mm", CultureInfo.CurrentCulture);
         level.SelectedIndex = (int)evt.Level - 1;
-        SetLead(evt.LeadMinutes);
-        repeat.Text = evt.RepeatMinutes.ToString(CultureInfo.InvariantCulture);
+        SetIntervals(evt.LeadMinutes, evt.RepeatMinutes);
         ask.SelectedIndex = evt.AskTiming == ReminderAskTiming.AtStart ? 1 : 0;
         error.Visibility = Visibility.Collapsed;
         SyncLevelRows();
@@ -421,20 +433,23 @@ internal sealed partial class ReminderDialog : Window
         end.Text = endHour.ToString("00", CultureInfo.InvariantCulture) + ":00";
         remind.Text = "";
         level.SelectedIndex = 1;
-        SetLead(120);
-        repeat.Text = "30";
+        SetIntervals(120, 30);
         ask.SelectedIndex = 0;
         error.Visibility = Visibility.Collapsed;
         SyncLevelRows();
     }
 
-    private int LeadFactor { get { return leadUnit.SelectedIndex == 2 ? 1440 : leadUnit.SelectedIndex == 1 ? 60 : 1; } }
+    private bool DailyInterval { get { return leadUnit.SelectedIndex == 2; } }
+    private int LeadFactor { get { return DailyInterval ? ReminderEvent.MinutesPerDay : leadUnit.SelectedIndex == 1 ? 60 : 1; } }
 
-    private void SetLead(int minutes)
+    private void SetIntervals(int minutes, int interval)
     {
-        leadUnit.SelectedIndex = minutes > 0 && minutes % 1440 == 0 ? 2 :
+        leadUnit.SelectedIndex = ReminderEvent.IsDayInterval(interval) ? 2 :
             minutes > 0 && minutes % 60 == 0 ? 1 : 0;
         lead.Text = (minutes / LeadFactor).ToString(CultureInfo.InvariantCulture);
+        minuteInterval = DailyInterval ? "30" : interval.ToString(CultureInfo.InvariantCulture);
+        dayInterval = DailyInterval ? (interval / ReminderEvent.MinutesPerDay).ToString(CultureInfo.InvariantCulture) : "1";
+        repeat.Text = DailyInterval ? dayInterval : minuteInterval;
     }
 
     private void Commit()
@@ -456,6 +471,14 @@ internal sealed partial class ReminderDialog : Window
             if (leadValue < 0 || leadValue > ReminderEvent.MaxLeadMinutes / LeadFactor)
             { ShowError("最多可提前 " + ReminderEvent.MaxLeadDays + " 天，请检查数值和单位。"); return; }
             leadValue *= LeadFactor;
+            if (DailyInterval)
+            {
+                if (repeatValue < 1 || repeatValue > ReminderEvent.MaxRepeatDays)
+                { ShowError("重复间隔应在 1–" + ReminderEvent.MaxRepeatDays + " 天之间。"); return; }
+                repeatValue *= ReminderEvent.MinutesPerDay;
+            }
+            else if (repeatValue < ReminderEvent.MinRepeatMinutes || repeatValue > ReminderEvent.MaxRepeatMinutes)
+            { ShowError("重复间隔应在 " + ReminderEvent.MinRepeatMinutes + "–" + ReminderEvent.MaxRepeatMinutes + " 分钟之间。"); return; }
         }
         DateTime endDate = day.Date;
         if (endTime < startTime)

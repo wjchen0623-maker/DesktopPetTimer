@@ -230,6 +230,13 @@ internal static class ReminderCheck
         var nearStart = At(2, 7, 59);
         Require(ReminderSchedule.Evaluate(events, nearStart, Zone).Single().Due == nearStart.AddMinutes(-4),
             "长期重复在事件当天仍补发最近的槽位");
+        evt.LeadMinutes = 7 * 1440;
+        evt.RepeatMinutes = 2 * 1440;
+        first = At(2, 8, 0).AddDays(-7);
+        var occurrence = ReminderSchedule.Evaluate(events, first, Zone).Single();
+        ReminderSchedule.MarkShown(evt, occurrence, first);
+        Require(ReminderSchedule.Evaluate(events, first.AddDays(2).AddMinutes(-1), Zone).Count == 0 &&
+            ReminderSchedule.Evaluate(events, first.AddDays(2), Zone).Single().Due == first.AddDays(2), "每两天准点提醒");
         Console.WriteLine("PASS 跨午夜提醒连续，提醒点数量受上限保护");
     }
 

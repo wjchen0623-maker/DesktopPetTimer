@@ -171,8 +171,10 @@ internal sealed partial class ReminderStore
     {
         if (evt.Level == ReminderLevel.AtTime)
             return "第一档（定点提醒 " + evt.LocalRemindAt.ToString("H:mm", CultureInfo.CurrentCulture) + "）";
-        string lead = evt.LeadMinutes > 0 ? "提前 " + evt.LeadMinutes + " 分钟" : "从开始时刻";
-        string text = (evt.Level == ReminderLevel.Repeat ? "第二档" : "第三档") + "（" + lead + "，每 " + evt.RepeatMinutes + " 分钟提醒";
+        bool daily = ReminderEvent.IsDayInterval(evt.RepeatMinutes);
+        string lead = evt.LeadMinutes > 0 ? "提前 " + (daily ? evt.LeadMinutes / ReminderEvent.MinutesPerDay + " 天" : evt.LeadMinutes + " 分钟") : "从开始时刻";
+        string interval = daily ? evt.RepeatMinutes / ReminderEvent.MinutesPerDay + " 天" : evt.RepeatMinutes + " 分钟";
+        string text = (evt.Level == ReminderLevel.Repeat ? "第二档" : "第三档") + "（" + lead + "，每 " + interval + "提醒";
         if (evt.Level == ReminderLevel.RepeatWithAsk)
             text += evt.AskTiming == ReminderAskTiming.AtStart ? "；开始时询问）" : "；结束时询问）";
         else text += "）";
@@ -253,7 +255,9 @@ internal sealed partial class ReminderStore
                 return null;
             if (string.IsNullOrWhiteSpace(Id)) return null;
             if (string.IsNullOrWhiteSpace(Title) || end < start || (end - start).TotalDays > ReminderEvent.MaxDurationDays ||
-                Lead < 0 || Lead > ReminderEvent.MaxLeadMinutes || Repeat < 0 || Repeat > ReminderEvent.MaxRepeatMinutes ||
+                Lead < 0 || Lead > ReminderEvent.MaxLeadMinutes || Repeat < 0 ||
+                (Repeat > ReminderEvent.MaxRepeatMinutes && !ReminderEvent.IsDayInterval(Repeat)) ||
+                (ReminderEvent.IsDayInterval(Repeat) && Lead % ReminderEvent.MinutesPerDay != 0) ||
                 Snooze < 0 || Snooze > DateTime.MaxValue.Ticks) return null;
             var evt = new ReminderEvent
             {

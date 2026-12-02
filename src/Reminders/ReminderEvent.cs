@@ -52,6 +52,13 @@ internal sealed class ReminderEvent
     internal const int MaxLeadMinutes = MaxLeadDays * 1440;
     internal const int MaxRepeatMinutes = 480;
     internal const int MinRepeatMinutes = 5;
+    internal const int MinutesPerDay = 1440;
+    internal const int MaxRepeatDays = 365;
+
+    internal static bool IsDayInterval(int minutes)
+    {
+        return minutes >= MinutesPerDay && minutes <= MaxRepeatDays * MinutesPerDay && minutes % MinutesPerDay == 0;
+    }
     internal const int MaxDurationDays = 1;
 
     public string Id { get; set; }
@@ -139,8 +146,10 @@ internal sealed class ReminderEvent
         {
             if (LeadMinutes < 0 || LeadMinutes > MaxLeadMinutes)
                 return string.Format("提前量应在 0–{0} 天之间。", MaxLeadDays);
-            if (RepeatMinutes < MinRepeatMinutes || RepeatMinutes > MaxRepeatMinutes)
-                return string.Format("重复间隔应在 {0}–{1} 分钟之间。", MinRepeatMinutes, MaxRepeatMinutes);
+            if (IsDayInterval(RepeatMinutes) && LeadMinutes % MinutesPerDay != 0)
+                return "按天重复时，提前量也需填写整天。";
+            if (!IsDayInterval(RepeatMinutes) && (RepeatMinutes < MinRepeatMinutes || RepeatMinutes > MaxRepeatMinutes))
+                return string.Format("重复间隔应为 {0}–{1} 分钟或 1–{2} 个整天。", MinRepeatMinutes, MaxRepeatMinutes, MaxRepeatDays);
             if (LeadMinutes == 0 && Level == ReminderLevel.RepeatWithAsk && AskTiming == ReminderAskTiming.AtStart)
                 return "提前量为 0 时，完成询问请选择“结束时”，或填写提前量。";
         }
