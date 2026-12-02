@@ -109,6 +109,8 @@ internal static class ReminderSchedule
         if (evt == null || evt.Level != ReminderLevel.RepeatWithAsk) return null;
         DateTime at = evt.AskTiming == ReminderAskTiming.AtStart ? evt.LocalStart :
             (evt.LocalEnd > evt.LocalStart ? evt.LocalEnd : evt.LocalStart);
+        if (evt.AskTiming == ReminderAskTiming.BeforeStart)
+            at = new DateTime(Math.Max(0, evt.LocalStart.Ticks - evt.AskLeadMinutes * TimeSpan.TicksPerMinute));
         return ToUtc(at, zone);
     }
 
@@ -179,6 +181,13 @@ internal static class ReminderSchedule
         switch (kind)
         {
             case ReminderOccurrenceKind.Ask:
+                if (evt.AskTiming == ReminderAskTiming.BeforeStart && now < ToUtc(evt.LocalStart, zone))
+                {
+                    occurrence.Heading = "开始前询问";
+                    occurrence.Message = string.Format("{0} 开始的「{1}」，准备好了吗？", evt.LocalStart.ToString("M/d H:mm"), evt.Title);
+                    occurrence.Detail = DescribeTiming(evt, now, zone);
+                    break;
+                }
                 occurrence.Heading = "完成询问";
                 occurrence.Message = string.Format("{0} 的{1}完成了吗？", evt.LocalStart.Date == TimeZoneInfo.ConvertTime(now, zone).Date ? "今天 " + startClock : evt.RangeText(), evt.Title);
                 occurrence.Detail = evt.LocalEnd > evt.LocalStart ? "这段时间的事，做完了就告诉我。" : "到点了，完成了就告诉我。";

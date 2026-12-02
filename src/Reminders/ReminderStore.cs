@@ -181,7 +181,8 @@ internal sealed partial class ReminderStore
         string interval = daily ? evt.RepeatMinutes / ReminderEvent.MinutesPerDay + " 天" : evt.RepeatMinutes + " 分钟";
         string text = (evt.Level == ReminderLevel.Repeat ? "第二档" : "第三档") + "（" + lead + "，每 " + interval + "提醒";
         if (evt.Level == ReminderLevel.RepeatWithAsk)
-            text += evt.AskTiming == ReminderAskTiming.AtStart ? "；开始时询问）" : "；结束时询问）";
+            text += evt.AskTiming == ReminderAskTiming.BeforeStart ? "；开始前 " + evt.AskLeadMinutes + " 分钟询问）" :
+                evt.AskTiming == ReminderAskTiming.AtStart ? "；开始时询问）" : "；结束时询问）";
         else text += "）";
         return text;
     }
@@ -220,6 +221,7 @@ internal sealed partial class ReminderStore
         public int Level { get; set; }
         public int Status { get; set; }
         public int AskTiming { get; set; }
+        public int AskLead { get; set; }
         public int Lead { get; set; }
         public int Repeat { get; set; }
         public bool Muted { get; set; }
@@ -241,6 +243,7 @@ internal sealed partial class ReminderStore
                 Level = (int)evt.Level,
                 Status = (int)evt.Status,
                 AskTiming = (int)evt.AskTiming,
+                AskLead = evt.AskLeadMinutes,
                 Lead = evt.LeadMinutes,
                 Repeat = evt.RepeatMinutes,
                 Muted = evt.Muted,
@@ -284,7 +287,9 @@ internal sealed partial class ReminderStore
             evt.Level = Level == 1 ? ReminderLevel.AtTime : Level == 2 ? ReminderLevel.Repeat :
                 Level == 3 ? ReminderLevel.RepeatWithAsk : ReminderLevel.AtTime;
             evt.Status = Status == 1 ? ReminderStatus.Done : Status == 2 ? ReminderStatus.Cancelled : ReminderStatus.Pending;
-            evt.AskTiming = AskTiming == 0 ? ReminderAskTiming.AtStart : ReminderAskTiming.AtEnd;
+            evt.AskTiming = AskTiming == 0 ? ReminderAskTiming.AtStart : AskTiming == 2 ? ReminderAskTiming.BeforeStart : ReminderAskTiming.AtEnd;
+            if (evt.AskTiming == ReminderAskTiming.BeforeStart && (AskLead < 1 || AskLead > ReminderEvent.MaxLeadMinutes)) return null;
+            evt.AskLeadMinutes = AskLead > 0 ? AskLead : 30;
             return evt;
         }
     }

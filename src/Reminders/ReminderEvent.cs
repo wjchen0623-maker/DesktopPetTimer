@@ -25,7 +25,8 @@ internal enum ReminderAskTiming
     /// <summary>事件开始时询问。</summary>
     AtStart = 0,
     /// <summary>事件结束时询问（默认）。</summary>
-    AtEnd = 1
+    AtEnd = 1,
+    BeforeStart = 2
 }
 
 /// <summary>一次具体提醒的来源。</summary>
@@ -76,6 +77,7 @@ internal sealed class ReminderEvent
     public int RepeatMinutes { get; set; }
     /// <summary>第三档完成询问的时机。</summary>
     public ReminderAskTiming AskTiming { get; set; }
+    public int AskLeadMinutes { get; set; }
     public ReminderStatus Status { get; set; }
     /// <summary>用户已点“收到”：停止本轮后续追提醒，但保留第三档的完成询问。</summary>
     public bool Muted { get; set; }
@@ -94,6 +96,7 @@ internal sealed class ReminderEvent
         Title = "";
         Level = ReminderLevel.AtTime;
         AskTiming = ReminderAskTiming.AtEnd;
+        AskLeadMinutes = 30;
         LeadMinutes = 120;
         RepeatMinutes = 30;
         Status = ReminderStatus.Pending;
@@ -108,7 +111,8 @@ internal sealed class ReminderEvent
     {
         if (LocalStart != other.LocalStart || LocalEnd != other.LocalEnd || Level != other.Level) return false;
         if (Level == ReminderLevel.AtTime) return LocalRemindAt == other.LocalRemindAt;
-        return LeadMinutes == other.LeadMinutes && RepeatMinutes == other.RepeatMinutes && AskTiming == other.AskTiming;
+        return LeadMinutes == other.LeadMinutes && RepeatMinutes == other.RepeatMinutes && AskTiming == other.AskTiming &&
+            (AskTiming != ReminderAskTiming.BeforeStart || AskLeadMinutes == other.AskLeadMinutes);
     }
 
     internal ReminderEvent Clone()
@@ -154,6 +158,8 @@ internal sealed class ReminderEvent
                 return "提前量为 0 时，完成询问请选择“结束时”，或填写提前量。";
         }
         if (Level != ReminderLevel.RepeatWithAsk) AskTiming = ReminderAskTiming.AtEnd;
+        if (AskTiming == ReminderAskTiming.BeforeStart && (AskLeadMinutes < 1 || AskLeadMinutes > MaxLeadMinutes))
+            return "询问提前量应为 1 至 " + MaxLeadMinutes + " 分钟。";
         return null;
     }
 

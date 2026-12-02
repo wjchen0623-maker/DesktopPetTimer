@@ -26,6 +26,7 @@ internal static class ReminderCheck
             DoneClosesFutureReminders();
             AskAtEndSurvivesAcknowledge();
             AskAtStart();
+            AskBeforeStart();
             RestartDoesNotRepeat();
             StoreRoundTrip();
             ArchiveHistory();
@@ -102,6 +103,20 @@ internal static class ReminderCheck
         MarkAll(evt, due, At(2, 13, 30));
         Require(ReminderSchedule.Evaluate(list, At(2, 14, 0), Zone).Count == 0, "收到：停止本轮后续追提醒");
         Console.WriteLine("PASS 第二档按提前量与间隔提醒，收到后停止追提醒");
+    }
+
+    private static void AskBeforeStart()
+    {
+        var evt = EventAt(Local(3, 0, 10), Local(3, 1, 0), ReminderLevel.RepeatWithAsk);
+        evt.AskTiming = ReminderAskTiming.BeforeStart;
+        evt.AskLeadMinutes = 35;
+        evt.LeadMinutes = 0;
+        evt = ReminderStore.ReminderRecord.FromEvent(evt).ToEvent();
+        Require(ReminderSchedule.Evaluate(new[] { evt }, At(2, 23, 34), Zone).Count == 0, "提前询问尚未到点");
+        var due = ReminderSchedule.Evaluate(new[] { evt }, At(2, 23, 35), Zone).Single();
+        Require(due.Kind == ReminderOccurrenceKind.Ask && due.Message.Contains("准备"), "提前询问独立跨日");
+        ReminderSchedule.MarkShown(evt, due, At(2, 23, 35));
+        Require(ReminderSchedule.Evaluate(new[] { evt }, At(3, 0, 10), Zone).Single().Kind == ReminderOccurrenceKind.Reminder, "提前询问保留后续定点");
     }
 
     private static void RemainingTimeText()

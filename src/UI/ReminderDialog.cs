@@ -43,6 +43,7 @@ internal sealed partial class ReminderDialog : Window
     private string minuteInterval = "30", dayInterval = "1";
     private readonly ComboBox level;
     private readonly ComboBox ask;
+    private readonly TextBox askLead;
     private readonly TextBlock error;
     private string editingId;
 
@@ -199,13 +200,23 @@ internal sealed partial class ReminderDialog : Window
         form.Children.Add(leadRow);
 
         askRow = new StackPanel { Margin = new Thickness(0, 0, 0, 4) };
-        askRow.Children.Add(Caption("完成询问", "第三档在哪个时刻问“做好了吗”"));
+        askRow.Children.Add(Caption("询问时机", "与重复提醒分开设置"));
         ask = new ComboBox { Margin = new Thickness(0, 4, 0, 0) };
         ask.Items.Add("事件结束时");
         ask.Items.Add("事件开始时");
+        ask.Items.Add("事件开始前");
         ask.SelectedIndex = 0;
         System.Windows.Automation.AutomationProperties.SetName(ask, "完成询问时机");
-        askRow.Children.Add(ask);
+        var askInputs = new StackPanel { Orientation = Orientation.Horizontal };
+        askInputs.Children.Add(ask);
+        askLead = NumberBox("30", "询问提前分钟数");
+        askLead.MaxLength = 6;
+        var offset = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
+        offset.Children.Add(askLead);
+        offset.Children.Add(new TextBlock { Text = " 分钟", VerticalAlignment = VerticalAlignment.Center });
+        ask.SelectionChanged += delegate { offset.Visibility = ask.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed; };
+        askInputs.Children.Add(offset);
+        askRow.Children.Add(askInputs);
         form.Children.Add(askRow);
 
         BuildDatePopup();
@@ -450,7 +461,8 @@ internal sealed partial class ReminderDialog : Window
         else remind.Text = evt.LocalRemindAt.ToString("H:mm", CultureInfo.CurrentCulture);
         level.SelectedIndex = (int)evt.Level - 1;
         SetIntervals(evt.LeadMinutes, evt.RepeatMinutes);
-        ask.SelectedIndex = evt.AskTiming == ReminderAskTiming.AtStart ? 1 : 0;
+        askLead.Text = evt.AskLeadMinutes.ToString(CultureInfo.InvariantCulture);
+        ask.SelectedIndex = evt.AskTiming == ReminderAskTiming.BeforeStart ? 2 : evt.AskTiming == ReminderAskTiming.AtStart ? 1 : 0;
         error.Visibility = Visibility.Collapsed;
         SyncLevelRows();
     }
@@ -469,6 +481,7 @@ internal sealed partial class ReminderDialog : Window
         CopyStartToReminder();
         level.SelectedIndex = 1;
         SetIntervals(120, 30);
+        askLead.Text = "30";
         ask.SelectedIndex = 0;
         error.Visibility = Visibility.Collapsed;
         SyncLevelRows();
@@ -515,6 +528,10 @@ internal sealed partial class ReminderDialog : Window
             else if (repeatValue < ReminderEvent.MinRepeatMinutes || repeatValue > ReminderEvent.MaxRepeatMinutes)
             { ShowError("重复间隔应在 " + ReminderEvent.MinRepeatMinutes + "–" + ReminderEvent.MaxRepeatMinutes + " 分钟之间。"); return; }
         }
+        int askMinutes = 30;
+        if (level.SelectedIndex == 2 && ask.SelectedIndex == 2 && (!int.TryParse(askLead.Text, out askMinutes) ||
+            askMinutes < 1 || askMinutes > ReminderEvent.MaxLeadMinutes))
+        { ShowError("询问提前量应为 1 至 " + ReminderEvent.MaxLeadMinutes + " 分钟。"); return; }
         DateTime endDate = day.Date;
         if (endTime < startTime)
         {
@@ -532,7 +549,8 @@ internal sealed partial class ReminderDialog : Window
             LocalRemindAt = day.Date.Add(remindTime),
             LeadMinutes = leadValue,
             RepeatMinutes = repeatValue,
-            AskTiming = ask.SelectedIndex == 1 ? ReminderAskTiming.AtStart : ReminderAskTiming.AtEnd
+            AskLeadMinutes = askMinutes,
+            AskTiming = ask.SelectedIndex == 2 ? ReminderAskTiming.BeforeStart : ask.SelectedIndex == 1 ? ReminderAskTiming.AtStart : ReminderAskTiming.AtEnd
         };
         ReminderEvent existing = editingId == null ? null : events.FirstOrDefault(item => item.Id == editingId);
         if (existing != null)
