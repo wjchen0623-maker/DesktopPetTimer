@@ -383,6 +383,12 @@ internal static class ReminderDialogCheck
             var store = (ReminderStore)Get(pet, "reminderStore");
             Require(side.IsVisible && side.Owner == dialog && Descendants(side).OfType<TextBlock>().Any(t => t.Text == "暂无历史日程")
                 && !File.Exists(store.HistoryPath), "初次查看空历史不生成文件");
+            Click(dialog, "历史日程"); Pump(40);
+            Require(!side.IsVisible && Get(dialog, "allWindow") == null && title.Text == "尚未保存的草稿",
+                "再点同一按钮只收起侧栏，保留编辑草稿");
+            Click(dialog, "历史日程"); Pump(40);
+            side = (Window)Get(dialog, "allWindow");
+            Require(side.IsVisible && side.Owner == dialog, "收起后可用同一按钮再次打开");
             Directory.CreateDirectory(Path.GetDirectoryName(store.HistoryPath));
             File.WriteAllText(store.HistoryPath, "{broken");
             dialog.RefreshList(); Pump(40);

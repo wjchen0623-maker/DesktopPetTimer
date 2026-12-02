@@ -141,7 +141,12 @@ internal sealed partial class ReminderDialog
 
     private void OpenEventList(ListView view)
     {
-        if (allWindow != null && sideView == view) { allWindow.Activate(); return; }
+        if (allWindow != null && sideView == view)
+        {
+            if (view == ListView.History) allWindow.Close();
+            else allWindow.Activate();
+            return;
+        }
         if (allWindow != null) allWindow.Close();
         sideView = view;
         expandedHistory.Clear();
