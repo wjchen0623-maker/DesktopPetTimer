@@ -22,6 +22,7 @@ internal sealed class PetAppearance
     internal readonly Point Head;
     internal readonly ReadOnlyCollection<PetIdleAction> IdleActions;
     internal readonly bool ValidateOutlineOnImport;
+    private readonly double imageScale, imageTopOffset;
     private PetOutline alertOutline;
     internal bool SupportsIdleAnimation { get { return IdleActions.Count > 0; } }
     internal PetOutline AlertOutline
@@ -36,6 +37,8 @@ internal sealed class PetAppearance
         Id = id; Style = pose.style; Label = pose.label; ResourceName = pose.image; IdleMotion = pose.idleMotion;
         Screen = new Rect(pose.screen[0],pose.screen[1],pose.screen[2],pose.screen[3]);
         Head = new Point(pose.head[0],pose.head[1]);
+        imageScale = pose.framing == null ? 1 : pose.framing[0];
+        imageTopOffset = pose.framing == null ? 0 : pose.framing[1];
         // Older external packs can request early validation of a silhouette.
         ValidateOutlineOnImport = pose.outline;
         IdleActions = Array.AsReadOnly(actions);
@@ -56,14 +59,15 @@ internal sealed class PetAppearance
         ArrangeImage(Image, Screen, sprite, screen, digits, width, height, padding);
     }
 
-    internal static void ArrangeImage(BitmapSource image, Rect timerScreen, Image sprite, Grid screen,
+    internal void ArrangeImage(BitmapSource image, Rect timerScreen, Image sprite, Grid screen,
         TextBlock digits, double width, double height, double padding, bool setSource = true)
     {
-        double scale = Math.Min(width / image.PixelWidth, height / image.PixelHeight);
-        double artWidth = image.PixelWidth * scale;
-        double artHeight = image.PixelHeight * scale;
+        double fit = Math.Min(width / image.PixelWidth, height / image.PixelHeight);
+        double fittedHeight = image.PixelHeight * fit;
+        double artWidth = image.PixelWidth * fit * imageScale;
+        double artHeight = fittedHeight * imageScale;
         double left = padding + (width - artWidth) / 2;
-        double top = padding + (height - artHeight) / 2;
+        double top = padding + (height - fittedHeight) / 2 + fittedHeight * imageTopOffset;
         if (setSource) sprite.Source = image;
         sprite.Width = artWidth;
         sprite.Height = artHeight;

@@ -5,6 +5,7 @@
   "theme": { "accent": "#DA5274", "trim": "#EDACBD", "pattern": "plaid", "caption": "甜梦电波" },
   "poses": [
     { "id": "portrait-original", "style": "立绘", "label": "原始表情 · 双手捧着", "image": "Pet.png", "screen": [0.3714,0.2929,0.2571,0.0548], "head": [0.5,0.15],
+      "framing": [1, 0.015625],
       "actions": [{ "id": "portrait-original-wave", "label": "微笑挥手", "rig": "Wave.json" }] },
     { "id": "portrait-happy", "style": "立绘", "label": "开心 · 举过头顶", "image": "PortraitHappy.png", "screen": [0.3564,0.0293,0.2852,0.0586], "head": [0.5,0.27], "idleMotion": "bounce" },
     { "id": "portrait-angry", "style": "立绘", "label": "生气 · 叉腰悬挂", "image": "PortraitAngry.png", "screen": [0.3789,0.3034,0.2422,0.0508], "head": [0.5,0.15], "idleMotion": "shake",

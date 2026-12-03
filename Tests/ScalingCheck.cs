@@ -36,6 +36,7 @@ internal static class ScalingCheck
             double bottom = pet.Top + pet.Height;
             Call(pet, "StartCountdown", TimeSpan.FromMinutes(5));
             object deadline = Get(pet, "deadline");
+            CheckAlignedStanding(pet);
             foreach (PetAppearance appearance in PetAppearance.All)
             {
                 Call(pet, "SetAppearance", appearance);
@@ -182,6 +183,28 @@ internal static class ScalingCheck
             return 0;
         }
         catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
+    }
+
+    static void CheckAlignedStanding(PetWindow pet)
+    {
+        var sprite = (Image)Get(pet, "sprite");
+        var spark = PetAppearance.Find("portrait-original");
+        Call(pet, "SetAppearance", spark);
+        pet.UpdateLayout();
+        var transform = sprite.TransformToAncestor(pet);
+        double crown = transform.Transform(new Point(0, 9d / 1536 * sprite.ActualHeight)).Y;
+        double sole = transform.Transform(new Point(0, 1528d / 1536 * sprite.ActualHeight)).Y;
+        Near(sole - crown, 1519d / 1536 * 420, "Sparxie keeps its original visible height");
+
+        var sparkle = PetAppearance.Find("sparkle-standing-timer");
+        Call(pet, "SetAppearance", sparkle);
+        pet.UpdateLayout();
+        transform = sprite.TransformToAncestor(pet);
+        Near(transform.Transform(new Point(0, 77d / 1536 * sprite.ActualHeight)).Y, crown, "Aligned hair crowns");
+        Near(transform.Transform(new Point(0, 1513d / 1536 * sprite.ActualHeight)).Y, sole, "Aligned soles");
+        double maskTop = transform.Transform(new Point(0, 21d / 1536 * sprite.ActualHeight)).Y;
+        Require(maskTop > 0 && maskTop < crown, "The fox mask above the hair stays inside the window");
+        Console.WriteLine("PASS default Sparkle and Sparxie have aligned crowns and soles, with the fox mask inside the live window");
     }
 
     static object Get(object instance, string field) { return instance.GetType().GetField(field, Flags).GetValue(instance); }

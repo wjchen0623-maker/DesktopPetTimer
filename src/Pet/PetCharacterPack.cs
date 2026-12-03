@@ -24,6 +24,7 @@ internal sealed class PetCharacterPack
         public string image { get; set; }
         public double[] screen { get; set; }
         public double[] head { get; set; }
+        public double[] framing { get; set; }
         public string idleMotion { get; set; }
         public bool outline { get; set; }
         public ActionSpec[] actions { get; set; }
@@ -81,6 +82,8 @@ internal sealed class PetCharacterPack
         PetPackAssets.Require(ids.Add(p.id),"姿态 ID 重复：" + p.id);
         PetPackAssets.Require(Unit(p.screen,4) && p.screen[2]>0 && p.screen[3]>0 && p.screen[0]+p.screen[2]<=1 && p.screen[1]+p.screen[3]<=1 &&
             Unit(p.head,2),"表盘或头部锚点超出画布：" + p.id);
+        PetPackAssets.Require(p.framing == null || (p.framing.Length == 2 &&
+            p.framing[0] > 0 && p.framing[0] <= 2 && Math.Abs(p.framing[1]) <= 1), "立绘构图参数无效：" + p.id);
         PetPackAssets.Require(p.idleMotion == null || p.idleMotion == "bounce" || p.idleMotion == "shake" || p.idleMotion == "sway","未知的待机动作：" + p.idleMotion);
         Assets.CheckImage(p.image,1024,1536);
         string prefix = Assets.IsEmbedded ? "" : "pack:" + id + "/";

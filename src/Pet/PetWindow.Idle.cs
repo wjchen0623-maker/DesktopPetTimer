@@ -45,7 +45,7 @@ internal sealed partial class PetWindow
         else if (frame.IsRest) ShowStandingArt();
         else
         {
-            PetAppearance.ArrangeImage(frame.Image, frame.Screen, sprite, screen, digits, 280, 420, 10, false);
+            appearance.ArrangeImage(frame.Image, frame.Screen, sprite, screen, digits, 280, 420, 10, false);
             if (poseRenderer == null) poseRenderer = new PetPoseRenderer();
             poseRenderer.Show(frame, sprite, transition);
         }
