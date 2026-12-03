@@ -4,7 +4,7 @@
   "version": 1,
   "id": "firefly",
   "name": "流萤",
-  "theme": { "background": "#F4F2EB", "ink": "#383843", "accent": "#396963", "button": "#3B6965", "trim": "#C4A26B", "pattern": "wings", "caption": "萤翼流光" },
+  "theme": { "background": "#242532", "ink": "#EAE4E0", "accent": "#78CDBF", "button": "#286964", "trim": "#E1B86E", "pattern": "wings", "caption": "萤翼流光" },
   "poses": [
     {
       "id": "standing-timer",
