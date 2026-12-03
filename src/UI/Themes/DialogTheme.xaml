@@ -272,6 +272,44 @@
       </Setter.Value>
     </Setter>
   </Style>
+  <Style x:Key="PetLayerMenuRow" TargetType="MenuItem">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="MenuItem">
+          <Border x:Name="LayerRow" Padding="2" BorderThickness="1" CornerRadius="8" BorderBrush="Transparent">
+            <ContentPresenter ContentSource="Icon"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="LayerRow" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="PetLayerChoice" TargetType="RadioButton">
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border x:Name="Tile" CornerRadius="6" Padding="6,7" BorderThickness="1"
+                  Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Tile" Property="Background" Value="#A72C50"/>
+              <Setter TargetName="Tile" Property="BorderBrush" Value="#DC7692"/>
+              <Setter Property="Foreground" Value="#FFFFFF"/>
+              <Setter Property="FontWeight" Value="SemiBold"/>
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style x:Key="PetMenuSeparator" TargetType="Separator">
     <Setter Property="Template">
       <Setter.Value><ControlTemplate TargetType="Separator"><Border Height="1" Margin="10,5" Background="{DynamicResource Outline}"/></ControlTemplate></Setter.Value>

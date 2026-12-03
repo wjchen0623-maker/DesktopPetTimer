@@ -18,6 +18,7 @@ internal sealed class ChatController : IDisposable
     private readonly Func<ReminderChatHint, bool> claimHint, hintCurrent;
     private readonly Func<IList<ChatCharacter>> characters;
     private readonly Action<string> selectCharacter;
+    private readonly Action openRoom;
     private ReminderChatHint openingHint;
     private ChatTopicReference openingMaterial;
     private string openingConversation;
@@ -31,13 +32,14 @@ internal sealed class ChatController : IDisposable
     private CancellationTokenSource openingRequest;
     private string opening, previousTopic;
     private int proactiveMinutes;
+    internal bool? VisibleChatMode { get { return visible && !alertActive ? useFull : (bool?)null; } }
     internal bool BackupBusy { get { return session.BackupBusy; } }
     internal bool IsPreparingOpening { get { return openingRequest != null; } }
 
     internal ChatController(Window pet, Func<PetChatAnchor> anchor, ChatSession session, IChatModelClient settingsClient,
         Func<ProactiveAvailability> getAvailability = null, Func<bool, bool, ReminderChatHint> hintProvider = null,
         Func<IList<ChatCharacter>> characters = null, Action<string> selectCharacter = null,
-        Func<ReminderChatHint, bool> claimHint = null, Func<ReminderChatHint, bool> hintCurrent = null)
+        Func<ReminderChatHint, bool> claimHint = null, Func<ReminderChatHint, bool> hintCurrent = null, Action openRoom = null)
     {
         this.pet = pet; this.anchor = anchor; this.session = session; this.client = settingsClient;
         this.getAvailability = getAvailability ?? delegate { return ProactiveAvailability.Busy; };
@@ -46,6 +48,7 @@ internal sealed class ChatController : IDisposable
         this.hintCurrent = hintCurrent;
         this.characters = characters;
         this.selectCharacter = selectCharacter;
+        this.openRoom = openRoom;
         useFull = session.Settings.FullWindow;
         session.Changed += OnChanged;
         pet.Closing += OnPetClosing;
@@ -105,7 +108,7 @@ internal sealed class ChatController : IDisposable
             if (bubble != null && bubble.IsVisible) bubble.Conceal();
             if (full == null)
             {
-                full = new ChatWindow(session, OpenSettings, SwitchToBubble, characters == null ? null : characters(), selectCharacter)
+                full = new ChatWindow(session, OpenSettings, SwitchToBubble, characters == null ? null : characters(), selectCharacter, openRoom)
                     { Owner = pet, Topmost = anchor().Topmost };
                 full.Closed += delegate { full = null; if (useFull) visible = false; };
                 PetDialogPlacement.Place(full, anchor());
@@ -125,7 +128,7 @@ internal sealed class ChatController : IDisposable
     private void EnsureBubble()
     {
         if (bubble != null) return;
-        bubble = new ChatBubbleWindow(pet, session, anchor, Dismiss, OpenSettings, SwitchToFull);
+        bubble = new ChatBubbleWindow(pet, session, anchor, Dismiss, OpenSettings, SwitchToFull, openRoom);
         bubble.Closed += delegate
         {
             bubble = null;
@@ -247,6 +250,13 @@ internal sealed class ChatController : IDisposable
         if (proactiveTimer.IsEnabled) DeferOpening();
         if (openingRequest != null) openingRequest.Cancel();
         CloseOpening();
+    }
+
+    internal void ResumeInMode(bool fullWindow)
+    {
+        useFull = fullWindow;
+        visible = true;
+        Present(false, true);
     }
 
     private void SwitchToFull() { useFull = true; visible = true; Present(true, false); }

@@ -206,7 +206,7 @@ internal sealed partial class PetWindow
             return;
         }
         CancelIdleAnimation();
-        var dialog = new AppearanceDialog(appearance, SetAppearance, characters, startupEntrance, SetStartupEntrance, RememberedLook)
+        var dialog = new AppearanceDialog(appearance, ApplyRoomAppearance, characters, startupEntrance, SetStartupEntrance, RememberedLook)
         {
             Owner = this, Topmost = Topmost
         };
@@ -216,10 +216,25 @@ internal sealed partial class PetWindow
             if (appearanceDialog == dialog) appearanceDialog = null;
             ApplyLayer();
         };
+        dialog.AddPlaybackSettings(idleAnimationEnabled, SetIdleAnimationEnabled, appearance.Character,
+            CurrentAlertEffect, SetEffect, PreviewEffect);
         appearanceDialog = dialog;
         try { dialog.Show(); }
         catch { appearanceDialog = null; throw; }
         AttachFollowPlacement(dialog);
+    }
+
+    private void ApplyRoomAppearance(PetAppearance look)
+    {
+        var previous = chat;
+        bool? mode = previous == null ? null : previous.VisibleChatMode;
+        SetAppearance(look);
+        if (mode.HasValue && previous != chat)
+        {
+            EnsureChatController();
+            chat.ResumeInMode(mode.Value);
+            if (appearanceDialog != null) appearanceDialog.Activate();
+        }
     }
 
     private void OpenChat(bool configure)

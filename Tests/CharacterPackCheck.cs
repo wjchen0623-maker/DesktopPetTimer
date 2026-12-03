@@ -190,6 +190,16 @@ internal static class CharacterPackCheck
         Gallery(pet, delegate(AppearanceDialog gallery)
         {
             var roles = (ComboBox)Get(gallery, "character");
+            var roomPicker = (ComboBox)Get(gallery, "effects");
+            var roomPreview = ((DockPanel)roomPicker.Parent).Children.OfType<Button>().Single();
+            var randomActions = (CheckBox)Get(gallery, "randomActions");
+            var idleItem = (MenuItem)Get(pet, "idleItem");
+            randomActions.IsChecked = !idleItem.IsChecked;
+            randomActions.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(idleItem.IsChecked == randomActions.IsChecked, "Room changes the shared idle-action setting");
+            idleItem.IsChecked = !idleItem.IsChecked;
+            idleItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Require(randomActions.IsChecked == idleItem.IsChecked, "Menu change updates the visible room");
             foreach (var role in PetAppearance.All.Select(p => p.Character).Distinct())
             {
                 roles.SelectedItem = role;
@@ -198,8 +208,10 @@ internal static class CharacterPackCheck
                 if (role == sparxie) Require(((PetAlertEffect)picker.SelectedItem).id == "rabbits", "Legacy numeric option migrates to Sparxie");
                 foreach (var effect in role.AlertEffects)
                 {
-                    picker.SelectedItem = effect;
-                    Call(pet, "PreviewEffect");
+                    if (Array.IndexOf(role.AlertEffects, effect) % 2 == 0) roomPicker.SelectedItem = effect;
+                    else picker.SelectedItem = effect;
+                    Require(roomPicker.SelectedItem == effect && picker.SelectedItem == effect, "Both effect pickers reflect the current role and choice");
+                    roomPreview.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Pump(80);
                     CheckPlaying(pet, effect);
                 }

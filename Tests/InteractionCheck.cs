@@ -148,11 +148,16 @@ internal static class InteractionCheck
         Require(!((DispatcherTimer)Get(pet, "singleClick")).IsEnabled, "Right menu cancels a pending single click");
         Require(menu.Style != null && menu.Template != null, "Themed WPF context menu loaded");
         SaveImage(menu, "interaction-menu.png");
-        var bottom = (MenuItem)Get(pet, "bottomItem");
-        bottom.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
-        Require(bottom.IsChecked && !pet.Topmost, "Themed menu retains layer command and selection check");
+        var bottom = (RadioButton)Get(pet, "bottomItem");
+        var top = (RadioButton)Get(pet, "topItem");
+        Require(top.IsVisible && bottom.IsVisible && top.Parent == bottom.Parent &&
+            Math.Abs(top.PointToScreen(new Point()).Y - bottom.PointToScreen(new Point()).Y) < 1 &&
+            top.PointToScreen(new Point()).X < bottom.PointToScreen(new Point()).X, "Layer choices share a visible row");
+        Require(!menu.Items.OfType<MenuItem>().Any(i => Equals(i.Header, "确认到时提醒")), "Redundant acknowledgement removed");
+        bottom.RaiseEvent(new RoutedEventArgs(RadioButton.ClickEvent)); Pump(20);
+        Require(bottom.IsChecked == true && top.IsChecked == false && !pet.Topmost, "Themed menu retains layer command and selection check");
         menu.IsOpen = false;
-        var talk = menu.Items.OfType<MenuItem>().Single(item => (string)item.Header == "对话…");
+        var talk = menu.Items.OfType<MenuItem>().Single(item => (string)item.Header == "闲谈对话");
         talk.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(40);
         Require(((ChatBubbleWindow)Get(controller, "bubble")).IsVisible, "Themed menu retains chat command");
         var tray = (System.Windows.Forms.NotifyIcon)Get(pet, "tray");
@@ -167,7 +172,7 @@ internal static class InteractionCheck
     static void CheckAppearanceInteraction(PetWindow pet, Image sprite, ChatController controller, int wait)
     {
         var menu = sprite.ContextMenu;
-        var command = menu.Items.OfType<MenuItem>().Single(m => (string)m.Header == "形象与表情…");
+        var command = menu.Items.OfType<MenuItem>().Single(m => (string)m.Header == "角色小屋");
         bool blocked = false;
         // A reintroduced ShowDialog would otherwise hang the check in its nested message loop.
         pet.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(delegate
@@ -190,7 +195,7 @@ internal static class InteractionCheck
         Descendants(gallery).OfType<Button>().Single(b => (string)b.Content == "完成").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Require(!gallery.IsVisible && Get(pet, "appearanceDialog") == null && timer.IsVisible, "Done releases only the gallery");
         ((Expander)Get(timer, "advanced")).IsExpanded = true; Pump(30);
-        Descendants(timer).OfType<Button>().Single(b => (string)b.Content == "形象与表情…").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Descendants(timer).OfType<Button>().Single(b => (string)b.Content == "角色小屋").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         gallery = (AppearanceDialog)Get(pet, "appearanceDialog");
         Require(gallery != null && gallery.IsVisible && gallery.Owner == pet, "Timer entry opens an independent gallery");
         Call(pet, "CancelClickGesture"); Click(sprite, 1); Pump(35); Click(sprite, 2); Pump(wait + 40);

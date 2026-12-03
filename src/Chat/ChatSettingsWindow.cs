@@ -38,25 +38,29 @@ internal sealed class ChatSettingsWindow : Window
         var body = new StackPanel { Margin = new Thickness(22, 14, 22, 20) };
         DialogTheme.Apply(this, body);
         ChatUi.Resources(this, false);
-        AddHeading(body, "模型连接 · 全局");
-        body.Children.Add(ChatUi.Hint("兼容 Chat Completions 接口。填写服务地址、API Key 和模型名称。"));
-        address = AddField(body, "接口地址", settings.ServiceUrl, 40);
-        body.Children.Add(ChatUi.Hint("可填 https://服务商地址/v1，或完整的 …/chat/completions 地址。"));
-        body.Children.Add(new TextBlock { Text = "API Key", Margin = new Thickness(0, 4, 0, 5) });
+        var connection = new StackPanel();
+        body.Children.Add(Disclosure("模型连接 · 全局", connection));
+        connection.Children.Add(ChatUi.Hint("兼容 Chat Completions 接口。填写服务地址、API Key 和模型名称。"));
+        address = AddField(connection, "接口地址", settings.ServiceUrl, 40);
+        connection.Children.Add(ChatUi.Hint("可填 https://服务商地址/v1，或完整的 …/chat/completions 地址。"));
+        connection.Children.Add(new TextBlock { Text = "API Key", Margin = new Thickness(0, 4, 0, 5) });
         key = new PasswordBox { Password = settings.ApiKey ?? "", Height = 40, MaxLength = 4096 };
         System.Windows.Automation.AutomationProperties.SetName(key, "API Key");
-        body.Children.Add(key);
-        modelName = AddField(body, "模型名称", settings.Model, 40);
+        connection.Children.Add(key);
+        modelName = AddField(connection, "模型名称", settings.Model, 40);
         var connectionActions = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         fetch = ChatUi.Button("获取模型列表", delegate { RunConnection(false); });
         test = ChatUi.Button("测试对话", delegate { RunConnection(true); });
         connectionActions.Children.Add(fetch);
         connectionActions.Children.Add(test);
-        body.Children.Add(connectionActions);
+        connection.Children.Add(connectionActions);
         availableModels = new ComboBox { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 8, 0, 0) };
         availableModels.SelectionChanged += delegate { if (availableModels.SelectedItem != null) modelName.Text = (string)availableModels.SelectedItem; };
-        body.Children.Add(availableModels);
-        body.Children.Add(ChatUi.Hint("模型列表不可用时可手动填写。测试对话会向接口发送一条简短请求。"));
+        connection.Children.Add(availableModels);
+        connection.Children.Add(ChatUi.Hint("模型列表不可用时可手动填写。测试对话会向接口发送一条简短请求。"));
+        var divider = new Border { BorderThickness = new Thickness(0, 0, 0, 1), Margin = new Thickness(0, 8, 0, 4) };
+        divider.SetResourceReference(Border.BorderBrushProperty, "Outline");
+        body.Children.Add(divider);
         AddHeading(body, "默认性格 · 当前角色");
         persona = ChatUi.Input(defaultPersona, true, 110);
         persona.MaxLength = ChatSettings.PersonaLimit;
@@ -88,19 +92,8 @@ internal sealed class ChatSettingsWindow : Window
         replyDisplay.Children.Add(keepReply);
         replyDisplay.Children.Add(ChatUi.Hint("回复填 0 一直显示，填 1–600 秒自动收起。\n鼠标停留或选中文字时暂停计时。"));
         body.Children.Add(replyDisplay);
-        var proactiveOptions = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 8) };
-        var proactiveOptionsButton = ChatUi.Button("展开话题与主动搭话", delegate
-        {
-            proactiveOptions.Visibility = proactiveOptions.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-        });
-        proactiveOptions.IsVisibleChanged += delegate
-        {
-            proactiveOptionsButton.Content = proactiveOptions.Visibility == Visibility.Visible ? "收起话题与主动搭话" : "展开话题与主动搭话";
-        };
-        proactiveOptionsButton.HorizontalAlignment = HorizontalAlignment.Left;
-        proactiveOptionsButton.Margin = new Thickness(0, 8, 0, 6);
-        body.Children.Add(proactiveOptionsButton);
-        body.Children.Add(proactiveOptions);
+        var proactiveOptions = new StackPanel();
+        body.Children.Add(Disclosure("主动搭话智能", proactiveOptions));
         var proactive = settings.Proactive;
         proactiveEnabled = new CheckBox { Content = "开启桌宠主动搭话 · 全局", IsChecked = proactive.Enabled, Margin = new Thickness(0, 4, 0, 2) };
         proactiveOptions.Children.Add(proactiveEnabled);
@@ -156,6 +149,17 @@ internal sealed class ChatSettingsWindow : Window
         body.Children.Add(status);
         body.Children.Add(ChatUi.Button("保存设置", Save, true));
         Closed += delegate { closed = true; if (operation != null) operation.Cancel(); };
+    }
+
+    private static Expander Disclosure(string label, StackPanel content)
+    {
+        var section = new Expander { Content = content, Margin = new Thickness(0, 6, 0, 2) };
+        section.SetResourceReference(StyleProperty, "PetSettingsExpander");
+        var button = new Button { Content = label, HorizontalAlignment = HorizontalAlignment.Left };
+        button.SetResourceReference(StyleProperty, "SettingsExpandButton");
+        button.Click += delegate { section.IsExpanded = !section.IsExpanded; };
+        section.Header = button;
+        return section;
     }
 
     private static void AddHeading(Panel panel, string text)

@@ -17,6 +17,10 @@ internal sealed class AppearanceDialog : Window
     private readonly PetCharacterLibrary library;
     private readonly Func<PetCharacterPack, PetAppearance> rememberedLook;
     private readonly TextBlock packageStatus;
+    private readonly StackPanel playback = new StackPanel();
+    private readonly WrapPanel animationToggles = new WrapPanel { Margin = new Thickness(0, 3, 0, 5) };
+    private readonly CheckBox randomActions = new CheckBox { Content = "空闲时随机动作 · 全局", Margin = new Thickness(0, 0, 0, 4) };
+    private AlertEffectPicker effects;
     private bool populating;
     private IEnumerable<PetAppearance> Looks { get { return library == null ? PetAppearance.All : library.Appearances; } }
 
@@ -26,7 +30,7 @@ internal sealed class AppearanceDialog : Window
         this.apply = apply;
         this.rememberedLook = rememberedLook ?? (pack => pack.Appearances[0]);
         this.library = library;
-        Title = "形象与表情";
+        Title = "角色小屋";
         Width = 400;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
@@ -75,7 +79,7 @@ internal sealed class AppearanceDialog : Window
         art.Children.Add(screen);
         form.Children.Add(new Border
         {
-            Child = art,
+            Child = new Viewbox { Child = art, Height = 224, Stretch = Stretch.Uniform },
             Background = (Brush)FindResource("Surface"),
             BorderBrush = (Brush)FindResource("Outline"),
             BorderThickness = new Thickness(1),
@@ -94,14 +98,16 @@ internal sealed class AppearanceDialog : Window
         form.Children.Add(packageStatus);
         if (setStartup != null)
         {
-            var entry = new CheckBox { Content = "启动时播放角色入场动作 · 全局", IsChecked = startup, Margin = new Thickness(0,0,0,12) };
+            var entry = new CheckBox { Content = "启动入场 · 全局", ToolTip = "启动桌宠时播放当前角色的入场动作", IsChecked = startup, Margin = new Thickness(0,0,14,4) };
             entry.Click += delegate
             {
                 bool requested = entry.IsChecked == true;
                 if (!setStartup(requested)) { entry.IsChecked = !requested; Status("入场设置未能保存。"); }
             };
-            form.Children.Add(entry);
+            animationToggles.Children.Add(entry);
         }
+        form.Children.Add(animationToggles);
+        form.Children.Add(playback);
         var done = new Button { Content = "完成" };
         done.Click += delegate { Close(); };
         done.SetResourceReference(StyleProperty, "PrimaryButton");
@@ -121,6 +127,31 @@ internal sealed class AppearanceDialog : Window
             Select(options.FirstOrDefault(a => old != null && a.Label == old.Label) ?? options.First());
         };
         ShowPreview(current);
+    }
+
+    internal void AddPlaybackSettings(bool enabled, Func<bool, bool> changeIdle, PetCharacterPack role,
+        PetAlertEffect selected, Action<PetAlertEffect> changeEffect, Action previewEffect)
+    {
+        randomActions.IsChecked = enabled;
+        randomActions.Click += delegate
+        {
+            bool requested = randomActions.IsChecked == true;
+            if (!changeIdle(requested)) { randomActions.IsChecked = !requested; Status("随机动作设置未能保存。"); }
+        };
+        animationToggles.Children.Add(randomActions);
+        playback.Children.Add(new TextBlock { Text = "到时特效 · 当前角色", Margin = new Thickness(0, 2, 0, 4) });
+        effects = new AlertEffectPicker(changeEffect);
+        effects.ShowSelection(role, selected);
+        var row = effects.WithPreview(previewEffect);
+        row.Margin = new Thickness(0, 0, 0, 10);
+        playback.Children.Add(row);
+    }
+
+    internal void ShowIdleEnabled(bool enabled) { randomActions.IsChecked = enabled; }
+
+    internal void ShowAlertEffects(PetCharacterPack role, PetAlertEffect selected)
+    {
+        if (effects != null) effects.ShowSelection(role, selected);
     }
 
     private void Populate(PetAppearance look)

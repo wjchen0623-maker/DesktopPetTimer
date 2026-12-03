@@ -102,11 +102,20 @@ internal sealed partial class PetWindow
         }
     }
 
+    private void RefreshEffectPickers()
+    {
+        var role = appearance.Character;
+        var effect = CurrentAlertEffect;
+        if (settingsDialog != null) settingsDialog.ShowAlertEffects(role, effect);
+        if (appearanceDialog != null) appearanceDialog.ShowAlertEffects(role, effect);
+    }
+
     private void SetEffect(PetAlertEffect selected)
     {
         var role = appearance.Character;
         if (!role.AlertEffects.Contains(selected) || selected == CurrentAlertEffect) return;
         selectedEffects[role.id] = selected.id;
+        RefreshEffectPickers();
         SavePreferences();
         if (AlertRaised) StartVisuals();
     }

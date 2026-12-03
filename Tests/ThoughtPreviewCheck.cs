@@ -36,7 +36,7 @@ internal static class ThoughtPreviewCheck
         var menu = ((Image)Get(pet, "sprite")).ContextMenu;
         var entry = menu.Items.OfType<MenuItem>().Single(m => (string)m.Header == "开发预览（临时）");
         var tray = (Forms.NotifyIcon)Get(pet, "tray");
-        string[] commands = { "设置计时", "对话…", "聊天设置…", "日程提醒…" };
+        string[] commands = { "设置计时", "闲谈对话", "聊天设置…", "日程提醒…" };
         Require(menu.Items.Cast<object>().TakeWhile(item => !(item is Separator)).Cast<MenuItem>()
             .Select(item => (string)item.Header).SequenceEqual(commands) && menu.Items[5] == entry,
             "Four common commands precede the development section");
@@ -199,7 +199,8 @@ internal static class ThoughtPreviewCheck
                 CheckPanel(menu, body, pixels, "root at " + location + " scale " + scale);
                 foreach (var group in new[] { development, styles, cloud })
                 {
-                    group.BringIntoView(); group.Focus(); group.IsSubmenuOpen = true; Pump(35);
+                    // Placement is independent of keyboard focus, which a private desktop cannot acquire.
+                    group.BringIntoView(); group.IsSubmenuOpen = true; Pump(35);
                     var popup = (Popup)group.Template.FindName("PART_Popup", group);
                     string label = group.Header + " at " + location + " scale " + scale;
                     Require(menu.IsOpen && popup.IsOpen && PresentationSource.FromVisual((Visual)popup.Child) != null,
@@ -219,7 +220,9 @@ internal static class ThoughtPreviewCheck
     }
     static void InvokeMenuItem(MenuItem item)
     {
-        typeof(MenuItem).GetMethod("ClickItem", Flags, null, Type.EmptyTypes, null).Invoke(item, null);
+        // Private desktops have no input focus. Dispatch the routed command without moving the OS keyboard focus.
+        Require(item.StaysOpenOnClick, "Preview commands must opt into keeping the menu open");
+        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
         Pump(40);
     }
     static void CheckPosition(PetWindow pet, Window preview)

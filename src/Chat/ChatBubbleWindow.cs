@@ -11,7 +11,7 @@ internal sealed class ChatBubbleWindow : Window
 {
     private readonly ChatSession session;
     private readonly Func<PetChatAnchor> anchor;
-    private readonly Action dismiss, settings, expand;
+    private readonly Action dismiss, settings, expand, openRoom;
     private readonly StackPanel content;
     private readonly TextBlock title, conversationTitle;
     private readonly Border normalSurface;
@@ -27,13 +27,14 @@ internal sealed class ChatBubbleWindow : Window
     private DispatcherOperation placement;
     internal ChatBubbleKind Kind { get; private set; }
 
-    internal ChatBubbleWindow(Window owner, ChatSession session, Func<PetChatAnchor> anchor, Action dismiss, Action settings, Action expand)
+    internal ChatBubbleWindow(Window owner, ChatSession session, Func<PetChatAnchor> anchor, Action dismiss, Action settings, Action expand, Action openRoom = null)
     {
         this.session = session;
         this.anchor = anchor;
         this.dismiss = dismiss;
         this.settings = settings;
         this.expand = expand;
+        this.openRoom = openRoom;
         Owner = owner;
         Title = session.Character.Name + " · 气泡聊天";
         WindowStyle = WindowStyle.None;
@@ -151,6 +152,7 @@ internal sealed class ChatBubbleWindow : Window
             var actions = new WrapPanel();
             actions.Children.Add(ChatUi.Button("发送", Send, true));
             actions.Children.Add(ChatUi.Button("对话列表", expand));
+            if (openRoom != null) actions.Children.Add(ChatUi.Button("角色小屋", openRoom));
             content.Children.Add(actions);
         }
         else if (cloud)
@@ -178,6 +180,7 @@ internal sealed class ChatBubbleWindow : Window
             actions.Children.Add(ChatUi.Button("继续聊", delegate { Display(ChatBubbleKind.Input, true); }, true));
             if (!string.IsNullOrEmpty(session.Reply)) actions.Children.Add(ChatUi.Button("复制", delegate { ChatUi.Copy(session.Reply); }));
             actions.Children.Add(ChatUi.Button("展开", expand));
+            if (openRoom != null) actions.Children.Add(ChatUi.Button("角色小屋", openRoom));
             if (session.Settings.AutoHideSeconds > 0)
             {
                 var pin = ChatUi.Button("本条常驻", delegate { });

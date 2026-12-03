@@ -30,7 +30,7 @@ internal sealed class ChatWindow : Window
     private bool syncing, syncingConversations;
 
     internal ChatWindow(ChatSession session, Action settings, Action bubbles,
-        IList<ChatCharacter> characters = null, Action<string> selectCharacter = null)
+        IList<ChatCharacter> characters = null, Action<string> selectCharacter = null, Action openRoom = null)
     {
         this.session = session;
         Title = "和" + session.Character.Name + "聊天";
@@ -44,6 +44,7 @@ internal sealed class ChatWindow : Window
         ChatUi.Resources(this, false);
         var toolbar = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
         toolbar.Children.Add(ChatUi.Button("聊天设置", settings));
+        if (openRoom != null) toolbar.Children.Add(ChatUi.Button("角色小屋", openRoom));
         toolbar.Children.Add(ChatUi.Button("切换气泡", bubbles));
         toolbar.Children.Add(ChatUi.Button("清空本对话", Clear));
         memoryButton = ChatUi.Button("共享记忆", delegate { ToggleConversationPanel(memory); });

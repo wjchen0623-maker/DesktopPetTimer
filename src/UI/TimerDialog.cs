@@ -17,21 +17,22 @@ internal sealed class TimerDialog : Window
     private readonly Expander advanced;
     private readonly Action refreshReminderSummary;
     private readonly Slider sizeSlider;
+    private readonly ComboBox layer = new ComboBox();
     private readonly TextBlock effectTitle = new TextBlock { FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly ComboBox effects = new ComboBox();
-    private bool updatingEffects;
+    private readonly AlertEffectPicker effects;
+    private bool reflectingLayer;
+
+    internal void ShowLayer(bool onTop)
+    {
+        reflectingLayer = true;
+        try { layer.SelectedIndex = onTop ? 0 : 1; }
+        finally { reflectingLayer = false; }
+    }
 
     internal void ShowAlertEffects(PetCharacterPack character, PetAlertEffect selected)
     {
-        updatingEffects = true;
-        try
-        {
-            effectTitle.Text = "到时特效 · " + character.name;
-            System.Windows.Automation.AutomationProperties.SetName(effects, effectTitle.Text);
-            effects.ItemsSource = character.AlertEffects;
-            effects.SelectedItem = selected ?? character.AlertEffects[0];
-        }
-        finally { updatingEffects = false; }
+        effectTitle.Text = "到时特效 · " + character.name;
+        effects.ShowSelection(character, selected);
     }
 
     internal void ShowScalePercent(int percent)
@@ -191,13 +192,12 @@ internal sealed class TimerDialog : Window
         var layerRow = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
         layerRow.Children.Add(new TextBlock { Text = "显示位置", FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
-        var layer = new ComboBox { SelectedIndex = alwaysOnTop ? 0 : 1 };
         layer.Items.Add("始终置顶");
         layer.Items.Add("保持底层");
         layer.ToolTip = "所有角色共用此设置。置顶时显示在其他应用上方。";
         System.Windows.Automation.AutomationProperties.SetName(layer, "桌宠显示位置");
         layer.SelectedIndex = alwaysOnTop ? 0 : 1;
-        layer.SelectionChanged += delegate { changeLayer(layer.SelectedIndex == 0); };
+        layer.SelectionChanged += delegate { if (!reflectingLayer) changeLayer(layer.SelectedIndex == 0); };
         layerRow.Children.Add(layer);
         var effectHeading = new DockPanel { Margin = new Thickness(0, 10, 0, 5) };
         var sound = new CheckBox { Content = "到时播放提示音", IsChecked = playSound, VerticalAlignment = VerticalAlignment.Center };
@@ -206,29 +206,15 @@ internal sealed class TimerDialog : Window
         effectHeading.Children.Add(sound);
         effectHeading.Children.Add(effectTitle);
         settings.Children.Add(effectHeading);
-        var effectRow = new DockPanel();
-        if (previewEffect != null)
-        {
-            var preview = new Button { Content = "预览 5 秒", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(8, 0, 0, 0) };
-            preview.Click += delegate { previewEffect(); };
-            DockPanel.SetDock(preview, Dock.Right);
-            effectRow.Children.Add(preview);
-        }
+        effects = new AlertEffectPicker(changeEffect);
         ShowAlertEffects(character ?? PetAppearance.All[0].Character, effect);
-        effects.SelectionChanged += delegate
-        {
-            var selected = effects.SelectedItem as PetAlertEffect;
-            if (!updatingEffects && changeEffect != null && selected != null) changeEffect(selected);
-        };
-        effectRow.Children.Add(effects);
-        effectRow.ToolTip = "到时自动置顶；点击桌宠关闭提醒，并恢复原来的层级。";
-        settings.Children.Add(effectRow);
+        settings.Children.Add(effects.WithPreview(previewEffect));
 
         if (chooseAppearance != null)
         {
             var appearanceButton = new Button
             {
-                Content = "形象与表情…",
+                Content = "角色小屋",
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Margin = new Thickness(0, 12, 0, 0)
             };

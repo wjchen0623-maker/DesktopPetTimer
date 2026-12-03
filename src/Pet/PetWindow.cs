@@ -35,8 +35,8 @@ internal sealed partial class PetWindow : Window
     private readonly TranslateTransform motion = new TranslateTransform();
     private readonly Forms.NotifyIcon tray;
     private System.Drawing.Icon appIcon;
-    private readonly MenuItem topItem;
-    private readonly MenuItem bottomItem;
+    private readonly RadioButton topItem;
+    private readonly RadioButton bottomItem;
     private readonly string preferencesPath;
     private readonly PetCharacterLibrary characters;
     private DateTimeOffset? deadline;
@@ -182,22 +182,31 @@ internal sealed partial class PetWindow : Window
         menu.Opened += delegate { CancelClickGesture(); CancelIdleAnimation(); };
         var setup = new MenuItem { Header = "设置计时", InputGestureText = "单击" };
         setup.Click += delegate { OpenSettings(); };
-        var talk = new MenuItem { Header = "对话…", InputGestureText = "双击" };
+        var talk = new MenuItem { Header = "闲谈对话", InputGestureText = "双击" };
         talk.Click += delegate { OpenChat(false); };
         var chatSetup = new MenuItem { Header = "聊天设置…" };
         chatSetup.Click += delegate { OpenChat(true); };
-        var gallery = new MenuItem { Header = "形象与表情…" };
+        var gallery = new MenuItem { Header = "角色小屋" };
         gallery.Click += delegate { OpenAppearance(); };
         var reminders = new MenuItem { Header = "日程提醒…" };
         reminders.Click += delegate { OpenReminders(); };
-        idleItem = new MenuItem { Header = "空闲时随机动作", IsCheckable = true };
+        idleItem = new MenuItem { Header = "随机动作", IsCheckable = true };
         idleItem.Click += delegate { SetIdleAnimationEnabled(idleItem.IsChecked); };
-        topItem = new MenuItem { Header = "始终置顶", IsCheckable = true };
-        bottomItem = new MenuItem { Header = "保持底层", IsCheckable = true };
-        topItem.Click += delegate { SetLayer(true); };
-        bottomItem.Click += delegate { SetLayer(false); };
-        var acknowledge = new MenuItem { Header = "确认到时提醒" };
-        acknowledge.Click += delegate { StopAlert(); };
+        topItem = CreateLayerButton("始终置顶", true);
+        bottomItem = CreateLayerButton("保持底层", false);
+        var layerButtons = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Columns = 2 };
+        layerButtons.Children.Add(topItem);
+        layerButtons.Children.Add(bottomItem);
+        var layerRow = new MenuItem { Header = "显示位置", Icon = layerButtons, StaysOpenOnClick = true };
+        layerRow.SetResourceReference(StyleProperty, "PetLayerMenuRow");
+        layerRow.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Left && e.Key != Key.Right) return;
+            bool top = e.Key == Key.Left;
+            SetLayer(top);
+            (top ? topItem : bottomItem).Focus();
+            e.Handled = true;
+        };
         var exit = new MenuItem { Header = "退出" };
         exit.Click += delegate { Close(); };
         menu.Items.Add(setup);
@@ -210,10 +219,8 @@ internal sealed partial class PetWindow : Window
 
         menu.Items.Add(gallery);
         menu.Items.Add(idleItem);
-        menu.Items.Add(topItem);
-        menu.Items.Add(bottomItem);
+        menu.Items.Add(layerRow);
         menu.Items.Add(new Separator { Style = (Style)menu.FindResource("PetMenuSeparator") });
-        menu.Items.Add(acknowledge);
         menu.Items.Add(exit);
         sprite.ContextMenu = menu;
 
@@ -292,7 +299,7 @@ internal sealed partial class PetWindow : Window
         if (appearanceDialog != null) appearanceDialog.ReflectSelection(selected);
         if (characterChanged)
         {
-            if (settingsDialog != null) settingsDialog.ShowAlertEffects(selected.Character, CurrentAlertEffect);
+            RefreshEffectPickers();
             CharacterTheme.Use(selected.Character);
             var previousIcon = appIcon;
             appIcon = CharacterTheme.Current.TrayIcon();

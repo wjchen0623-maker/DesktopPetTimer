@@ -1095,7 +1095,7 @@ internal static class ChatCheck
 
         controller.OpenSettings(); Pump(30);
         var settings = (ChatSettingsWindow)Get(controller, "settings");
-        ClickButton(settings, "展开话题与主动搭话"); Pump(30);
+        ClickButton(settings, "主动搭话智能"); Pump(30);
         var enabled = (CheckBox)Get(settings, "proactiveEnabled");
         Require(enabled.IsChecked == false, "The proactive switch defaults to off");
         enabled.IsChecked = true;
@@ -1421,20 +1421,33 @@ internal static class ChatCheck
         var original = (ChatController)Get(pet, "chat");
         var window = (ChatWindow)Get(original, "full");
         ((TextBox)Get(window, "input")).Text = "留在火花的草稿";
-        PickChatCharacter(window, "firefly"); Pump(40);
+        ClickButton(window, "角色小屋"); Pump(20);
+        var room = (AppearanceDialog)Get(pet, "appearanceDialog");
+        var roomRoles = (ComboBox)Get(room, "character");
+        roomRoles.SelectedItem = roomRoles.Items.Cast<PetCharacterPack>().Single(r => r.id == "firefly"); Pump(40);
         var switched = (ChatController)Get(pet, "chat");
         var session = (ChatSession)Get(switched, "session");
         var otherWindow = (ChatWindow)Get(switched, "full");
         Require(!ReferenceEquals(original, switched) && !window.IsVisible && otherWindow.IsVisible &&
             otherWindow.Title == "和流萤聊天" && session.History.Count == 0 && !session.HasDraft,
             "The full chat picker opens a separate character session and window");
+        Require(room.IsVisible, "Room stays open while the full chat follows the new character");
+        room.Close();
         switched.OpenSettings(); Pump(25);
         var settings = (ChatSettingsWindow)Get(switched, "settings");
         var persona = LogicalDescendants(settings).OfType<TextBox>().Single(item =>
             System.Windows.Automation.AutomationProperties.GetName(item) == "默认性格");
         Require(persona.IsVisible && !persona.IsReadOnly && persona.Text == session.Character.BundledPersona,
             "Firefly has an editable default-persona field, using its own bundled text when available");
-        ClickButton(settings, "展开话题与主动搭话"); Pump(25);
+        var address = (TextBox)Get(settings, "address");
+        Require(!address.IsVisible, "Model configuration is collapsed on opening");
+        ClickButton(settings, "模型连接 · 全局"); Pump(20);
+        Require(address.IsVisible && ((PasswordBox)Get(settings, "key")).Password == config.ApiKey, "Expanded connection retains the saved credentials");
+        string editedAddress = "https://example.test/edited";
+        address.Text = editedAddress;
+        ClickButton(settings, "模型连接 · 全局"); Pump(20);
+        Require(!address.IsVisible && address.Text == editedAddress, "Collapsing preserves pending model edits");
+        ClickButton(settings, "主动搭话智能"); Pump(25);
         Require(((CheckBox)Get(settings, "proactiveEnabled")).IsVisible, "Firefly exposes the proactive controls too");
         ClickButton(settings, "话题素材库"); Pump(25);
         var editor = LogicalDescendants(settings).OfType<ChatTopicLibraryPanel>().Single();
@@ -1456,13 +1469,27 @@ internal static class ChatCheck
         Require(ReferenceEquals(switched, Get(pet, "chat")), "Switching pose within a character keeps the conversation live");
         PickChatCharacter(otherWindow, ChatCharacter.DefaultId); Pump(40);
         var restored = (ChatSession)Get(Get(pet, "chat"), "session");
+        Require(restored.Settings.ServiceUrl == editedAddress, "Saving a collapsed connection preserves edits");
         Require(!restored.UsesUserProfile && !restored.Settings.DefaultUseUserProfile,
             "The global profile switch in Firefly's settings applies when returning to Sparxie");
         Require(restored.History.Single().User == "旧火花消息" && restored.Draft == "留在火花的草稿" &&
             restored.DefaultPersona == restored.Character.BundledPersona,
             "Switching back restores the existing character's history and draft");
+        var returnController = (ChatController)Get(pet, "chat");
+        Call(returnController, "SwitchToBubble"); Pump(25);
+        var sourceBubble = (ChatBubbleWindow)Get(returnController, "bubble");
+        ClickButton(sourceBubble, "角色小屋"); Pump(20);
+        room = (AppearanceDialog)Get(pet, "appearanceDialog");
+        roomRoles = (ComboBox)Get(room, "character");
+        roomRoles.SelectedItem = roomRoles.Items.Cast<PetCharacterPack>().Single(r => r.id == "firefly");
+        Pump(25);
+        var newController = (ChatController)Get(pet, "chat");
+        var newBubble = (ChatBubbleWindow)Get(newController, "bubble");
+        Require(room.IsVisible && !sourceBubble.IsVisible && newBubble.IsVisible && newBubble.Kind == ChatBubbleKind.Input &&
+            Get(newController, "full") == null && ((ChatSession)Get(newController, "session")).Character.Id == "firefly",
+            "The role room preserves bubble mode even when the default chat mode is the full window");
         pet.Close(); Pump(25);
-        Console.WriteLine("PASS production chat character picker, independent windows, same-role poses and legacy restoration");
+        Console.WriteLine("PASS production chat character picker, room access from full and bubble chat, collapsible settings and legacy restoration");
     }
 
     static void PickChatCharacter(ChatWindow window, string id)
