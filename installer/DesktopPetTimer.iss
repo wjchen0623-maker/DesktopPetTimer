@@ -57,6 +57,19 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\DesktopPetTimer.exe"; Working
 Filename: "{app}\DesktopPetTimer.exe"; Description: "启动甜梦计时"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Root: Integer;
+  RunKey, Command: String;
+begin
+  if CurUninstallStep <> usUninstall then Exit;
+  if IsWin64 then Root := HKCU64 else Root := HKCU32;
+  RunKey := 'Software\Microsoft\Windows\CurrentVersion\Run';
+  if RegQueryStringValue(Root, RunKey, 'DesktopPetTimer', Command) then
+    if CompareText(Command, '"' + ExpandConstant('{app}\DesktopPetTimer.exe') + '"') = 0 then
+      RegDeleteValue(Root, RunKey, 'DesktopPetTimer');
+end;
+
 function InitializeSetup: Boolean;
 begin
   Result := IsDotNetInstalled(net48, 0);

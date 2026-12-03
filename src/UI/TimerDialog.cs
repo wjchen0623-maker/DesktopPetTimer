@@ -58,7 +58,7 @@ internal sealed class TimerDialog : Window
         bool wheelScalingEnabled = false, Action<bool> changeWheelScaling = null,
         TimeSpan? defaultDuration = null, Func<TimeSpan, bool> saveDefaultDuration = null, FrameworkElement animationSettings = null,
         bool expandedByDefault = false, Func<bool, bool> saveExpandedDefault = null, Action openReminders = null,
-        Func<string> reminderSummary = null, PetCharacterPack character = null)
+        Func<string> reminderSummary = null, PetCharacterPack character = null, LoginStartup loginStartup = null)
     {
         Title = "设置倒计时";
         Width = PreferredWidth;
@@ -72,6 +72,7 @@ internal sealed class TimerDialog : Window
             TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 2, 0, 4) };
         scopeHint.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         settings.Children.Add(scopeHint);
+        if (loginStartup != null) settings.Children.Add(CreateLoginStartupOption(loginStartup));
         DialogTheme.Apply(this, form, true);
         // Presets are temporarily hidden. Define TIMER_PRESETS to restore this optional section.
 #if TIMER_PRESETS
@@ -293,7 +294,7 @@ internal sealed class TimerDialog : Window
             };
             DockPanel.SetDock(defaultToggle, Dock.Right); advancedHeading.Children.Add(defaultToggle);
         }
-        var expandButton = new Button { ToolTip = "人物大小、形象、提示音、特效和动画设置" };
+        var expandButton = new Button { ToolTip = "开机自启动、人物大小、形象、提示音、特效和动画设置" };
         expandButton.SetResourceReference(StyleProperty, "SettingsExpandButton");
         System.Windows.Automation.AutomationProperties.SetName(expandButton, "展开或收起更多设置");
         Action updateExpandedLabel = delegate { expandButton.Content = advanced.IsExpanded ? "收起更多设置" : "展开更多设置"; };
@@ -305,6 +306,34 @@ internal sealed class TimerDialog : Window
         advanced.Header = advancedHeading;
         form.Children.Add(advanced);
         Loaded += delegate { hours.Focus(); hours.SelectAll(); };
+    }
+
+    private static FrameworkElement CreateLoginStartupOption(LoginStartup startup)
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 4, 0, 2) };
+        var option = new CheckBox { Content = "开机自启动 · 全局", ToolTip = "登录当前 Windows 账户时启动桌宠。Windows 启动应用中的禁用设置优先。" };
+        System.Windows.Automation.AutomationProperties.SetName(option, "开机自启动");
+        var feedback = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Visibility = Visibility.Collapsed };
+        feedback.SetResourceReference(TextBlock.ForegroundProperty, "Error");
+        panel.Children.Add(option);
+        panel.Children.Add(feedback);
+        Action<bool?> sync = delegate(bool? requested)
+        {
+            string error;
+            bool? state = startup.Registration(requested, out error);
+            if (!state.HasValue && requested.HasValue)
+            {
+                string readError;
+                state = startup.Registration(null, out readError);
+            }
+            option.IsChecked = state;
+            option.IsEnabled = state.HasValue;
+            feedback.Text = error;
+            feedback.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
+        };
+        option.Click += delegate { sync(option.IsChecked == true); };
+        panel.IsVisibleChanged += delegate { if (panel.IsVisible) sync(null); };
+        return panel;
     }
 
     private static Button AddButton(Panel panel, string label, Action action)

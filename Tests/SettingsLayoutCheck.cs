@@ -56,6 +56,7 @@ internal static class SettingsLayoutCheck
         Save(tip, "settings-tooltip.png"); tip.IsOpen = false;
 
         Click(expand); Require(advanced.IsExpanded && !defaults.IsChecked.Value, "Manual expansion leaves default unchanged");
+        Require(Named<CheckBox>(dialog, "开机自启动").IsVisible, "Login startup is available in global settings");
         Require(expand.Content.ToString().Contains("收起"), "Expand button describes its next action");
         var effectTitle = Find(dialog).OfType<TextBlock>().Single(t => t.Text == "到时特效 · 火花");
         var sound = Find(dialog).OfType<CheckBox>().Single(c => Equals(c.Content, "到时播放提示音"));
