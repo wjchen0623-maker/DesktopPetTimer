@@ -58,6 +58,9 @@ internal sealed class ChatSession : IDisposable
     internal bool Busy { get { return State == ChatState.Waiting; } }
     internal bool BackupBusy { get; private set; }
     internal string LastSyncFolder { get { return sharedStorage.LoadSyncFolder(); } }
+    private const string SettingsTabOrderFile = "settings-tab-order.json";
+    internal string[] LoadSettingsTabOrder() { return sharedStorage.Read<string[]>(SettingsTabOrderFile); }
+    internal void SaveSettingsTabOrder(string[] pages) { sharedStorage.Write(SettingsTabOrderFile, ChatStorage.Json().Serialize(pages)); }
     internal bool HasDraft { get { return !string.IsNullOrWhiteSpace(Draft) || !string.IsNullOrEmpty(DraftStickerId); } }
     internal int RequestVersion { get { return generation; } }
     internal TimeSpan WaitElapsed { get { return Busy ? requestClock.Elapsed : TimeSpan.Zero; } }

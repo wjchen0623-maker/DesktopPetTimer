@@ -40,7 +40,7 @@ internal static class DialogTheme
         return window.ShowDialog() == true;
     }
 
-    internal static void Apply(Window window, UIElement body, bool compact = false)
+    internal static void Apply(Window window, UIElement body, bool compact = false, bool scrollBody = true)
     {
         window.Resources.MergedDictionaries.Add(AppResources.Theme("DialogTheme.xaml"));
         window.SetResourceReference(Window.IconProperty, "CharacterPortrait");
@@ -77,14 +77,14 @@ internal static class DialogTheme
             if (e.LeftButton == MouseButtonState.Pressed) window.DragMove();
         };
         layout.Children.Add(header);
-        var scroll = new ScrollViewer
+        if (scrollBody) body = new ScrollViewer
         {
             Content = body,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
-        Grid.SetRow(scroll, 1);
-        layout.Children.Add(scroll);
+        Grid.SetRow(body, 1);
+        layout.Children.Add(body);
         window.Content = new Border
         {
             Background = (Brush)window.FindResource("WindowFill"),

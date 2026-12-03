@@ -76,7 +76,7 @@ internal sealed class ChatController : IDisposable
             if (!settings.IsVisible) settings.Show();
             settings.Activate(); return;
         }
-        settings = new ChatSettingsWindow(session.Settings, session.Character, session.DefaultPersona, session.TopicLibrary, client, delegate(ChatSettings value, string persona)
+        settings = new ChatSettingsWindow(session, client, delegate(ChatSettings value, string persona)
         {
             session.SaveSettings(value, persona);
             useFull = value.FullWindow;

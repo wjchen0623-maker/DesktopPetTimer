@@ -69,15 +69,25 @@ internal sealed class ChatSettings
 
     internal void Validate(bool connection)
     {
+        ValidateConnection(connection);
+        ValidateDialogue();
+        Proactive.Validate(ReminderTopics || ReminderHistoryTopics);
+    }
+
+    internal void ValidateConnection(bool connection)
+    {
         if (connection || !string.IsNullOrWhiteSpace(ServiceUrl)) Endpoint(false);
         if (connection && string.IsNullOrWhiteSpace(Model)) throw new ChatException("请先在聊天设置中填写或选择模型名称。");
         if (connection && !Endpoint(false).IsLoopback && string.IsNullOrWhiteSpace(ApiKey))
             throw new ChatException("请先在聊天设置中填写 API Key。");
+        if (TimeoutSeconds < 10 || TimeoutSeconds > 180) throw new ChatException("请求超时应为 10–180 秒。");
+    }
+
+    internal void ValidateDialogue()
+    {
         if (string.IsNullOrWhiteSpace(Persona) || Persona.Length > PersonaLimit) throw new ChatException("人物性格需要填写，最多 4000 字。");
         if (HistoryRounds < 0 || HistoryRounds > 20) throw new ChatException("携带历史的轮数应为 0–20。");
         if (AutoHideSeconds < 0 || AutoHideSeconds > 600) throw new ChatException("气泡停留时间应为 0–600 秒；0 表示常驻。");
-        if (TimeoutSeconds < 10 || TimeoutSeconds > 180) throw new ChatException("请求超时应为 10–180 秒。");
-        Proactive.Validate(ReminderTopics || ReminderHistoryTopics);
     }
 }
 

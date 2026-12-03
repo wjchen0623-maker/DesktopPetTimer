@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 
 internal sealed class ChatSettingsWindow : Window
 {
@@ -13,6 +13,7 @@ internal sealed class ChatSettingsWindow : Window
     private readonly PasswordBox key;
     private readonly ComboBox mode, availableModels;
     private readonly TextBlock status;
+    private readonly ChatSettingsTabs tabs;
     private readonly Button fetch, test;
     private readonly CheckBox proactiveEnabled, defaultUseProfile;
     private readonly CheckBox reminderTopics, historyTopics, modelGreetings;
@@ -24,23 +25,52 @@ internal sealed class ChatSettingsWindow : Window
     private CancellationTokenSource operation;
     private bool closed;
 
-    internal ChatSettingsWindow(ChatSettings settings, ChatCharacter character, string defaultPersona, ChatTopicLibrary topicLibrary,
-        IChatModelClient modelClient, Action<ChatSettings, string> save)
+    internal ChatSettingsWindow(ChatSession session, IChatModelClient modelClient, Action<ChatSettings, string> save)
     {
+        var settings = session.Settings;
+        var character = session.Character;
         this.modelClient = modelClient;
         this.save = save;
         legacyPersona = settings.Persona;
         Title = "聊天设置 · " + character.Name;
         Width = 500;
-        SizeToContent = SizeToContent.Height;
+        Height = Math.Min(610, SystemParameters.WorkArea.Height - 24);
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var body = new StackPanel { Margin = new Thickness(22, 14, 22, 20) };
-        DialogTheme.Apply(this, body);
+        var layout = new DockPanel { Margin = new Thickness(18, 12, 18, 14) };
+        DialogTheme.Apply(this, layout, scrollBody: false);
         ChatUi.Resources(this, false);
         var connection = new StackPanel();
-        body.Children.Add(Disclosure("模型连接 · 全局", connection));
-        connection.Children.Add(ChatUi.Hint("兼容 Chat Completions 接口。填写服务地址、API Key 和模型名称。"));
+        var body = new StackPanel();
+        var proactiveOptions = new StackPanel();
+        var pages = new Grid();
+        AddPage(pages, ChatSettingsPage.Connection, connection);
+        AddPage(pages, ChatSettingsPage.Dialogue, body);
+        AddPage(pages, ChatSettingsPage.Proactive, proactiveOptions);
+        status = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        status.SetResourceReference(TextBlock.ForegroundProperty, "Error");
+        tabs = new ChatSettingsTabs(session.LoadSettingsTabOrder(), delegate(ChatSettingsPage selected)
+        {
+            foreach (ScrollViewer page in pages.Children)
+                page.Visibility = (ChatSettingsPage)page.Tag == selected ? Visibility.Visible : Visibility.Collapsed;
+        }, delegate(string[] order)
+        {
+            try { session.SaveSettingsTabOrder(order); }
+            catch (IOException) { status.Text = "标签顺序未能保存，请检查聊天数据目录是否可写。"; }
+            catch (UnauthorizedAccessException) { status.Text = "标签顺序未能保存，请检查聊天数据目录的访问权限。"; }
+        });
+        tabs.Margin = new Thickness(0, 0, 0, 8);
+        DockPanel.SetDock(tabs, Dock.Top);
+        layout.Children.Add(tabs);
+        var footer = new StackPanel { Margin = new Thickness(3, 6, 3, 0) };
+        DockPanel.SetDock(footer, Dock.Bottom);
+        footer.Children.Add(status);
+        var saveButton = ChatUi.Button("保存设置", Save, true);
+        saveButton.Margin = new Thickness(0, 4, 0, 0);
+        footer.Children.Add(saveButton);
+        layout.Children.Add(footer);
+        layout.Children.Add(pages);
+        connection.Children.Add(ChatUi.Hint("所有角色共用此连接。支持 Chat Completions 兼容接口。"));
         address = AddField(connection, "接口地址", settings.ServiceUrl, 40);
         connection.Children.Add(ChatUi.Hint("可填 https://服务商地址/v1，或完整的 …/chat/completions 地址。"));
         connection.Children.Add(new TextBlock { Text = "API Key", Margin = new Thickness(0, 4, 0, 5) });
@@ -58,11 +88,11 @@ internal sealed class ChatSettingsWindow : Window
         availableModels.SelectionChanged += delegate { if (availableModels.SelectedItem != null) modelName.Text = (string)availableModels.SelectedItem; };
         connection.Children.Add(availableModels);
         connection.Children.Add(ChatUi.Hint("模型列表不可用时可手动填写。测试对话会向接口发送一条简短请求。"));
-        var divider = new Border { BorderThickness = new Thickness(0, 0, 0, 1), Margin = new Thickness(0, 8, 0, 4) };
-        divider.SetResourceReference(Border.BorderBrushProperty, "Outline");
-        body.Children.Add(divider);
+        timeout = AddNumber(connection, "请求超时（秒）", settings.TimeoutSeconds);
+        timeout.ToolTip = "等待模型回复的最长时间，可填 10–180 秒。";
+        connection.Children.Add(ChatUi.Hint("本次输入、人设、近期记录及电脑时间/时区会发送到配置的接口。聊天记录保存在本机，密钥由当前 Windows 用户加密保存。"));
         AddHeading(body, "默认性格 · 当前角色");
-        persona = ChatUi.Input(defaultPersona, true, 110);
+        persona = ChatUi.Input(session.DefaultPersona, true, 110);
         persona.MaxLength = ChatSettings.PersonaLimit;
         System.Windows.Automation.AutomationProperties.SetName(persona, "默认性格");
         body.Children.Add(persona);
@@ -77,12 +107,10 @@ internal sealed class ChatSettingsWindow : Window
         AddHeading(body, "对话显示 · 全局");
         mode = new ComboBox { ItemsSource = new[] { "气泡聊天 · 跟随人物", "完整聊天窗口" }, SelectedIndex = settings.FullWindow ? 1 : 0 };
         body.Children.Add(mode);
-        var numbers = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = new Thickness(0, 10, 0, 0) };
+        var numbers = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 10, 0, 0) };
         rounds = AddNumber(numbers, "携带历史（轮）", settings.HistoryRounds);
         hideSeconds = AddNumber(numbers, "回复停留（秒）", settings.AutoHideSeconds);
-        timeout = AddNumber(numbers, "请求超时（秒）", settings.TimeoutSeconds);
         rounds.ToolTip = "每次发给模型的近期对话，可填 0–20 轮。";
-        timeout.ToolTip = "等待模型回复的最长时间，可填 10–180 秒。";
         body.Children.Add(numbers);
         var replyDisplay = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
         var keepReply = ChatUi.Button("一直显示", delegate { hideSeconds.Text = "0"; });
@@ -92,8 +120,6 @@ internal sealed class ChatSettingsWindow : Window
         replyDisplay.Children.Add(keepReply);
         replyDisplay.Children.Add(ChatUi.Hint("回复填 0 一直显示，填 1–600 秒自动收起。\n鼠标停留或选中文字时暂停计时。"));
         body.Children.Add(replyDisplay);
-        var proactiveOptions = new StackPanel();
-        body.Children.Add(Disclosure("主动搭话智能", proactiveOptions));
         var proactive = settings.Proactive;
         proactiveEnabled = new CheckBox { Content = "开启桌宠主动搭话 · 全局", IsChecked = proactive.Enabled, Margin = new Thickness(0, 4, 0, 2) };
         proactiveOptions.Children.Add(proactiveEnabled);
@@ -128,7 +154,7 @@ internal sealed class ChatSettingsWindow : Window
         proactiveOptions.Children.Add(topics);
         customTopic = AddField(proactiveOptions, "自定义话题内容", proactive.CustomTopic, 38);
         customTopic.MaxLength = ChatTopic.CustomLimit;
-        var libraryPanel = new ChatTopicLibraryPanel(topicLibrary, this) { Visibility = Visibility.Collapsed };
+        var libraryPanel = new ChatTopicLibraryPanel(session.TopicLibrary, this) { Visibility = Visibility.Collapsed };
         bool libraryOpened = false;
         var libraryButton = ChatUi.Button("话题素材库", delegate
         {
@@ -143,23 +169,14 @@ internal sealed class ChatSettingsWindow : Window
         libraryButton.Margin = new Thickness(0, 8, 0, 6);
         proactiveOptions.Children.Add(libraryButton);
         proactiveOptions.Children.Add(libraryPanel);
-        body.Children.Add(ChatUi.Hint("本次输入、人设、近期记录及电脑时间/时区会发送到配置的接口。聊天记录保存在本机，密钥由当前 Windows 用户加密保存。"));
-        status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) };
-        status.SetResourceReference(TextBlock.ForegroundProperty, "Error");
-        body.Children.Add(status);
-        body.Children.Add(ChatUi.Button("保存设置", Save, true));
         Closed += delegate { closed = true; if (operation != null) operation.Cancel(); };
     }
 
-    private static Expander Disclosure(string label, StackPanel content)
+    private static void AddPage(Grid pages, ChatSettingsPage id, StackPanel content)
     {
-        var section = new Expander { Content = content, Margin = new Thickness(0, 6, 0, 2) };
-        section.SetResourceReference(StyleProperty, "PetSettingsExpander");
-        var button = new Button { Content = label, HorizontalAlignment = HorizontalAlignment.Left };
-        button.SetResourceReference(StyleProperty, "SettingsExpandButton");
-        button.Click += delegate { section.IsExpanded = !section.IsExpanded; };
-        section.Header = button;
-        return section;
+        content.Margin = new Thickness(3, 0, 6, 2);
+        pages.Children.Add(new ScrollViewer { Tag = id, Content = content,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
     }
 
     private static void AddHeading(Panel panel, string text)
@@ -187,19 +204,42 @@ internal sealed class ChatSettingsWindow : Window
         return field;
     }
 
+    private ChatSettings ReadConnection()
+    {
+        int seconds;
+        if (!int.TryParse(timeout.Text, out seconds)) throw new ChatException("请求超时需要填写整数。");
+        var settings = new ChatSettings { ServiceUrl = address.Text.Trim(), ApiKey = key.Password.Trim(), Model = modelName.Text.Trim(),
+            TimeoutSeconds = seconds };
+        settings.ValidateConnection(false);
+        return settings;
+    }
+
     private ChatSettings Read()
     {
-        int history, hide, seconds;
-        if (!int.TryParse(string.IsNullOrWhiteSpace(rounds.Text) ? "0" : rounds.Text, out history) ||
-            !int.TryParse(string.IsNullOrWhiteSpace(hideSeconds.Text) ? "0" : hideSeconds.Text, out hide) ||
-            !int.TryParse(timeout.Text, out seconds)) throw new ChatException("历史轮数、停留时间和超时需要填写整数。");
-        var settings = new ChatSettings { ServiceUrl = address.Text.Trim(), ApiKey = key.Password.Trim(), Model = modelName.Text.Trim(),
-            Persona = legacyPersona, DefaultUseUserProfile = defaultUseProfile.IsChecked == true, HistoryRounds = history, AutoHideSeconds = hide, TimeoutSeconds = seconds, FullWindow = mode.SelectedIndex == 1,
-            ReminderTopics = reminderTopics.IsChecked == true, ReminderHistoryTopics = historyTopics.IsChecked == true,
-            ReminderModelGreetings = modelGreetings.IsChecked == true,
-            Proactive = ReadProactive() };
-        settings.Validate(false);
-        return settings;
+        var page = ChatSettingsPage.Connection;
+        try
+        {
+            var settings = ReadConnection();
+            page = ChatSettingsPage.Dialogue;
+            int history, hide;
+            if (!int.TryParse(string.IsNullOrWhiteSpace(rounds.Text) ? "0" : rounds.Text, out history) ||
+                !int.TryParse(string.IsNullOrWhiteSpace(hideSeconds.Text) ? "0" : hideSeconds.Text, out hide))
+                throw new ChatException("历史轮数和停留时间需要填写整数。");
+            settings.HistoryRounds = history;
+            settings.AutoHideSeconds = hide;
+            settings.Persona = legacyPersona;
+            settings.FullWindow = mode.SelectedIndex == 1;
+            settings.DefaultUseUserProfile = defaultUseProfile.IsChecked == true;
+            settings.ValidateDialogue();
+            page = ChatSettingsPage.Proactive;
+            settings.ReminderTopics = reminderTopics.IsChecked == true;
+            settings.ReminderHistoryTopics = historyTopics.IsChecked == true;
+            settings.ReminderModelGreetings = modelGreetings.IsChecked == true;
+            settings.Proactive = ReadProactive();
+            settings.Proactive.Validate(settings.ReminderTopics || settings.ReminderHistoryTopics);
+            return settings;
+        }
+        catch (ChatException) { tabs.Select(page); throw; }
     }
 
     private ChatProactiveSettings ReadProactive()
@@ -222,7 +262,7 @@ internal sealed class ChatSettingsWindow : Window
         status.Text = conversation ? "正在测试对话…" : "正在获取模型列表…";
         try
         {
-            ChatSettings settings = Read();
+            ChatSettings settings = ReadConnection();
             cancellation.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
             if (conversation)
             {

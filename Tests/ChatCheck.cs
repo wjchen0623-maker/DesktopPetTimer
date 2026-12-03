@@ -414,6 +414,7 @@ internal static class ChatCheck
         {
             Require(first.LoadWebDavSettings().UserName == "new" && first.LoadWebDavSettings().Password == "fixture-only" &&
                 first.LastSyncFolder == exchange, "Shared sync choices import the newest saved value independently");
+            first.SaveSettingsTabOrder(new[] { "Dialogue", "Proactive", "Connection" });
             first.SaveWebDavSettings(new ChatWebDavSettings { Address = "https://example.test/edit", UserName = "updated" });
             exchange = Directory.CreateDirectory(Path.Combine(folder, "new-exchange")).FullName;
             await first.SyncFolderAsync(exchange);
@@ -425,6 +426,8 @@ internal static class ChatCheck
         var model = new ControlledModel();
         using (var second = new ChatSession(b, model, character: firefly, sharedStorage: shared))
         {
+            Require(second.LoadSettingsTabOrder().SequenceEqual(new[] { "Dialogue", "Proactive", "Connection" }),
+                "Chat settings tab order is shared across characters");
             Require(second.LoadWebDavSettings().UserName == "updated" && second.LastSyncFolder == exchange &&
                 string.IsNullOrEmpty(second.LoadWebDavSettings().Password) && second.History.Count == 0,
                 "A second role sees shared sync settings, with its own empty history");
@@ -1095,11 +1098,16 @@ internal static class ChatCheck
 
         controller.OpenSettings(); Pump(30);
         var settings = (ChatSettingsWindow)Get(controller, "settings");
-        ClickButton(settings, "主动搭话智能"); Pump(30);
+        ClickButton(settings, "主动搭话"); Pump(30);
         var enabled = (CheckBox)Get(settings, "proactiveEnabled");
         Require(enabled.IsChecked == false, "The proactive switch defaults to off");
         enabled.IsChecked = true;
-        ((TextBox)Get(settings, "proactiveInterval")).Text = "5";
+        var interval = (TextBox)Get(settings, "proactiveInterval");
+        interval.Text = "";
+        ClickButton(settings, "模型连接"); ClickButton(settings, "获取模型列表"); Pump(20);
+        Require(((ComboBox)Get(settings, "availableModels")).IsVisible, "Model lookup works with another page's unfinished input");
+        ClickButton(settings, "主动搭话");
+        interval.Text = "5";
         ((TextBox)Get(settings, "quietStart")).Text = "11";
         ((TextBox)Get(settings, "quietEnd")).Text = "12";
         var choices = (Dictionary<string, CheckBox>)Get(settings, "proactiveTopics");
@@ -1288,6 +1296,7 @@ internal static class ChatCheck
         Call(controller, "SwitchToBubble"); Pump(30);
         controller.OpenSettings(); Pump(40);
         var settings = (ChatSettingsWindow)Get(controller, "settings");
+        ClickButton(settings, "对话设置"); Pump(20);
         SaveImage(settings, "chat-settings.png");
         var duration = (TextBox)Get(settings, "hideSeconds");
         Require(duration.Text == "1", "Opening settings preserves the configured numeric interval");
@@ -1437,28 +1446,43 @@ internal static class ChatCheck
         var settings = (ChatSettingsWindow)Get(switched, "settings");
         var persona = LogicalDescendants(settings).OfType<TextBox>().Single(item =>
             System.Windows.Automation.AutomationProperties.GetName(item) == "默认性格");
-        Require(persona.IsVisible && !persona.IsReadOnly && persona.Text == session.Character.BundledPersona,
-            "Firefly has an editable default-persona field, using its own bundled text when available");
         var address = (TextBox)Get(settings, "address");
-        Require(!address.IsVisible, "Model configuration is collapsed on opening");
-        ClickButton(settings, "模型连接 · 全局"); Pump(20);
-        Require(address.IsVisible && ((PasswordBox)Get(settings, "key")).Password == config.ApiKey, "Expanded connection retains the saved credentials");
+        Require(!persona.IsVisible && address.IsVisible && ((PasswordBox)Get(settings, "key")).Password == config.ApiKey,
+            "Fresh settings open on the model page with the saved credentials");
         string editedAddress = "https://example.test/edited";
         address.Text = editedAddress;
-        ClickButton(settings, "模型连接 · 全局"); Pump(20);
-        Require(!address.IsVisible && address.Text == editedAddress, "Collapsing preserves pending model edits");
-        ClickButton(settings, "主动搭话智能"); Pump(25);
-        Require(((CheckBox)Get(settings, "proactiveEnabled")).IsVisible, "Firefly exposes the proactive controls too");
+        ClickButton(settings, "对话设置"); Pump(20);
+        Require(!address.IsVisible && persona.IsVisible && !persona.IsReadOnly && persona.Text == session.Character.BundledPersona,
+            "The dialogue page exposes the editable role persona and hides the connection");
+        persona.Text = "流萤的本地性格";
+        ((CheckBox)Get(settings, "defaultUseProfile")).IsChecked = false;
+        var rounds = (TextBox)Get(settings, "rounds");
+        string oldRounds = rounds.Text;
+        rounds.Text = "99";
+        ClickButton(settings, "主动搭话"); Pump(25);
+        ClickButton(settings, "保存设置"); Pump(20);
+        Require(rounds.IsVisible && settings.IsVisible && ((TextBlock)Get(settings, "status")).Text.Contains("0–20"),
+            "Invalid input on a hidden page opens the page needing correction");
+        rounds.Text = oldRounds;
+        ClickButton(settings, "主动搭话"); Pump(20);
+        Require(!persona.IsVisible && !address.IsVisible && address.Text == editedAddress && ((CheckBox)Get(settings, "proactiveEnabled")).IsVisible,
+            "Only the proactive page is shown and the other two pages keep their edits");
         ClickButton(settings, "话题素材库"); Pump(25);
         var editor = LogicalDescendants(settings).OfType<ChatTopicLibraryPanel>().Single();
+        var nav = (ChatSettingsTabs)Get(settings, "tabs");
+        var scroller = LogicalDescendants(settings).OfType<ScrollViewer>().Single(v => Equals(v.Tag, ChatSettingsPage.Proactive));
+        var saveButton = LogicalDescendants(settings).OfType<Button>().Single(b => Equals(b.Content, "保存设置"));
+        var navTop = nav.TranslatePoint(new Point(), settings);
+        var footerTop = saveButton.TranslatePoint(new Point(), settings);
+        scroller.ScrollToEnd(); Pump(20);
+        Require(scroller.VerticalOffset > 0 && nav.TranslatePoint(new Point(), settings) == navTop &&
+            saveButton.TranslatePoint(new Point(), settings) == footerTop, "Scrolling a long page keeps navigation and Save in place");
         ((TextBox)Get(editor, "title")).Text = "界面手动素材";
         ((TextBox)Get(editor, "excerpt")).Text = "一段用于本机选题的摘录";
         ClickButton(editor, "保存素材"); Pump(25);
         Require(session.TopicLibrary.LoadItems(ChatTopicLibrary.ManualId).Single().Title == "界面手动素材" &&
             File.Exists(Path.Combine(chat, "topic-library", "sources", "manual", "items.json")),
             "The production settings editor saves a manual source in shared chat storage");
-        ((CheckBox)Get(settings, "defaultUseProfile")).IsChecked = false;
-        persona.Text = "流萤的本地性格";
         ClickButton(settings, "保存设置"); Pump(25);
         Require(!settings.IsVisible && session.DefaultPersona == "流萤的本地性格" &&
             File.Exists(Path.Combine(chat, "characters", "role-firefly", "role-settings.json")),
@@ -1469,7 +1493,7 @@ internal static class ChatCheck
         Require(ReferenceEquals(switched, Get(pet, "chat")), "Switching pose within a character keeps the conversation live");
         PickChatCharacter(otherWindow, ChatCharacter.DefaultId); Pump(40);
         var restored = (ChatSession)Get(Get(pet, "chat"), "session");
-        Require(restored.Settings.ServiceUrl == editedAddress, "Saving a collapsed connection preserves edits");
+        Require(restored.Settings.ServiceUrl == editedAddress, "Saving from another page preserves connection edits");
         Require(!restored.UsesUserProfile && !restored.Settings.DefaultUseUserProfile,
             "The global profile switch in Firefly's settings applies when returning to Sparxie");
         Require(restored.History.Single().User == "旧火花消息" && restored.Draft == "留在火花的草稿" &&
@@ -1489,7 +1513,7 @@ internal static class ChatCheck
             Get(newController, "full") == null && ((ChatSession)Get(newController, "session")).Character.Id == "firefly",
             "The role room preserves bubble mode even when the default chat mode is the full window");
         pet.Close(); Pump(25);
-        Console.WriteLine("PASS production chat character picker, room access from full and bubble chat, collapsible settings and legacy restoration");
+        Console.WriteLine("PASS character picker, room access, fixed settings tabs and footer, cross-page validation and draft persistence");
     }
 
     static void PickChatCharacter(ChatWindow window, string id)

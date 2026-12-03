@@ -349,6 +349,8 @@ internal static class InteractionCheck
         ((TextBox)Get(full, "input")).Text = "完整窗口也保留草稿";
         controller.OpenSettings(); Pump(30);
         var modelSettings = (ChatSettingsWindow)Get(controller, "settings");
+        CheckChatTabDrag(controller, modelSettings, session);
+        modelSettings = (ChatSettingsWindow)Get(controller, "settings");
         ((TextBox)Get(modelSettings, "persona")).Text = "尚未保存的人设编辑";
         Click(sprite, 1); Pump(wait + 70);
         Require(!full.IsVisible && !modelSettings.IsVisible && ((TimerDialog)Get(pet, "settingsDialog")).IsVisible,
@@ -361,6 +363,31 @@ internal static class InteractionCheck
         Require(full.IsVisible && ((TextBox)Get(full, "input")).Text == "完整窗口也保留草稿", "Full chat reopens with its draft intact");
         session.Settings.FullWindow = false; controller.Open(); Pump(20); Call(controller, "Dismiss");
         Console.WriteLine("PASS exclusive bubble/full/settings switching, preserved drafts, model settings edits, follow while moving/scaling/expanding and queued callback cleanup");
+    }
+    static void CheckChatTabDrag(ChatController controller, ChatSettingsWindow window, ChatSession session)
+    {
+        var tabs = (ChatSettingsTabs)Get(window, "tabs");
+        var persona = (TextBox)Get(window, "persona");
+        var address = (TextBox)Get(window, "address");
+        string savedAddress = session.Settings.ServiceUrl;
+        address.Text = "https://draft.invalid/v1";
+        const int move = 0x200, down = 0x201, up = 0x202;
+        // Route synthetic HWND input to this window without moving the desktop cursor.
+        Mouse.Capture(window, CaptureMode.SubTree);
+        MouseAt(tabs, .5, move); MouseAt(tabs, .5, down); MouseAt(tabs, .5, up);
+        Require(persona.IsVisible && !address.IsVisible, "A native click selects the dialogue tab");
+        Mouse.Capture(window, CaptureMode.SubTree);
+        MouseAt(tabs, .84, move); MouseAt(tabs, .84, down); MouseAt(tabs, .16, move, true); MouseAt(tabs, .16, up);
+        Require(tabs.Children.Cast<Button>().Select(b => b.Content).SequenceEqual(new[] { "主动搭话", "模型连接", "对话设置" }) &&
+            persona.IsVisible && address.Text == "https://draft.invalid/v1", "Dragging across two tabs reorders without switching or losing drafts");
+        Mouse.Capture(window, CaptureMode.SubTree);
+        MouseAt(tabs, .16, move); MouseAt(tabs, .16, down); MouseAt(tabs, .84, move, true); tabs.ReleaseMouseCapture(); MouseAt(tabs, .84, up);
+        Require(Equals(((Button)tabs.Children[0]).Content, "主动搭话"), "Losing capture cancels an unfinished drag");
+        window.Close(); controller.OpenSettings(); Pump(40);
+        var reopened = (ChatSettingsWindow)Get(controller, "settings");
+        Require(((CheckBox)Get(reopened, "proactiveEnabled")).IsVisible && ((TextBox)Get(reopened, "address")).Text == savedAddress,
+            "Reopening remembers the first tab without saving other settings");
+        Console.WriteLine("PASS native chat tab click, reorder, gesture cancellation and independent layout persistence");
     }
     static MouseButtonEventArgs Args(int count, RoutedEvent routed)
     {
