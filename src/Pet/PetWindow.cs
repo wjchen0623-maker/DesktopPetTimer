@@ -35,8 +35,7 @@ internal sealed partial class PetWindow : Window
     private readonly TranslateTransform motion = new TranslateTransform();
     private readonly Forms.NotifyIcon tray;
     private System.Drawing.Icon appIcon;
-    private readonly RadioButton topItem;
-    private readonly RadioButton bottomItem;
+    private readonly LayerSwitchMenuItem layerSwitch;
     private readonly string preferencesPath;
     private readonly PetCharacterLibrary characters;
     private DateTimeOffset? deadline;
@@ -192,21 +191,9 @@ internal sealed partial class PetWindow : Window
         reminders.Click += delegate { OpenReminders(); };
         idleItem = new MenuItem { Header = "随机动作", IsCheckable = true };
         idleItem.Click += delegate { SetIdleAnimationEnabled(idleItem.IsChecked); };
-        topItem = CreateLayerButton("始终置顶", true);
-        bottomItem = CreateLayerButton("保持底层", false);
-        var layerButtons = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Columns = 2 };
-        layerButtons.Children.Add(topItem);
-        layerButtons.Children.Add(bottomItem);
-        var layerRow = new MenuItem { Header = "显示位置", Icon = layerButtons, StaysOpenOnClick = true };
-        layerRow.SetResourceReference(StyleProperty, "PetLayerMenuRow");
-        layerRow.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
-        {
-            if (e.Key != Key.Left && e.Key != Key.Right) return;
-            bool top = e.Key == Key.Left;
-            SetLayer(top);
-            (top ? topItem : bottomItem).Focus();
-            e.Handled = true;
-        };
+        layerSwitch = new LayerSwitchMenuItem { IsChecked = alwaysOnTop };
+        layerSwitch.Checked += OnLayerSwitchChanged;
+        layerSwitch.Unchecked += OnLayerSwitchChanged;
         var exit = new MenuItem { Header = "退出" };
         exit.Click += delegate { Close(); };
         menu.Items.Add(setup);
@@ -219,7 +206,7 @@ internal sealed partial class PetWindow : Window
 
         menu.Items.Add(gallery);
         menu.Items.Add(idleItem);
-        menu.Items.Add(layerRow);
+        menu.Items.Add(layerSwitch);
         menu.Items.Add(new Separator { Style = (Style)menu.FindResource("PetMenuSeparator") });
         menu.Items.Add(exit);
         sprite.ContextMenu = menu;
@@ -242,7 +229,6 @@ internal sealed partial class PetWindow : Window
         };
         tray.DoubleClick += delegate { OpenSettings(); };
         tray.BalloonTipClicked += delegate { OpenSettings(); };
-        UpdateLayerChecks();
         UpdateIdleChecks();
 
         SourceInitialized += delegate

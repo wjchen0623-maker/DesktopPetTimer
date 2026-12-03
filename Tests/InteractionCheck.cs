@@ -20,6 +20,9 @@ internal static class InteractionCheck
     static Application app;
     static readonly string output = AppDomain.CurrentDomain.BaseDirectory;
     [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr flags, IntPtr position);
+    [DllImport("user32.dll")] static extern bool GetKeyboardState(byte[] keys);
+    [DllImport("user32.dll")] static extern bool SetKeyboardState(byte[] keys);
     [STAThread] static int Main()
     {
         app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -34,6 +37,7 @@ internal static class InteractionCheck
         File.WriteAllLines(prefs, new[] { "True", "False", "portrait-original", "0", "100", "False" });
         var pet = new PetWindow(prefs); pet.Show(); Pump(30);
         var sprite = (Image)Get(pet, "sprite");
+        CheckLayerGestures(pet, sprite.ContextMenu);
         int wait = (int)((DispatcherTimer)Get(pet, "singleClick")).Interval.TotalMilliseconds;
         Require(wait > 0 && wait <= 180, "Single-click arbitration is capped at 180 ms");
         bool unexpectedSettings = false;
@@ -148,14 +152,7 @@ internal static class InteractionCheck
         Require(!((DispatcherTimer)Get(pet, "singleClick")).IsEnabled, "Right menu cancels a pending single click");
         Require(menu.Style != null && menu.Template != null, "Themed WPF context menu loaded");
         SaveImage(menu, "interaction-menu.png");
-        var bottom = (RadioButton)Get(pet, "bottomItem");
-        var top = (RadioButton)Get(pet, "topItem");
-        Require(top.IsVisible && bottom.IsVisible && top.Parent == bottom.Parent &&
-            Math.Abs(top.PointToScreen(new Point()).Y - bottom.PointToScreen(new Point()).Y) < 1 &&
-            top.PointToScreen(new Point()).X < bottom.PointToScreen(new Point()).X, "Layer choices share a visible row");
         Require(!menu.Items.OfType<MenuItem>().Any(i => Equals(i.Header, "确认到时提醒")), "Redundant acknowledgement removed");
-        bottom.RaiseEvent(new RoutedEventArgs(RadioButton.ClickEvent)); Pump(20);
-        Require(bottom.IsChecked == true && top.IsChecked == false && !pet.Topmost, "Themed menu retains layer command and selection check");
         menu.IsOpen = false;
         var talk = menu.Items.OfType<MenuItem>().Single(item => (string)item.Header == "闲谈对话");
         talk.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(40);
@@ -164,11 +161,92 @@ internal static class InteractionCheck
         Call(tray, "ShowContextMenu"); Pump(35);
         Require(menu.IsOpen && !tray.ContextMenuStrip.Visible, "Tray uses the same themed WPF context menu");
         menu.IsOpen = false;
+        CheckLayerSwitch(pet, menu, prefs);
         Console.WriteLine("PASS rendered menu, right-click cancellation, layer check and chat command");
         pet.Close(); Pump(30);
         Require(app.Windows.Count == 0, "Cleanup");
     }
 
+    static void CheckLayerSwitch(PetWindow pet, ContextMenu menu, string prefs)
+    {
+        Call(pet, "OpenSettings");
+        var picker = (ComboBox)Get(Get(pet, "settingsDialog"), "layer");
+        var item = menu.Items.OfType<LayerSwitchMenuItem>().Single();
+        Require(item.IsCheckable && item.StaysOpenOnClick, "One accessible two-state switch");
+        foreach (var role in PetAppearance.All.Select(p => p.Character).Distinct())
+        {
+            CallResult(pet, "SetAppearance", role.Appearances[0]);
+            menu.IsOpen = true; Pump(40);
+            var rail = (Border)item.Template.FindName("Rail", item);
+            var knob = (Border)item.Template.FindName("Knob", item);
+            var label = (TextBlock)item.Template.FindName("Label", item);
+            foreach (bool top in new[] { false, true })
+            {
+                Key key = top ? Key.Right : Key.Left;
+                item.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(item),
+                    Environment.TickCount, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+                Pump(170);
+                Require(item.IsChecked == top && pet.Topmost == top && picker.SelectedIndex == (top ? 0 : 1) &&
+                    bool.Parse(File.ReadLines(prefs).First()) == top, "Switch, timer, window and saved layer agree");
+                var fill = ((SolidColorBrush)rail.Background).Color;
+                Require(fill == ((SolidColorBrush)item.FindResource(top ? "Accent" : "Surface")).Color &&
+                    CharacterStyle.Contrast(fill, ((SolidColorBrush)knob.Background).Color) >= 4.5,
+                    role.name + ": switch follows costume and keeps the thumb legible");
+                Require(label.Text == (top ? "始终置顶" : "保持底层") && (((TranslateTransform)knob.RenderTransform).X > 0) == top,
+                    "State is also shown by its label and knob position");
+            }
+            menu.IsOpen = false; Pump(20);
+        }
+        picker.SelectedIndex = 1;
+        Require(!item.IsChecked && !pet.Topmost, "Changing the timer's layer updates the menu");
+        Console.WriteLine("PASS keyboard, saved layer, timer synchronization and both switch states for every character");
+    }
+
+    static void CheckLayerGestures(PetWindow pet, ContextMenu menu)
+    {
+        double left = pet.Left, top = pet.Top;
+        pet.Left = SystemParameters.WorkArea.Left + 80;
+        pet.Top = SystemParameters.WorkArea.Top + 120;
+        menu.IsOpen = true; Pump(50);
+        var item = menu.Items.OfType<LayerSwitchMenuItem>().Single();
+        var track = (Border)item.Template.FindName("Rail", item);
+        var thumb = (Border)item.Template.FindName("Knob", item);
+        // Target the popup's own HWND. The test never moves the user's pointer.
+        const int move = 0x200, down = 0x201, up = 0x202;
+        MouseAt(track, .73, move); MouseAt(track, .73, down); MouseAt(track, .56, move, true);
+        double offset = ((TranslateTransform)thumb.RenderTransform).X;
+        Require(offset > 0 && offset < thumb.ActualWidth && pet.Topmost, "Thumb tracks motion before committing the window layer");
+        MouseAt(track, .2, move, true); MouseAt(track, .2, up);
+        Require(!item.IsChecked && !pet.Topmost && menu.IsOpen, "Dragging left lowers the pet");
+        MouseAt(track, .25, down); MouseAt(track, .8, move, true); MouseAt(track, .25, move, true); MouseAt(track, .25, up);
+        Require(!pet.Topmost && menu.IsOpen, "Dragging back keeps the original layer");
+        MouseAt(track, .25, down); MouseAt(track, .8, move, true); MouseAt(track, .8, up);
+        Require(item.IsChecked && pet.Topmost && menu.IsOpen, "Dragging right raises the pet");
+        MouseAt(track, .73, down); MouseAt(track, .73, up);
+        Require(!item.IsChecked && !pet.Topmost, "Tapping the knob toggles once");
+        MouseAt(item, .28, move); MouseAt(item, .28, down); MouseAt(item, .28, up);
+        Require(item.IsChecked && pet.Topmost && menu.IsOpen, "Tapping the label toggles once");
+        menu.IsOpen = false;
+        pet.Left = left; pet.Top = top; Pump(40);
+        Console.WriteLine("PASS native mouse clicks, continuous drag, drag reversal and layer commit on release");
+    }
+
+    static void MouseAt(FrameworkElement target, double fraction, int message, bool held = false)
+    {
+        var source = (HwndSource)PresentationSource.FromVisual(target);
+        var local = new Point(target.ActualWidth * fraction, target.ActualHeight / 2);
+        var client = target.TransformToAncestor((Visual)source.RootVisual).Transform(local);
+        var pixels = source.CompositionTarget.TransformToDevice.Transform(client);
+        int coords = ((int)pixels.Y << 16) | ((int)pixels.X & 0xffff);
+        bool pressed = held || message == 0x201;
+        // SendMessage does not update the per-thread VK_LBUTTON state queried by WPF.
+        var keys = new byte[256];
+        GetKeyboardState(keys);
+        keys[1] = (byte)(pressed ? 0x80 : 0);
+        SetKeyboardState(keys);
+        SendMessage(source.Handle, message, new IntPtr(pressed ? 1 : 0), new IntPtr(coords));
+        Pump(message == 0x202 ? 170 : 40);
+    }
     static void CheckAppearanceInteraction(PetWindow pet, Image sprite, ChatController controller, int wait)
     {
         var menu = sprite.ContextMenu;

@@ -2,7 +2,6 @@ using System;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Controls;
 using System.Windows.Threading;
 
 internal sealed partial class PetWindow
@@ -19,27 +18,18 @@ internal sealed partial class PetWindow
     [DllImport("user32.dll")]
     private static extern bool IsIconic(IntPtr window);
 
-    private RadioButton CreateLayerButton(string label, bool onTop)
+    private void OnLayerSwitchChanged(object sender, RoutedEventArgs e)
     {
-        var button = new RadioButton { Content = label, Margin = new Thickness(2, 0, 2, 0) };
-        button.SetResourceReference(StyleProperty, "PetLayerChoice");
-        button.Click += delegate { SetLayer(onTop); };
-        return button;
+        if (alwaysOnTop != layerSwitch.IsChecked) SetLayer(layerSwitch.IsChecked);
     }
 
     private void SetLayer(bool onTop)
     {
         alwaysOnTop = onTop;
         ApplyLayer(true);
-        UpdateLayerChecks();
-        SavePreferences();
-    }
-
-    private void UpdateLayerChecks()
-    {
-        topItem.IsChecked = alwaysOnTop;
-        bottomItem.IsChecked = !alwaysOnTop;
+        layerSwitch.IsChecked = onTop;
         if (settingsDialog != null) settingsDialog.ShowLayer(alwaysOnTop);
+        SavePreferences();
     }
 
     private void ApplyLayer(bool force = false)
