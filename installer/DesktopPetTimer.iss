@@ -3,6 +3,8 @@
 #endif
 #define AppName "甜梦计时"
 #define AppVersion GetVersionNumbersString(PayloadDir + "\DesktopPetTimer.exe")
+#define LoginKey "Software\Microsoft\Windows\CurrentVersion\Run"
+#define LoginValue "DesktopPetTimer"
 
 [Setup]
 AppId={{70D74644-630B-4D7A-BAB7-CFD2D72BDA69}
@@ -41,6 +43,7 @@ FinishedLabel=甜梦计时已安装。%n%n可从桌面或开始菜单启动；�
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式："
+Name: "autostart"; Description: "开机自启动（登录当前 Windows 账户时启动桌宠）"; GroupDescription: "启动设置："; Flags: unchecked checkedonce
 
 [Files]
 Source: "{#PayloadDir}\DesktopPetTimer.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -53,21 +56,61 @@ Name: "{group}\使用说明"; Filename: "{app}\使用说明.txt"
 Name: "{group}\卸载{#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\DesktopPetTimer.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
+[Registry]
+Root: HKCU64; Subkey: "{#LoginKey}"; ValueName: "{#LoginValue}"; ValueType: string; ValueData: """{app}\DesktopPetTimer.exe"""; Tasks: autostart; Check: IsWin64
+Root: HKCU32; Subkey: "{#LoginKey}"; ValueName: "{#LoginValue}"; ValueType: string; ValueData: """{app}\DesktopPetTimer.exe"""; Tasks: autostart; Check: not IsWin64
+Root: HKCU64; Subkey: "{#LoginKey}"; ValueName: "{#LoginValue}"; Flags: deletevalue; Tasks: not autostart; Check: IsWin64 and OwnsLoginEntry
+Root: HKCU32; Subkey: "{#LoginKey}"; ValueName: "{#LoginValue}"; Flags: deletevalue; Tasks: not autostart; Check: (not IsWin64) and OwnsLoginEntry
+
 [Run]
 Filename: "{app}\DesktopPetTimer.exe"; Description: "启动甜梦计时"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 
 [Code]
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  Root: Integer;
-  RunKey, Command: String;
+  StartupSelectionDir: String;
+
+function LoginRoot: Integer;
 begin
-  if CurUninstallStep <> usUninstall then Exit;
-  if IsWin64 then Root := HKCU64 else Root := HKCU32;
-  RunKey := 'Software\Microsoft\Windows\CurrentVersion\Run';
-  if RegQueryStringValue(Root, RunKey, 'DesktopPetTimer', Command) then
-    if CompareText(Command, '"' + ExpandConstant('{app}\DesktopPetTimer.exe') + '"') = 0 then
-      RegDeleteValue(Root, RunKey, 'DesktopPetTimer');
+  if IsWin64 then Result := HKCU64 else Result := HKCU32;
+end;
+
+function OwnsLoginEntry: Boolean;
+var
+  Command: String;
+begin
+  Result := RegQueryStringValue(LoginRoot, '{#LoginKey}', '{#LoginValue}', Command) and
+    (CompareText(Command, '"' + ExpandConstant('{app}\DesktopPetTimer.exe') + '"') = 0);
+end;
+
+procedure SetStartupDefault;
+var
+  Dir: String;
+begin
+  Dir := ExpandConstant('{app}');
+  if CompareText(Dir, StartupSelectionDir) = 0 then Exit;
+  StartupSelectionDir := Dir;
+  { An explicit unattended choice and a user's selection when navigating Back take priority. }
+  if (ExpandConstant('{param:TASKS|_}') <> '_') or (ExpandConstant('{param:MERGETASKS|_}') <> '_') or
+     (ExpandConstant('{param:LOADINF|_}') <> '_') then Exit;
+  if OwnsLoginEntry then WizardSelectTasks('autostart') else WizardSelectTasks('!autostart');
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = wpSelectTasks then SetStartupDefault;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  SetStartupDefault;
+  if WizardIsTaskSelected('autostart') and (Length(ExpandConstant('"{app}\DesktopPetTimer.exe"')) > 260) then
+    Result := '开机启动项的程序路径过长。请选择较短的安装路径，或取消勾选开机自启动。';
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if (CurUninstallStep = usUninstall) and OwnsLoginEntry then
+    RegDeleteValue(LoginRoot, '{#LoginKey}', '{#LoginValue}');
 end;
 
 function InitializeSetup: Boolean;
