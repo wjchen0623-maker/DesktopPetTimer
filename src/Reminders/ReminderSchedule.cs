@@ -124,6 +124,8 @@ internal static class ReminderSchedule
         foreach (ReminderEvent evt in events.Where(item => item != null).OrderBy(item => item.LocalStart))
         {
             if (evt.Status != ReminderStatus.Pending) continue;
+            if (ReminderStore.Study(evt) && evt.SnoozeUntilUtcTicks == 0 &&
+                now - ToUtc(evt.LocalEnd, zone) > TimeSpan.FromMinutes(5)) continue;
             bool respectQuiet = quiet != null && quiet.Enabled && !evt.Important;
             if (respectQuiet && quiet.Contains(now, zone)) continue;
 
@@ -164,6 +166,8 @@ internal static class ReminderSchedule
                 due.Add(Build(evt, ReminderOccurrenceKind.Snooze, snooze, Math.Max(latestSlot, snooze.UtcTicks), 0, now, zone));
                 continue;
             }
+            if (ReminderStore.Study(evt) && latestSlot != 0 && now.UtcTicks - latestSlot > TimeSpan.FromMinutes(5).Ticks)
+                latestSlot = 0;
             if (latestSlot != 0)
             {
                 var slot = new DateTimeOffset(latestSlot, TimeSpan.Zero);
@@ -210,6 +214,13 @@ internal static class ReminderSchedule
                 occurrence.Message = string.Format("{0} 要做的{1}完成了吗？", startClock, evt.Title);
                 occurrence.Detail = DescribeTiming(evt, now, zone);
                 break;
+        }
+        if (ReminderStore.Study(evt))
+        {
+            bool pause = now < ToUtc(evt.LocalEnd, zone);
+            occurrence.Heading = pause ? "中场休息" : "本节时间到";
+            occurrence.Message = evt.Title;
+            occurrence.Detail = pause ? "休息一下，活动活动。"+startClock+" 结束本节。" : "记下进度和卡点，准备收尾。";
         }
         return occurrence;
     }

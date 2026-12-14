@@ -68,6 +68,8 @@ internal sealed partial class PetWindow
     {
         if (reminderStore == null) return;
         if (reminderOccurrence != null && !reminderOccurrence.Event.Important && reminderStore.QuietHours.Contains(now, TimeZoneInfo.Local)) EndReminder();
+        if (reminderOccurrence == null && reminderDialog == null)
+            reminderStore.RefreshStudy(reminderEvents, now.LocalDateTime);
         int before = reminderEvents.Count;
         long historyBefore = reminderStore.HistoryRevision;
         reminderStore.ArchiveEnded(reminderEvents, reminderOccurrence == null ? null : reminderOccurrence.Event, now, TimeZoneInfo.Local);
@@ -109,6 +111,7 @@ internal sealed partial class PetWindow
 
     private string ReminderMessage(ReminderOccurrence occurrence)
     {
+        if (ReminderStore.Study(occurrence.Event)) return occurrence.Message;
         var voice = appearance.Character.reminderVoice;
         return voice == null ? occurrence.Message : voice.Message(occurrence);
     }

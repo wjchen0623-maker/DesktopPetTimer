@@ -46,6 +46,7 @@ internal sealed partial class ReminderStore
             ReminderDocument document = Json().Deserialize<ReminderDocument>(loadedJson);
             if (document == null || document.Events == null) throw new ArgumentException("日程文件缺少 Events。");
             if (document.Version != 1) throw new IOException("无法读取此版本的日程。");
+            studyIds = document.StudyIds ?? new string[0];
             restoredHistoryId = document.RestoredHistoryId;
             if (document.QuietHours != null && document.QuietHours.Valid) QuietHours = document.QuietHours;
             foreach (ReminderRecord record in document.Events)
@@ -101,6 +102,7 @@ internal sealed partial class ReminderStore
         if (events != null)
             foreach (ReminderEvent evt in events.Where(item => item != null).Take(MaxEvents))
                 document.Events.Add(ReminderRecord.FromEvent(evt));
+        document.StudyIds = studyIds;
         document.QuietHours = quietHours ?? QuietHours;
         string json = Json().Serialize(document);
         WriteAtomic(file, json);
@@ -187,6 +189,9 @@ internal sealed partial class ReminderStore
     {
         if (evt.Level == ReminderLevel.AtTime)
             return "第一档（定点提醒 " + evt.LocalRemindAt.ToString("H:mm", CultureInfo.CurrentCulture) + "）";
+        if (Study(evt))
+            return "中场休息 " + evt.LocalStart.AddMinutes(-evt.LeadMinutes).ToString("HH:mm") +
+                " · 收尾 " + evt.LocalEnd.ToString("HH:mm");
         bool daily = ReminderEvent.IsDayInterval(evt.RepeatMinutes);
         string lead = evt.LeadMinutes > 0 ? "提前 " + (daily ? evt.LeadMinutes / ReminderEvent.MinutesPerDay + " 天" : evt.LeadMinutes + " 分钟") : "从开始时刻";
         string interval = daily ? evt.RepeatMinutes / ReminderEvent.MinutesPerDay + " 天" : evt.RepeatMinutes + " 分钟";
@@ -218,6 +223,7 @@ internal sealed partial class ReminderStore
     internal sealed class ReminderDocument
     {
         public int Version { get; set; }
+        public string[] StudyIds { get; set; }
         public List<ReminderRecord> Events { get; set; }
         public string RestoredHistoryId { get; set; }
         public ReminderQuietHours QuietHours { get; set; }
