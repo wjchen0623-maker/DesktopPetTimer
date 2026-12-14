@@ -133,9 +133,11 @@ internal static class ReminderSchedule
             bool askDue = ask.HasValue && ask.Value.UtcTicks > evt.LastAskUtcTicks &&
                 ask.Value <= now && now - ask.Value <= StaleAfter && (!respectQuiet || !quiet.Contains(ask.Value, zone));
 
-            if (evt.SnoozeUntilUtcTicks > now.UtcTicks) continue;
+            if (evt.SnoozeUntilUtcTicks > now.UtcTicks && (!ReminderStore.Study(evt) || now < ToUtc(evt.LocalEnd,zone))) continue;
             bool snoozeDue = evt.SnoozeUntilUtcTicks > 0 && now.UtcTicks - evt.SnoozeUntilUtcTicks <= StaleAfter.Ticks;
 
+            if (ReminderStore.Study(evt) && snoozeDue && (now.UtcTicks-evt.SnoozeUntilUtcTicks > TimeSpan.FromMinutes(5).Ticks ||
+                (now < ToUtc(evt.LocalEnd,zone) && ToUtc(evt.LocalEnd,zone)-now < TimeSpan.FromMinutes(15)))) snoozeDue = false;
             if (snoozeDue && respectQuiet && quiet.Contains(new DateTimeOffset(evt.SnoozeUntilUtcTicks, TimeSpan.Zero), zone)) snoozeDue = false;
 
             long latestSlot = 0;
@@ -166,7 +168,8 @@ internal static class ReminderSchedule
                 due.Add(Build(evt, ReminderOccurrenceKind.Snooze, snooze, Math.Max(latestSlot, snooze.UtcTicks), 0, now, zone));
                 continue;
             }
-            if (ReminderStore.Study(evt) && latestSlot != 0 && now.UtcTicks - latestSlot > TimeSpan.FromMinutes(5).Ticks)
+            if (ReminderStore.Study(evt) && latestSlot != 0 && (now.UtcTicks - latestSlot > TimeSpan.FromMinutes(5).Ticks ||
+                (now < ToUtc(evt.LocalEnd,zone) && ToUtc(evt.LocalEnd,zone)-now < TimeSpan.FromMinutes(15))))
                 latestSlot = 0;
             if (latestSlot != 0)
             {
@@ -221,6 +224,11 @@ internal static class ReminderSchedule
             occurrence.Heading = pause ? "中场休息" : "本节时间到";
             occurrence.Message = evt.Title;
             occurrence.Detail = pause ? "休息一下，活动活动。"+startClock+" 结束本节。" : "记下进度和卡点，准备收尾。";
+        }
+        if (ReminderStore.Study(evt) && kind==ReminderOccurrenceKind.Snooze && now < ToUtc(evt.LocalEnd,zone))
+        {
+            occurrence.Heading = "休息结束";
+            occurrence.Detail = "准备继续？本节仍在 "+startClock+" 收尾。";
         }
         return occurrence;
     }

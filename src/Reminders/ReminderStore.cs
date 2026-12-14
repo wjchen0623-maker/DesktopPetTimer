@@ -232,6 +232,7 @@ internal sealed partial class ReminderStore
     internal sealed class ReminderRecord
     {
         public string Id { get; set; }
+        public string StudyState { get; set; }
         public string Title { get; set; }
         public string Start { get; set; }
         public string End { get; set; }
@@ -256,6 +257,7 @@ internal sealed partial class ReminderStore
         {
             return new ReminderRecord
             {
+                StudyState = evt.StudyState,
                 Id = evt.Id,
                 Title = evt.Title,
                 Start = evt.LocalStart.ToString(TimeFormat, CultureInfo.InvariantCulture),
@@ -294,6 +296,7 @@ internal sealed partial class ReminderStore
                 Snooze < 0 || Snooze > DateTime.MaxValue.Ticks) return null;
             var evt = new ReminderEvent
             {
+                StudyState = StudyState,
                 Id = Id,
                 Title = Title ?? "",
                 LocalStart = start,

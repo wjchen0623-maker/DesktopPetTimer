@@ -43,6 +43,19 @@ internal static class ReminderStudyCheck
         var late = new Dictionary<string,string>{{key,"15:00-17:00 高流"}};
         store.ApplyStudy(active,late,date.AddHours(16.5));
         Require(active.Last().Level==ReminderLevel.AtTime,"skip missed break");
+        string stateKey="状态/2027-01-05/15:00";
+        late[stateKey]="实际开始 15:40";
+        store.ApplyStudy(active,late,date.AddHours(15).AddMinutes(40));
+        Require(active.Last().LeadMinutes==40,"rebase break");
+        late[stateKey]="暂停至 16:00 · 15:40 开始休息";
+        store.ApplyStudy(active,late,date.AddHours(15).AddMinutes(40));
+        Require(active.Last().SnoozeUntilUtcTicks>0,"resume notification");
+        late[stateKey]="已恢复 15:50";
+        store.ApplyStudy(active,late,date.AddHours(15).AddMinutes(50));
+        Require(active.Last().SnoozeUntilUtcTicks==0 && active.Last().LeadMinutes==35,"resume now");
+        late[stateKey]="已取消 16:00";
+        store.ApplyStudy(active,late,date.AddHours(16));
+        Require(active.Count==1,"cancel clears");
         var path=Environment.GetEnvironmentVariable("PET_TEST_DB");
         if (!string.IsNullOrEmpty(path))
         {

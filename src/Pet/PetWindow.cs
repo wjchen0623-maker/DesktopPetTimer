@@ -200,6 +200,7 @@ internal sealed partial class PetWindow : Window
         menu.Items.Add(talk);
         menu.Items.Add(chatSetup);
         menu.Items.Add(reminders);
+        AttachStudyMenu(menu);
         menu.Items.Add(new Separator { Style = (Style)menu.FindResource("PetMenuSeparator") });
 
         AddDevelopmentPreviewMenu(menu);

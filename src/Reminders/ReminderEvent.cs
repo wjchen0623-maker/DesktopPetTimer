@@ -62,6 +62,7 @@ internal sealed class ReminderEvent
     }
     internal const int MaxDurationDays = 1;
 
+    internal string StudyToken, StudyState;
     public string Id { get; set; }
     public string Title { get; set; }
     /// <summary>事件开始（本地墙上时钟）。</summary>

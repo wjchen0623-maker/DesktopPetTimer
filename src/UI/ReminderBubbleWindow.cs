@@ -11,9 +11,10 @@ using System.Windows.Media.Effects;
 internal sealed class ReminderBubbleWindow : Window
 {
     private readonly TextBlock saveError;
+    private Button studyPause;
     private readonly TextBlock headingText, messageText, detailText;
     internal ReminderBubbleWindow(string heading, string message, string detail,
-        Action acknowledge, Action complete, Action snooze)
+        Action acknowledge, Action complete, Action snooze, Action<string> study = null)
     {
         Title = "日程提醒";
         Width = 300;
@@ -74,7 +75,27 @@ internal sealed class ReminderBubbleWindow : Window
         buttons.Children.Add(accept);
         buttons.Children.Add(done);
         buttons.Children.Add(later);
-        content.Children.Add(buttons);
+        if (study == null) content.Children.Add(buttons);
+        else
+        {
+            var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns=3, Margin=new Thickness(0,8,0,0) };
+            buttons.Children.Clear();
+            accept.Padding = new Thickness(2,5,2,5);
+            accept.Margin = new Thickness(2);
+            grid.Children.Add(accept);
+            string[] labels = {"本节完成","先停待续","休息 10 分","再学 15 分","再学 30 分"};
+            string[] actions = {"finish","stop","pause10","extend15","extend30"};
+            for (int i=0;i<labels.Length;i++)
+            {
+                string op=actions[i];
+                var btn=new Button { Content=labels[i], FontSize=12, Padding=new Thickness(2,5,2,5), Margin=new Thickness(2) };
+                if (op=="pause10") studyPause=btn;
+                btn.Click += delegate { study(op=="pause10" && headingText.Text=="休息结束" ? "resume" : op); };
+                grid.Children.Add(btn);
+            }
+            content.Children.Add(grid);
+            SetText(heading,message,detail);
+        }
 
         var card = new Border
         {
@@ -107,6 +128,11 @@ internal sealed class ReminderBubbleWindow : Window
 
     internal void SetText(string heading, string message, string detail)
     {
+        if (studyPause!=null)
+        {
+            studyPause.Content=heading=="休息结束" ? "恢复学习" : "休息 10 分";
+            studyPause.Visibility=heading=="本节时间到" ? Visibility.Collapsed : Visibility.Visible;
+        }
         headingText.Text = heading;
         messageText.Text = message;
         detailText.Text = detail;

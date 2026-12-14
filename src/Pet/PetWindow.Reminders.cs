@@ -68,8 +68,9 @@ internal sealed partial class PetWindow
     {
         if (reminderStore == null) return;
         if (reminderOccurrence != null && !reminderOccurrence.Event.Important && reminderStore.QuietHours.Contains(now, TimeZoneInfo.Local)) EndReminder();
-        if (reminderOccurrence == null && reminderDialog == null)
-            reminderStore.RefreshStudy(reminderEvents, now.LocalDateTime);
+        if (reminderDialog == null && reminderStore.RefreshStudy(reminderEvents, now.LocalDateTime)
+            && reminderOccurrence != null && ReminderStore.Study(reminderOccurrence.Event)
+            && !reminderEvents.Contains(reminderOccurrence.Event)) EndReminder();
         int before = reminderEvents.Count;
         long historyBefore = reminderStore.HistoryRevision;
         reminderStore.ArchiveEnded(reminderEvents, reminderOccurrence == null ? null : reminderOccurrence.Event, now, TimeZoneInfo.Local);
@@ -96,7 +97,8 @@ internal sealed partial class PetWindow
         if (reminderBubble == null)
         {
             var bubble = new ReminderBubbleWindow(occurrence.Heading, ReminderMessage(occurrence), occurrence.Detail,
-                AcknowledgeReminder, CompleteReminder, SnoozeReminder) { Owner = this, Topmost = true };
+                AcknowledgeReminder, CompleteReminder, SnoozeReminder,
+                ReminderStore.Study(occurrence.Event) ? new Action<string>(BubbleStudyAction) : null) { Owner = this, Topmost = true };
             bubble.Closed += delegate { if (reminderBubble == bubble) { reminderBubble = null; EndReminder(); } };
             bubble.SizeChanged += delegate { PositionBubbleWindow(bubble); };
             reminderBubble = bubble;
