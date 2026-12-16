@@ -25,12 +25,12 @@ internal sealed class PetActionCueWindow : Window
 
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr window, int index);
     [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr window, int index, int value);
-    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 
     internal PetActionCueWindow(Window pet, Func<PetChatAnchor> getAnchor, Func<double> getScale)
     {
         this.pet = pet; this.getAnchor = getAnchor; this.getScale = getScale;
         Owner = pet;
+        OwnedWindowLayers.FollowOwner(this);
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true; Background = Brushes.Transparent;
         ShowInTaskbar = false; ShowActivated = false; Focusable = false; IsHitTestVisible = false;
@@ -147,8 +147,7 @@ internal sealed class PetActionCueWindow : Window
     {
         if (closed) return;
         Topmost = pet.Topmost;
-        IntPtr handle = new WindowInteropHelper(this).Handle;
-        if (handle != IntPtr.Zero) SetWindowPos(handle, new IntPtr(Topmost ? -1 : 1), 0, 0, 0, 0, 0x213);
+        OwnedWindowLayers.Place(this, Topmost);
     }
 
     private static double Clamp(double value, double min, double max) { return Math.Max(min, Math.Min(value, max)); }

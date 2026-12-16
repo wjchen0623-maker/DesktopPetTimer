@@ -62,14 +62,6 @@ internal sealed partial class PetWindow : Window
     private ChatController chat;
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct WindowPosition
-    {
-        public IntPtr Window, InsertAfter;
-        public int X, Y, Width, Height;
-        public uint Flags;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
     private struct ScreenPoint
     {
         public int X, Y;

@@ -3,6 +3,14 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 
+[StructLayout(LayoutKind.Sequential)]
+internal struct WindowPosition
+{
+    public IntPtr Window, InsertAfter;
+    public int X, Y, Width, Height;
+    public uint Flags;
+}
+
 // Clearing Topmost only moves a popup into the ordinary window band; it does not
 // put it behind other applications. Move the owned tree explicitly with the pet.
 internal static class OwnedWindowLayers
@@ -16,6 +24,38 @@ internal static class OwnedWindowLayers
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetActiveWindow(IntPtr window);
+
+    // WPF can request a foreground Z position even for ShowActivated=false.
+    // Constrain passive bubbles before Windows displays their first frame.
+    internal static void FollowOwner(Window popup, Func<bool> passive = null)
+    {
+        popup.SourceInitialized += delegate
+        {
+            var source = (HwndSource)PresentationSource.FromVisual(popup);
+            source.AddHook(delegate(IntPtr hwnd, int message, IntPtr wParam, IntPtr data, ref bool handled)
+            {
+                const int WindowPosChanging = 0x46;
+                const int NoZOrder = 4, NoActivate = 16, NoOwnerZOrder = 512;
+                if (message != WindowPosChanging || (passive != null && !passive()) || popup.Owner == null || popup.Owner.Topmost)
+                    return IntPtr.Zero;
+                var position = (WindowPosition)Marshal.PtrToStructure(data, typeof(WindowPosition));
+                if ((position.Flags & NoZOrder) != 0) return IntPtr.Zero;
+                IntPtr owner = new WindowInteropHelper(popup.Owner).Handle;
+                if (owner == IntPtr.Zero) return IntPtr.Zero;
+                IntPtr previous = GetWindow(owner, 3);
+                if (previous == hwnd && (GetWindowLong(hwnd, -20) & 8) == 0) position.Flags |= NoZOrder;
+                else
+                {
+                    if (previous == hwnd || previous == IntPtr.Zero || (GetWindowLong(previous, -20) & 8) != 0)
+                        previous = new IntPtr(-2);
+                    position.InsertAfter = previous;
+                }
+                position.Flags |= NoActivate | NoOwnerZOrder;
+                Marshal.StructureToPtr(position, data, false);
+                return IntPtr.Zero;
+            });
+        };
+    }
 
     internal static void ActivateOwned(Window window)
     {
@@ -42,7 +82,7 @@ internal static class OwnedWindowLayers
         foreach (Window child in window.OwnedWindows) SetBand(child, raised);
     }
 
-    private static void Place(Window window, bool raised)
+    internal static void Place(Window window, bool raised)
     {
         IntPtr handle = new WindowInteropHelper(window).Handle;
         // No activation, show/hide, geometry change or owner reordering. Insert

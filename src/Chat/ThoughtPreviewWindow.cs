@@ -22,6 +22,7 @@ internal sealed class ThoughtPreviewWindow : Window
     {
         this.pet = pet; this.anchor = anchor;
         Owner = pet; Title = "开发预览 · 思考框";
+        OwnedWindowLayers.FollowOwner(this);
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true; Background = Brushes.Transparent;
         ShowActivated = false; SizeToContent = SizeToContent.Height;

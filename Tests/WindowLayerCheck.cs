@@ -18,17 +18,45 @@ internal static class WindowLayerCheck
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr window, int index);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint command);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [STAThread] static int Main()
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         try
         {
+            CheckActionCue();
             foreach (bool top in new[] { false, true })
                 foreach (string kind in new[] { "timer", "appearance", "bubble", "full", "chat-settings", "nested-chat-settings" }) Run(kind, top);
             app.Shutdown(); return 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e); app.Shutdown(); return 1; }
+    }
+    static void CheckActionCue()
+    {
+        var pet = new PetWindow(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cue-prefs.txt"));
+        pet.Show();
+        Call(pet, "SetLayer", false);
+        var cover = new Window { Title = "Action cover", ShowInTaskbar = false };
+        cover.Show(); cover.Activate(); Pump(60);
+        var foreground = GetForegroundWindow();
+        foreach (string caption in new[] { "你怎么还在摸鱼？", "快点打起精神啊！" })
+        {
+            stage = caption;
+            Call(pet, "ShowIdleFrame", new PetAnimationFrame { IsRest = true, Caption = caption, Anger = true });
+            var cue = (PetActionCueWindow)Get(pet, "actionCue");
+            Require(cue.IsVisible && cue.HasCaption && cue.HasAnger, "Cue visible");
+            CheckGroup(pet, cover, false);
+            Require(SetWindowPos(Handle(cue), IntPtr.Zero, 0, 0, 0, 0, 0x213), "Simulate late HWND_TOP request");
+            CheckGroup(pet, cover, false);
+            Pump(100); CheckGroup(pet, cover, false);
+            Call(pet, "SetLayer", true); Pump(50); CheckGroup(pet, cover, true);
+            Call(pet, "SetLayer", false); Pump(50); CheckGroup(pet, cover, false);
+            Require(GetForegroundWindow() == foreground, "Cue preserves foreground");
+            Call(pet, "RestoreIdlePose");
+        }
+        pet.Close(); cover.Close(); Pump(30);
+        Console.WriteLine("PASS passive action captions and anger marks follow native pet order");
     }
     static void Run(string kind, bool top)
     {

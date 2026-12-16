@@ -36,6 +36,7 @@ internal sealed class ChatBubbleWindow : Window
         this.expand = expand;
         this.openRoom = openRoom;
         Owner = owner;
+        OwnedWindowLayers.FollowOwner(this, delegate { return Kind != ChatBubbleKind.Input && !IsActive; });
         Title = session.Character.Name + " · 气泡聊天";
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;

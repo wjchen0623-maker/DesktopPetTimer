@@ -36,10 +36,10 @@ internal static class ThoughtPreviewCheck
         var menu = ((Image)Get(pet, "sprite")).ContextMenu;
         var entry = menu.Items.OfType<MenuItem>().Single(m => (string)m.Header == "开发预览（临时）");
         var tray = (Forms.NotifyIcon)Get(pet, "tray");
-        string[] commands = { "设置计时", "闲谈对话", "聊天设置…", "日程提醒…" };
+        string[] commands = { "设置计时", "闲谈对话", "聊天设置…", "日程提醒…", "本节学习" };
         Require(menu.Items.Cast<object>().TakeWhile(item => !(item is Separator)).Cast<MenuItem>()
-            .Select(item => (string)item.Header).SequenceEqual(commands) && menu.Items[5] == entry,
-            "Four common commands precede the development section");
+            .Select(item => (string)item.Header).SequenceEqual(commands) && menu.Items[commands.Length + 1] == entry,
+            "Common commands and the contextual study menu precede the development section");
         Call(pet, "StartCountdown", TimeSpan.FromHours(4)); object deadline = Get(pet, "deadline");
         ThoughtPreviewWindow preview = null;
         var items = entry.Items.OfType<MenuItem>().ToArray();
