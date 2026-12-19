@@ -8,7 +8,7 @@ using System.Web.Script.Serialization;
 
 /// <summary>
 /// 日程与提醒进度单独持久化，和 preferences.txt、聊天记录分开。
-/// 写入采用“临时文件 + 替换”，读到损坏内容时隔离为 .bad 文件并返回空列表。
+/// 写入采用临时文件替换。异常文件保留原件并进入只读状态，恢复逻辑见 ReminderStore.Recovery。
 /// </summary>
 internal sealed partial class ReminderStore
 {
@@ -37,32 +37,31 @@ internal sealed partial class ReminderStore
     internal List<ReminderEvent> Load()
     {
         readFailed = false;
+        recoveryOriginal = null;
+        RecoveryNotice = null;
+        studyIds = new string[0];
         QuietHours = new ReminderQuietHours();
-        restoredHistoryId = null;
-        pendingHistory = null;
+        restoredHistoryId = pendingHistory = loadedJson = null;
         var events = new List<ReminderEvent>();
         try
         {
-            loadedJson = File.ReadAllText(file, Encoding.UTF8);
-            ReminderDocument document = Json().Deserialize<ReminderDocument>(loadedJson);
-            if (document == null || document.Events == null) throw new ArgumentException("日程文件缺少 Events。");
-            if (document.Version != 1) throw new IOException("无法读取此版本的日程。");
-            studyIds = document.StudyIds ?? new string[0];
-            restoredHistoryId = document.RestoredHistoryId;
-            pendingHistory = document.PendingHistory;
-            if (document.QuietHours != null && document.QuietHours.Valid) QuietHours = document.QuietHours;
-            foreach (ReminderRecord record in document.Events)
+            byte[] original = File.ReadAllBytes(file);
+            try
             {
-                ReminderEvent evt = record == null ? null : record.ToEvent();
-                if (evt != null) events.Add(evt);
+                loadedJson = BackupEncoding.GetString(original).TrimStart('\uFEFF');
+                int rejected = DecodeEvents(events);
+                if (rejected != 0) ProtectOriginal(original, "有 " + rejected + " 条异常日程未载入。");
+            }
+            catch (Exception ex)
+            {
+                if (!IsJsonReadError(ex)) throw;
+                ProtectOriginal(original, "日程文件格式异常。");
             }
         }
         catch (FileNotFoundException) { loadedJson = null; }
         catch (DirectoryNotFoundException) { loadedJson = null; }
-        catch (IOException) { readFailed = true; throw; }
-        catch (UnauthorizedAccessException) { readFailed = true; throw; }
-        catch (ArgumentException) { Quarantine(); }
-        catch (InvalidOperationException) { Quarantine(); }
+        catch (IOException) { BlockAccess(); throw; }
+        catch (UnauthorizedAccessException) { BlockAccess(); throw; }
         return events;
     }
 
@@ -77,16 +76,23 @@ internal sealed partial class ReminderStore
         return WithWriteLock(delegate { return SaveLocked(events, null, value); });
     }
 
-    private bool WithWriteLock(Func<bool> write)
+    private bool WithWriteLock(Func<bool> write, bool repair = false)
     {
         try
         {
             Directory.CreateDirectory(directory);
             SaveError = null;
-            if (readFailed) { SaveError = "请检查日程文件的版本和读取权限，再重新打开桌宠。"; return false; }
+            if (readFailed && !repair) { SaveError = RecoveryNotice; return false; }
             using (var writeLock = new FileStream(file + ".lock", FileMode.OpenOrCreate,
                 FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose))
             {
+                if (repair)
+                {
+                    if (!CanRepair || !File.ReadAllBytes(file).SequenceEqual(recoveryOriginal))
+                    { SaveError = "原文件已变化，请重新打开桌宠核对日程。"; return false; }
+                    PreserveOriginal(recoveryOriginal);
+                    return write();
+                }
                 string current = File.Exists(file) ? File.ReadAllText(file, Encoding.UTF8) : null;
                 if (current != loadedJson) { SaveError = "其他实例已修改日程，请重新打开桌宠后再试。"; return false; }
                 if (pendingHistory != null) FinishHistoryBatchLocked();
@@ -104,8 +110,12 @@ internal sealed partial class ReminderStore
     {
         var document = new ReminderDocument { Version = 1, Events = new List<ReminderRecord>(), RestoredHistoryId = restoredId };
         if (events != null)
-            foreach (ReminderEvent evt in events.Where(item => item != null).Take(MaxEvents))
+            foreach (ReminderEvent evt in events)
+            {
+                if (evt == null || document.Events.Count >= MaxEvents)
+                    throw new IOException("日程为空或超过容量，未覆盖原文件。");
                 document.Events.Add(ReminderRecord.FromEvent(evt));
+            }
         document.StudyIds = studyIds;
         document.PendingHistory = historyBatch;
         document.QuietHours = quietHours ?? QuietHours;
@@ -215,23 +225,12 @@ internal sealed partial class ReminderStore
         return text;
     }
 
-    private void Quarantine()
-    {
-        try
-        {
-            if (File.Exists(file))
-                File.Move(file, file + ".bad-" + Guid.NewGuid().ToString("N"));
-            loadedJson = null;
-        }
-        catch (IOException) { readFailed = true; }
-        catch (UnauthorizedAccessException) { readFailed = true; }
-    }
-
     // JavaScriptSerializer 的数字转换器有时会将格式错误包装成普通 Exception。
     private static bool IsJsonReadError(Exception error)
     {
         var cause = error.GetBaseException();
         return error is ArgumentException || error is InvalidOperationException || cause is FormatException ||
+            cause is InvalidOperationException || cause is IndexOutOfRangeException ||
             cause is OverflowException || cause is InvalidCastException || cause is NotSupportedException ||
             cause is ArgumentException;
     }

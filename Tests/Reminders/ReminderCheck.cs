@@ -35,6 +35,7 @@ internal static class ReminderCheck
             ClockChanges();
             RestartDoesNotRepeat();
             StoreRoundTrip();
+            DamagedRows();
             ArchiveHistory();
             HistoryResults();
             RestoreBeforeEnd();
@@ -640,7 +641,8 @@ internal static class ReminderCheck
 
             File.WriteAllText(store.FilePath, "{ 这不是合法 JSON ");
             Require(store.Load().Count == 0, "损坏文件返回空列表而不是抛异常");
-            Require(!File.Exists(store.FilePath), "损坏文件被移走");
+            Require(store.ReadOnly && File.ReadAllText(store.FilePath) == "{ 这不是合法 JSON " && !store.TrySave(loaded),
+                "异常原件只读保留，空列表不能覆盖原件");
             Require(Directory.GetFiles(Path.GetDirectoryName(store.FilePath), "events.json.bad-*").Length == 1, "损坏文件保留为 .bad 备份");
             Console.WriteLine("PASS 日程与提醒进度写入本地文件、重启可读，损坏文件被隔离");
         }
@@ -648,6 +650,44 @@ internal static class ReminderCheck
         {
             Directory.Delete(folder, true);
         }
+    }
+
+    private static void DamagedRows()
+    {
+        string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "recovery-" + Guid.NewGuid().ToString("N"));
+        var store = new ReminderStore(folder);
+        try
+        {
+            var good = EventAt(Local(2, 15, 0), Local(2, 16, 0), ReminderLevel.AtTime);
+            var bad = EventAt(Local(3, 15, 0), Local(3, 16, 0), ReminderLevel.Repeat);
+            Require(store.TrySave(new[] { good, bad }), "准备两条日程");
+            string original = File.ReadAllText(store.FilePath);
+            foreach (var damaged in new[] {
+                original.Replace("\"Level\":2", "\"Level\":\"wrong\""),
+                original.Replace(bad.LocalStart.ToString("yyyy-MM-dd HH:mm"),"2027-02-31 12:00") })
+            {
+                Require(damaged != original, "损坏场景生效");
+                File.WriteAllText(store.FilePath,damaged);
+                var usable = store.Load();
+                Require(usable.Single().Id == good.Id && store.CanRepair && !store.TrySave(usable) &&
+                    !store.SaveQuietHours(new ReminderQuietHours(),usable) &&
+                    File.ReadAllText(store.FilePath) == damaged, "单条坏档隔离并保护原件");
+                var another = new ReminderStore(folder);
+                var stale = another.Load();
+                Require(store.Repair(usable) && !another.Repair(stale) && !store.ReadOnly &&
+                    store.Load().Single().Id == good.Id, "确认修复并阻止另一实例覆盖");
+            }
+            Require(Directory.GetFiles(Path.GetDirectoryName(store.FilePath),"events.json.bad-*").Length == 2,
+                "同一坏档重启不重复复制");
+            File.WriteAllText(store.FilePath,original.Replace(bad.Id, good.Id));
+            Require(store.Load().Count == 0 && store.ReadOnly, "冲突编号不绑定错误的回应与授权");
+            File.WriteAllText(store.FilePath,original.Replace("\"Version\":1","\"Version\":2"));
+            bool refused = false;
+            try { store.Load(); } catch (IOException) { refused = true; }
+            Require(refused && !store.CanRepair && !store.TrySave(new[] { good }), "拒绝降级覆盖未来版本");
+            Console.WriteLine("PASS 部分异常、格式转换、重复编号、重启去重、手动修复与旧实例保护");
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder,true); }
     }
 
     private static void DayMirror()

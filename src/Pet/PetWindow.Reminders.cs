@@ -33,7 +33,7 @@ internal sealed partial class PetWindow
         try
         {
             reminderEvents = reminderStore.Load();
-            reminderStore.RefreshMirrors(reminderEvents);
+            if (!reminderStore.ReadOnly) reminderStore.RefreshMirrors(reminderEvents);
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
