@@ -59,11 +59,12 @@
       <h2>实际环境联调</h2>
       <article class="stage">
         <div class="stage-header"><h3>本轮验收</h3><span class="badge done">正式运行版已更新</span></div>
-        <ul><li>聊天、时间和提醒专项通过，网页同步与回环模型专项通过。</li><li>正式桌宠编译后已启动，进度预览及网页聊天入口重新上线。</li></ul>
+        <ul><li>聊天、失败恢复、时间和提醒专项通过；此前网页同步与回环模型专项保持通过。</li><li>正式桌宠已编译、更新并重新启动，包含本轮模糊回忆修复及待确认提示（Git 869aae7）。进度网页已复验可读取。</li></ul>
       </article>
       <article class="stage">
         <div class="stage-header"><h3>本地对话实测</h3><span class="badge done">真实模型通过</span></div>
         <ul><li>本轮合成测试复验共 5 次实际模型请求，长期记忆提取与回复 3 次，主动搭话 2 次。使用独立测试记录与模拟时钟，正式用户历史和免打扰设置保持原样。</li><li>记忆测试答复准确复述合成偏好「雾港17」及摘要的项目代号「北岸42」；科研与八卦开场内容符合所选类别，未编造生活传闻。</li><li>真实模型专项仅在明确运行 Tests/ChatLiveCheck.cs 时执行（Git 27de31d）。待确认记忆提示、ChatCheck、ChatFailureCheck、ChatTimeCheck、ReminderChatCheck 回归全部通过。</li></ul>
+        <div class="record">正式配置已开启主动搭话，间隔 20 分钟，23:00—08:00 免打扰。本轮使用隔离时钟检验白天开场；正式火花已有历史，尚无用户确认的长期记忆或摘要。使用共享记忆面板提取历史候选并核对后，长期记忆将在对应会话参与后续回复。</div>
       </article>
       <article class="stage">
         <div class="stage-header"><h3>跨端及平台联调</h3><span class="badge pending">暂缓</span></div>
