@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>刻晴 · 立绘与计时器选稿</title>
+<style>
+:root{color-scheme:dark;--bg:#15151e;--panel:#222330;--crop:#2c2c3d;--ink:#f5f2fb;--dim:#b7b6cc;--color:#cfbcff;--stroke:#ffffff1c;--pressed:#41375f}
+:root.light{color-scheme:light;--bg:#eeedf2;--panel:#fcfbfd;--crop:#e5e2ea;--ink:#29273b;--dim:#635e71;--color:#6642a7;--stroke:#37304c24;--pressed:#e9e0fb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{max-width:1500px;margin:auto;padding:26px 32px 32px}
+header,nav,.tools,.choice,.line,footer{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header,.line,footer{justify-content:space-between}header{padding-bottom:18px;border-bottom:1px solid var(--stroke)}
+h1,h2,p{margin:0}h1{font-size:25px;letter-spacing:1px;font-weight:600}h1 b{color:var(--color);margin:0 .45em;font-weight:400}
+button,select,a{color:inherit;font:inherit}button,select{border-radius:8px;cursor:pointer;background:var(--panel);border:1px solid var(--stroke);padding:7px 13px}
+button:hover,select:hover,.card:hover{border-color:var(--color)}button:focus-visible,select:focus-visible{outline:2px solid var(--color);outline-offset:2px}
+button[aria-pressed=true]{color:var(--color);background:var(--pressed);font-weight:600;border-color:var(--color)}
+.tools{gap:16px;font-size:14px;margin:18px 0}.choice{gap:7px}label,.tools span,footer,.hint{color:var(--dim)}label{display:flex;align-items:center;gap:8px}
+.spacer{flex:1}.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.card{display:block;width:100%;padding:0;overflow:hidden;border:1px solid var(--stroke);border-radius:15px;background:var(--panel);text-align:left;cursor:zoom-in}
+.head{display:flex;align-items:center;gap:10px;padding:15px 16px 0;font-weight:600;font-size:18px}
+.code{color:var(--color);font:600 16px/1.2 Consolas,monospace;padding:3px 7px;background:var(--pressed);border-radius:5px}
+.sub{display:block;font-size:13px;padding:6px 16px 4px;color:var(--dim);font-weight:400}
+svg{display:block;width:100%;height:auto;overflow:hidden}
+.digits{font-family:Consolas,"Liberation Mono",monospace;font-size:51px;font-weight:700;text-anchor:middle;font-variant-numeric:tabular-nums}
+.hide-time .digits{display:none}.crop{background:var(--crop);border-top:1px solid var(--stroke)}
+.mainview{padding:6px 0 10px}.timer .mainview{padding:6px 0 0}.leg .cards{grid-template-columns:repeat(3,minmax(0,1fr))}.leg main{max-width:1180px}
+footer{font-size:13px;margin-top:18px}footer a{color:var(--color);text-underline-offset:3px}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--stroke);border-radius:16px;width:min(94vw,1100px);padding:14px 20px;max-height:96vh}
+dialog::backdrop{background:#080812c9}dialog h2{font-size:18px}dialog svg{max-height:76vh}dialog .line{gap:6px}
+[hidden]{display:none !important}
+.sheet header,.sheet .tools,.sheet footer{display:none}.sheet main{padding:20px}.sheet .card{cursor:default}.sheet .cards{gap:12px}
+@media(max-width:1040px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.leg .cards{grid-template-columns:repeat(3,minmax(0,1fr))}main{padding:20px}.tools{gap:10px}.spacer{display:none}.head{font-size:16px}}
+@media(max-width:700px){main{padding:12px}nav{gap:6px}button,select{padding:7px 9px}.cards,.leg .cards{gap:9px}.leg .cards{grid-template-columns:1fr}.head{padding:10px 9px 0;font-size:14px;gap:5px}.code{font-size:13px;padding:2px 4px}.sub{font-size:12px;line-height:1.5;padding:5px 9px;min-height:45px}h1{font-size:20px}.tools{font-size:13px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>刻晴<b>✦</b>立绘与计时器选稿</h1>
+  <nav aria-label="对照内容">
+    <button data-mode="paint">画风与质感</button><button data-mode="timer">表框与配色</button><button data-mode="leg">左膝与鞋尖</button>
+  </nav>
+</header>
+<div class="tools">
+  <label id="timerChoice">搭配表框<select id="timer"></select></label>
+  <label id="paintChoice">搭配立绘<select id="paint"></select></label>
+  <span id="legHint" hidden>观察画面右侧有金色大腿纹样的腿，三张图按相同比例展示。</span>
+  <span class="spacer"></span>
+  <label id="timeChoice">读数<select id="time"><option>00:25:00</option><option>23:59:59</option><option>00:00:00</option><option>99:59:59</option><option value="">空屏</option></select></label>
+  <div class="choice"><span>背景</span><button id="dark">深色</button><button id="light">浅色</button></div>
+</div>
+<section id="grid" aria-label="对照图" class="cards"></section>
+<footer><span id="foot"></span><a href="刻晴与时雨绮罗当前实机.png" target="_blank" rel="noopener">查看三张实机立绘 ↗</a></footer>
+</main>
+<dialog id="zoom" aria-labelledby="name">
+  <div class="line"><h2 id="name"></h2><button id="close">关闭 ×</button></div>
+  <div id="large"></div>
+  <div class="line"><button id="prev">← 上一张</button><button id="detail"></button><button id="next">下一张 →</button></div>
+</dialog>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const root = '../Assets/Characters/keqing/';
+const styles = [
+  ['A0','现用立绘','紫金配色，保留衣纹和发丝','KeqingAkimboV6'],
+  ['A1','冷紫赛璐璐','冷灰紫发，清晰的明暗分区','KeqingAkimboCelV6'],
+  ['A2','珠光淡紫','细线和柔光，减弱阴影对比','KeqingAkimboPearlV6'],
+  ['A3','暖光厚涂','金色侧光，保留明显笔触','KeqingAkimboGouacheV6'],
+  ['B','双手捧表','现用第二站姿','KeqingCenteredV5']
+];
+// Frame assets use a 2172 × 724 transparent canvas. Coordinates mark the top and bottom of each straight rail.
+const clocks = [
+  ['T0','现用紫金','紫黑底 · 薄荷绿字',null,'#7fffd4'],
+  ['T1','霆光紫晶','银棱与紫晶 · 淡紫字','Electro','#ebd9ff',104,612],
+  ['T2','白梅青玉','白瓷与青玉 · 墨青字','Jade','#153f43',147,574],
+  ['T3','璃月朱漆','朱漆与如意纹 · 淡金字','Lacquer','#ffe1a0',136,588]
+];
+const legs = [
+  ['V4','第四版参考','观察朝向鞋尖的膝盖','Portraits/Standard/KeqingStandingV4'],
+  ['V5','修改前','脚尖外转，膝盖偏向内侧','Sources/Static/KeqingAkimboV5'],
+  ['V6','当前站姿','膝盖随脚尖外转，保持原站距','Sources/Static/KeqingAkimboV6']
+];
+function fill(id,options) {
+  options.forEach(([code,title],i)=>$(id).add(new Option(code+' · '+title,i)));
+}
+fill('timer',clocks);fill('paint',styles);
+const query = new URLSearchParams(location.search);
+if (query.has('sheet')) document.documentElement.classList.add('sheet');
+if (query.get('light')==='1') document.documentElement.classList.add('light');
+for (const k of ['timer','paint','time']) {
+  if ([...$(k).options].some(o=>o.value===query.get(k))) $(k).value=query.get(k);
+}
+let mode, focusIndex=0,closeView=false;
+const svg=(box,content)=>'<svg viewBox="'+box+'" aria-hidden="true">'+content+'</svg>';
+const picture=path=>'<image width="1024" height="1536" href="'+root+path+'.png"/>';
+// The two end ornaments use the same horizontal and vertical scale. Only the middle rails change length.
+function bezel(t,cx,cy,w,h) {
+  if(!t) return '';
+  const [, , , file, , top,bottom]=clocks[t];
+  const scale=h/(bottom-top),side=296,edge=side*scale;
+  const left=cx-w/2, y=cy-(top+bottom)*scale/2;
+  const slices=[[0,side,left,edge],[side,2172-2*side,left+edge-1,w-2*edge+2],[2172-side,side,left+w-edge,edge]];
+  return slices.map(([start,len,x,width])=>
+    '<svg x="'+x+'" y="'+y+'" width="'+width+'" height="'+724*scale+'" viewBox="'+start+' 0 '+len+' 724" preserveAspectRatio="none">'+
+    '<image width="2172" height="724" href="'+root+'Sources/Timers/KeqingTimer'+file+'.png"/></svg>').join('');
+}
+function portrait(a,t) {
+  const paired=a===4;
+  const x=paired?509:792,y=paired?581:406;
+  const base=picture('Sources/Static/'+styles[a][3]);
+  const frame=bezel(t,x,y-2,paired?394:378,paired?99:108);
+  return base+frame+'<text class="digits" x="'+x+'" y="'+(y+15-(t?2:0))+'" fill="'+clocks[t][4]+'">'+$('time').value+'</text>';
+}
+function sample(i) {
+  if(mode==='leg') return {item:legs[i],art:picture(legs[i][3]),body:'180 692 670 858',close:'350 776 414 388'};
+  const [a,t]=mode==='paint'?[i,+$('timer').value]:[+$('paint').value,i];
+  const hand=a===4;
+  return {item:mode==='paint'?styles[a]:clocks[t],art:portrait(a,t),
+    body:mode==='paint'?'0 0 1024 1536':(hand?'70 0 884 784':'85 0 924 820'),
+    close:mode==='paint'?'303 25 402 266':(hand?'270 483 480 203':'554 300 470 199')};
+}
+function draw() {
+  const leg=mode==='leg';
+  document.body.className=mode;
+  document.querySelectorAll('[data-mode]').forEach(el=>el.setAttribute('aria-pressed',el.dataset.mode===mode));
+  $('paintChoice').hidden=mode!=='timer';$('timerChoice').hidden=mode!=='paint';
+  $('timeChoice').hidden=leg;$('legHint').hidden=!leg;
+  $('light').setAttribute('aria-pressed',document.documentElement.classList.contains('light'));
+  $('dark').setAttribute('aria-pressed',!document.documentElement.classList.contains('light'));
+  $('foot').textContent=leg?'点击放大，方向键切换版本。V6 已接入程序。':
+    '点击放大，方向键切换。A0 和双手捧表使用 T0。其余搭配仅供比较，预览读数由页面叠加。';
+  $('grid').replaceChildren();
+  for(let i=0;i<(leg?3:4);i++){
+    const {item,art,body,close}=sample(i);
+    const btn=document.createElement('button');
+    btn.className='card';btn.setAttribute('aria-label','放大 '+item[0]+' '+item[1]);
+    btn.innerHTML='<span class="head"><span class="code">'+item[0]+'</span>'+item[1]+'</span>'+
+      '<span class="sub">'+item[2]+'</span><div class="mainview">'+svg(body,art)+'</div>'+
+      (leg?'':'<div class="crop">'+svg(close,art)+'</div>');
+    btn.onclick=()=>{focusIndex=i;closeView=leg;showLarge();$('zoom').showModal()};
+    $('grid').append(btn);
+  }
+}
+function showLarge(){
+  const {item,art,close}=sample(focusIndex);
+  $('name').textContent=item[0]+' · '+item[1];
+  $('large').innerHTML=svg(closeView?close:'0 0 1024 1536',art);
+  $('detail').textContent=closeView?'查看全身':'放大'+({leg:'膝盖',timer:'表盘',paint:'脸部'})[mode];
+}
+function step(by){
+  const n=mode==='leg'?3:4;
+  focusIndex=(focusIndex+by+n)%n;showLarge();
+}
+$('detail').onclick=()=>{closeView=!closeView;showLarge()};
+$('close').onclick=()=>$('zoom').close();
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+$('zoom').onkeydown=e=>{
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();step(e.key==='ArrowLeft'?-1:1)}
+};
+for(const k of ['timer','paint','time']) $(k).onchange=draw;
+for(const k of ['light','dark']) $(k).onclick=()=>{
+  document.documentElement.classList.toggle('light',k==='light');draw();
+};
+document.querySelectorAll('[data-mode]').forEach(el=>el.onclick=()=>location.hash=el.dataset.mode);
+function navigate(){
+  if($('zoom').open) $('zoom').close();
+  const value=location.hash.slice(1);
+  mode=['paint','timer','leg'].includes(value)?value:'paint';
+  draw();
+}
+window.onhashchange=navigate;navigate();
+</script>
+</body>
+</html>
