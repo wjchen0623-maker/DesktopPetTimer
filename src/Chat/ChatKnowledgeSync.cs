@@ -89,7 +89,8 @@ internal static class ChatKnowledgeSync
             Profile = new ChatUserProfile {
                 PreferredName = NewValue(seen, "name", scoped.Profile.PreferredName),
                 Interests = NewValue(seen, "interests", scoped.Profile.Interests),
-                Communication = NewValue(seen, "communication", scoped.Profile.Communication) },
+                Communication = NewValue(seen, "communication", scoped.Profile.Communication),
+                Background = NewValue(seen, "background", scoped.Profile.Background) },
             Persona = NewValue(seen, "persona", scoped.Persona),
             Memories = scoped.Memories.Where(note => NewValue(seen, "memory", note.Text) != "").ToList() };
     }

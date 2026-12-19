@@ -132,6 +132,8 @@ internal sealed class ChatRoleSettings
 internal sealed class ChatConversationOptions
 {
     public bool AutomaticMemoryAnalysis { get; set; }
+    public bool AutomaticMemorySave { get; set; }
+    public int ProfileLearningMode { get; set; }
     public string Persona { get; set; }
     public bool? UseUserProfile { get; set; }
     public bool BlockReminderOpenings { get; set; }
@@ -360,6 +362,7 @@ internal sealed class ChatStorage
         string file = ConversationFile(id, "conversation-settings.json");
         var options = Read<ChatConversationOptions>(file) ?? new ChatConversationOptions { UseUserProfile = File.Exists(Path.Combine(root, file)) ? (bool?)false : null };
         if (string.IsNullOrWhiteSpace(options.Persona) || options.Persona.Length > ChatSettings.PersonaLimit) options.Persona = null;
+        if (options.ProfileLearningMode < ChatProfileLearning.Off || options.ProfileLearningMode > ChatProfileLearning.Automatic) options.ProfileLearningMode = ChatProfileLearning.Off;
         return options;
     }
 
@@ -383,7 +386,7 @@ internal sealed class ChatStorage
         var profile = Read<ChatUserProfile>("user-profile.json") ?? new ChatUserProfile();
         try { return profile.Normalize(); }
         catch (ChatException) { Notice = "用户画像超出可读取的长度，请检查本机数据文件。"; }
-        return new ChatUserProfile();
+        return new ChatUserProfile().Normalize();
     }
 
     internal void SaveUserProfile(ChatUserProfile profile)

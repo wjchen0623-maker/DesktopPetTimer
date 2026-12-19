@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -8,13 +9,16 @@ internal sealed class ChatConversationPanel : ScrollViewer
 {
     private readonly ChatSession session;
     private readonly TextBox persona;
-    private readonly ComboBox useProfile;
+    private readonly ComboBox useProfile, learningMode;
     private readonly ComboBoxItem inheritProfile = new ComboBoxItem();
     private readonly CheckBox allowReminders;
     private bool refreshing;
-    private readonly StackPanel profileEditor;
-    private readonly TextBox preferredName, interests, communication;
+    private readonly StackPanel profileEditor, learnedEntries;
+    private readonly TextBox preferredName, interests, communication, background;
     private readonly TextBlock feedback;
+    private readonly TextBlock learningStatus, effectivePreview;
+    private IList<ChatLearnedProfileEntry> displayedLearning;
+    private ChatMemoryAnalysisState displayedAnalysis;
     private string conversationId;
 
     internal ChatConversationPanel(ChatSession session)
@@ -53,6 +57,16 @@ internal sealed class ChatConversationPanel : ScrollViewer
         };
         body.Children.Add(allowReminders);
         body.Children.Add(ChatUi.Hint("画像内容全局共用。启用后，画像会随本会话的普通消息发给模型。"));
+        body.Children.Add(ChatUi.Hint("本会话画像提炼方式（共用画像独立授权）"));
+        learningMode = new ComboBox { ItemsSource = new[] { "关闭", "仅提炼候选", "自动补充明确资料" }, Margin = new Thickness(0, 2, 0, 2) };
+        learningMode.SelectionChanged += delegate
+        {
+            if (refreshing || learningMode.SelectedIndex < 0) return;
+            TrySave(delegate { session.SetProfileLearningMode(learningMode.SelectedIndex); }, "已保存画像提炼方式。");
+            RefreshProfileChoice(); RefreshLearning();
+        };
+        body.Children.Add(learningMode);
+        body.Children.Add(ChatUi.Hint("选择提炼方式后，本地扫描本会话历史。自动补充采用明确自述；推断和冲突保留候选。模型提炼沿用记忆分析授权。"));
         var editProfile = ChatUi.Button("编辑用户画像", ToggleProfile);
         editProfile.HorizontalAlignment = HorizontalAlignment.Left;
         body.Children.Add(editProfile);
@@ -60,6 +74,7 @@ internal sealed class ChatConversationPanel : ScrollViewer
         preferredName = ProfileField("希望怎样称呼", false);
         interests = ProfileField("兴趣与偏好", true);
         communication = ProfileField("交流与思考习惯", true);
+        background = ProfileField("学习、工作与长期目标", true);
         profileEditor.Children.Add(ChatUi.Button("从已确认记忆补充兴趣候选", delegate
         {
             string draft = interests.Text.Trim();
@@ -76,6 +91,22 @@ internal sealed class ChatConversationPanel : ScrollViewer
         saveProfile.HorizontalAlignment = HorizontalAlignment.Left;
         saveProfile.Margin = new Thickness(0, 6, 0, 0);
         profileEditor.Children.Add(saveProfile);
+        profileEditor.Children.Add(ChatUi.Hint("历史画像提炼"));
+        var learningActions = new WrapPanel();
+        learningActions.Children.Add(ChatUi.Button("本地提取历史候选", delegate
+        {
+            if (session.CurrentOptions.ProfileLearningMode == ChatProfileLearning.Off) { feedback.Text = "请先选择画像提炼方式。"; return; }
+            if (TrySave(session.CollectCurrentMemoryCandidates, "已提取本机历史中的明确资料。")) RefreshLearning();
+        }));
+        learningActions.Children.Add(ChatUi.Button("模型提炼下一批画像", AnalyzeProfile));
+        learningActions.Children.Add(ChatUi.Button("重置画像分析进度", delegate
+        {
+            TrySave(session.ResetProfileAnalysis, "画像分析进度已重置。已有资料和记忆摘要保留，之后可从第一批重新提炼。");
+        }));
+        profileEditor.Children.Add(learningActions);
+        learningStatus = ChatUi.Hint(""); profileEditor.Children.Add(learningStatus);
+        effectivePreview = ChatUi.Hint(""); profileEditor.Children.Add(effectivePreview);
+        learnedEntries = new StackPanel(); profileEditor.Children.Add(learnedEntries);
         body.Children.Add(profileEditor);
         feedback = ChatUi.Hint("");
         body.Children.Add(feedback);
@@ -92,6 +123,7 @@ internal sealed class ChatConversationPanel : ScrollViewer
             RefreshProfileChoice();
             feedback.Text = "";
         }
+        if (profileEditor.Visibility == Visibility.Visible && (!ReferenceEquals(displayedLearning, session.ProfileLearning.Entries) || !ReferenceEquals(displayedAnalysis, session.MemoryAnalysis))) RefreshLearning();
     }
 
     private void RefreshProfileChoice()
@@ -101,6 +133,7 @@ internal sealed class ChatConversationPanel : ScrollViewer
         {
             bool? value = session.CurrentOptions.UseUserProfile;
             useProfile.SelectedIndex = !value.HasValue ? 0 : value.Value ? 1 : 2;
+            learningMode.SelectedIndex = session.CurrentOptions.ProfileLearningMode;
         }
         finally { refreshing = false; }
     }
@@ -130,6 +163,8 @@ internal sealed class ChatConversationPanel : ScrollViewer
         preferredName.Text = session.UserProfile.PreferredName;
         interests.Text = session.UserProfile.Interests;
         communication.Text = session.UserProfile.Communication;
+        background.Text = session.UserProfile.Background;
+        RefreshLearning();
     }
 
     private void SaveProfile()
@@ -138,9 +173,60 @@ internal sealed class ChatConversationPanel : ScrollViewer
         {
             PreferredName = preferredName.Text,
             Interests = interests.Text,
-            Communication = communication.Text
+            Communication = communication.Text, Background = background.Text
         };
-        TrySave(delegate { session.SaveUserProfile(profile); }, "已保存用户画像。");
+        if (TrySave(delegate { session.SaveUserProfile(profile); }, "已保存用户画像。")) RefreshLearning();
+    }
+
+    private async void AnalyzeProfile()
+    {
+        if (session.CurrentOptions.ProfileLearningMode == ChatProfileLearning.Off) { feedback.Text = "请先选择画像提炼方式。"; return; }
+        feedback.Text = "正在分析历史记录…";
+        try
+        {
+            bool result = await session.AnalyzeMemoryAsync();
+            RefreshLearning();
+            feedback.Text = result ? "已处理一批历史，请核对画像候选。" : "当前没有待分析记录，或有其他请求正在处理。";
+        }
+        catch (Exception error) { feedback.Text = error is ChatException ? error.Message : "画像提炼未完成，可稍后重试。"; }
+    }
+
+    private void RefreshLearning()
+    {
+        displayedLearning = session.ProfileLearning.Entries;
+        displayedAnalysis = session.MemoryAnalysis;
+        learningStatus.Text = "本会话已分析画像 " + (displayedAnalysis.ProfileAnalyzedKeys == null ? 0 : displayedAnalysis.ProfileAnalyzedKeys.Count) + " 轮；全局待确认 " + displayedLearning.Count(item => !item.Resolved) + " 条。";
+        var effective = session.EffectiveUserProfile;
+        effectivePreview.Text = "当前生效画像（手填资料优先）\n" + string.Join("\n", new[] {
+            "称呼：" + effective.PreferredName, "兴趣：" + effective.Interests, "交流：" + effective.Communication, "背景：" + effective.Background });
+        learnedEntries.Children.Clear();
+        var pending = new Dictionary<string, TextBox>();
+        var selected = new Dictionary<string, CheckBox>();
+        if (displayedLearning.Any(item => !item.Resolved)) learnedEntries.Children.Add(ChatUi.Button("批量确认已选画像候选", delegate
+        {
+            TrySave(delegate { session.ConfirmProfileEntries(pending.Where(item => selected[item.Key].IsChecked == true).ToDictionary(item => item.Key, item => item.Value.Text)); }, "已合并可确认的候选，剩余内容请单独审核。");
+        }, true));
+        foreach (var entry in displayedLearning.Where(item => item.Active || !item.Resolved))
+        {
+            learnedEntries.Children.Add(ChatUi.Hint(ChatProfileLearning.Label(entry.Field) + (entry.Active ? (entry.Automatic ? " · 自动补充" : " · 已确认") : " · 待确认")));
+            var text = ChatUi.Input(entry.Text, true, 46); text.MaxLength = ChatUserProfile.FieldLimit;
+            learnedEntries.Children.Add(text);
+            learnedEntries.Children.Add(ChatUi.Hint("来源角色：" + entry.CharacterId + " · 原话：" + entry.Evidence));
+            var actions = new WrapPanel();
+            if (!entry.Resolved)
+            {
+                pending.Add(entry.Id, text);
+                var fact = ChatPersonalFact.Parse(entry.Evidence);
+                var include = new CheckBox { Content = "批量确认", Margin = new Thickness(0, 4, 7, 4),
+                    IsChecked = fact != null && fact.Field == entry.Field && fact.Value == entry.Text };
+                selected.Add(entry.Id, include); actions.Children.Add(include);
+            }
+            actions.Children.Add(ChatUi.Button(entry.Active ? "保存修改" : "确认画像", delegate
+                { TrySave(delegate { session.ResolveProfileEntry(entry.Id, text.Text, true); }, "画像资料已保存。"); }, true));
+            actions.Children.Add(ChatUi.Button(entry.Active ? "撤回画像" : "忽略画像", delegate
+                { TrySave(delegate { session.ResolveProfileEntry(entry.Id, null, false); }, "已撤回或忽略该条资料。"); }));
+            learnedEntries.Children.Add(actions);
+        }
     }
 
     private bool TrySave(Action action, string success)

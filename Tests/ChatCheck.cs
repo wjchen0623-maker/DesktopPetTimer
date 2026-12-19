@@ -49,7 +49,9 @@ internal static class ChatCheck
             Await(TestSharedMemory());
             Await(TestLongHistoryMemory());
             TestRetrievedMemory();
+            TestAutomaticMemoryLearning();
             Await(TestMemoryAnalysis());
+            Await(TestProfileLearning());
             TestPersonalizedTopics();
             TestAdaptiveHabits();
             TestKnowledgeTransfer();
@@ -948,6 +950,111 @@ internal static class ChatCheck
         Console.WriteLine("PASS local memory candidates, user confirmation, relevance, conversation scope, edit and restart");
     }
 
+    static void TestAutomaticMemoryLearning()
+    {
+        var storage = new ChatStorage(Path.Combine(root, "auto-memory-learning"));
+        var memory = new ChatMemoryLibrary(storage);
+        var turns = new[] {
+            new ChatTurn { Id = "a", User = "我喜欢收集琥珀标本。", Assistant = "收到" },
+            new ChatTurn { Id = "b", User = "请记住，项目代号是北岸42。", Assistant = "收到" },
+            new ChatTurn { Id = "c", User = "我喜欢咖啡吗？请记住我的密码是测试密码。", Assistant = "收到" },
+            new ChatTurn { Id = "d", User = "我喜欢蓝莓。我不喜欢蓝莓。", Assistant = "收到" },
+            new ChatTurn { Id = "e", User = "我喜欢受限资料。", Assistant = "收到", LocalOnlyOpening = true } };
+        memory.CollectCandidates("default", turns);
+        Require(memory.Notes.Count == 0, "Unattended persistence requires opt-in");
+        memory.CollectCandidates("default", turns, true);
+        Require(memory.Notes.Count == 2 && memory.Notes.All(note => note.Automatic && note.SourceConversationId == "default" && !string.IsNullOrEmpty(note.SourceEvidence)),
+            "Only explicitly stated durable facts become automatically retrieved memory with source provenance");
+        Require(memory.Candidates.Count(item => !item.Resolved) == 4 && memory.ForRequest("other", "琥珀").Count == 0,
+            "Question, sensitive statement, conflicting pair stay in review; restricted material and unrelated conversation stay excluded");
+        memory.CollectCandidates("default", new[] { new ChatTurn { Id = "repeat", User = "我一直喜欢收集琥珀标本。", Assistant = "收到" } }, true);
+        Require(memory.Notes.Count == 2, "Equivalent explicit preferences do not create repeated automatic notes");
+        memory.CollectCandidates("other", new[] { new ChatTurn { Id = "new-source", User = "我一直喜欢收集琥珀标本。", Assistant = "收到" } }, true);
+        Require(memory.Notes.Count == 2 && memory.ForRequest("other", "琥珀").Count == 1, "A new direct statement with its own authorization can reuse the same memory in another conversation");
+        var correction = new ChatTurn { Id = "f", User = "我不喜欢收集琥珀标本。", Assistant = "收到" };
+        memory.CollectCandidates("default", new[] { correction }, true);
+        var pending = memory.Candidates.Single(item => item.TurnId == "f");
+        Require(!pending.Resolved && memory.HasConflict(pending), "A direct contradictory statement requires review without silently overwriting the earlier note");
+        memory.ResolveCandidate(pending.Id, pending.Text, true);
+        Require(memory.ForConversation("default").Contains(pending.Text) && !memory.ForConversation("default").Contains("我喜欢收集琥珀标本") && memory.ForConversation("other").Contains("我喜欢收集琥珀标本"),
+            "Explicit confirmation of a correction deactivates the older automatic memory only in this conversation");
+        var code = memory.Notes.Single(note => note.Text.Contains("北岸42"));
+        memory.Remove(code.Id);
+        memory = new ChatMemoryLibrary(storage);
+        memory.CollectCandidates("default", turns, true);
+        Require(!memory.Notes.Any(note => note.Text.Contains("北岸42")) && !memory.Notes.Any(note => note.Text.Contains("密码")), "Removed automatic notes stay removed after history rescan and restart");
+        int bulk = memory.ConfirmNonConflicting("default", memory.Candidates.Where(item => !item.Resolved && item.TurnId == "d").ToDictionary(item => item.Id, item => item.Text));
+        Require(bulk == 0, "Batch confirmation leaves contradictions for individual review");
+        Console.WriteLine("PASS opt-in automatic memory, evidence, ambiguous and conflicting review, source scope, correction, batch review and durable withdrawal");
+    }
+
+    static async Task TestProfileLearning()
+    {
+        string folder = Path.Combine(root, "profile-learning");
+        var shared = new ChatStorage(folder);
+        var role = new ChatCharacter("profile-test", "画像测试");
+        var storage = role.OpenStorage(folder);
+        shared.SaveSettings(Config());
+        shared.SaveUserProfile(new ChatUserProfile { PreferredName = "手填称呼" });
+        var history = Enumerable.Range(0, 25).Select(i => new ChatTurn { Id = Guid.NewGuid().ToString("N"), User = "讨论记录" + i, Assistant = "收到" }).ToList();
+        history[0].User = "我希望你叫我星舟。";
+        history[1].User = "我喜欢天文学。";
+        history[2].User = "我的研究方向是流体力学。";
+        history[3].User = "休息时我常去博物馆看展览。";
+        history[4].User = "我习惯先看结论。";
+        storage.SaveHistory(history);
+        var model = new ControlledModel();
+        using (var session = new ChatSession(storage, model, character: role, sharedStorage: shared))
+        {
+            Require(session.CurrentOptions.ProfileLearningMode == ChatProfileLearning.Off && !session.CurrentOptions.AutomaticMemorySave, "New and legacy conversations start with explicit learning consent off");
+            Task<bool> first = session.AnalyzeMemoryAsync();
+            model.Calls[0].SetResult(ChatStorage.Json().Serialize(new ChatMemoryAnalysisReply { Summary = "已经整理了第一批。", Candidates = new List<ChatMemoryAnalysisItem>() }));
+            Require(await first && session.MemoryAnalysis.AnalyzedKeys.Count == 24 && session.ProfileLearning.Entries.Count == 0, "Normal analysis does not learn the global profile without permission");
+            session.SaveApprovedSummary("经核对的旧摘要");
+            session.SetProfileLearningMode(ChatProfileLearning.Review);
+            Require(session.ProfileLearning.Entries.Count == 4 && model.Calls.Count == 1 && !session.ProfileLearning.Entries.Any(item => item.Active),
+                "Enabling profile learning backfills explicit local history with no model request or silent approval");
+            var batch = new ChatMemoryAnalysisBatch(session.History, session.MemoryAnalysis, true);
+            Require(batch.ProcessProfile && !batch.ProcessMemory && batch.Turns[0].Id == history[0].Id, "New profile permission catches up previously analyzed history separately");
+            Task<bool> profileAnalysis = session.AnalyzeMemoryAsync();
+            model.Calls[1].SetResult(ChatStorage.Json().Serialize(new ChatMemoryAnalysisReply { Summary = "", Candidates = new List<ChatMemoryAnalysisItem>(), ProfileCandidates = new List<ChatProfileProposal> {
+                new ChatProfileProposal { Field = "Interests", Key = batch.Keys[3], Text = "喜欢参观博物馆", Evidence = "休息时我常去博物馆看展览" },
+                new ChatProfileProposal { Field = "Interests", Key = batch.Keys[3], Text = "喜欢跳伞", Evidence = "我喜欢跳伞" } } }));
+            Require(await profileAnalysis && session.MemoryAnalysis.ProfileAnalyzedKeys.Count == 24 && session.MemoryAnalysis.AnalyzedKeys.Count == 24 &&
+                session.ApprovedMemorySummary == "经核对的旧摘要", "Profile backfill advances independently and preserves approved summary");
+            Require(session.ProfileLearning.Entries.Any(item => item.Text == "喜欢参观博物馆") && !session.ProfileLearning.Entries.Any(item => item.Text == "喜欢跳伞") &&
+                !session.ProfileLearning.Entries.Any(item => item.Active), "Candidate evidence must be a literal source quote and review mode does not alter effective profile");
+            int approved = session.ConfirmProfileEntries(session.ProfileLearning.Entries.ToDictionary(item => item.Id, item => item.Text));
+            Require(approved == 4 && session.EffectiveUserProfile.PreferredName == "手填称呼" && session.EffectiveUserProfile.Interests.Contains("博物馆") &&
+                session.EffectiveUserProfile.Background.Contains("流体力学") && session.EffectiveUserProfile.Communication.Contains("先看结论"), "Batch review adds four compatible fields and preserves a manually entered name");
+            session.SetProfileLearningMode(ChatProfileLearning.Automatic);
+            Task reply = session.SendAsync("我平时喜欢制作木工模型。");
+            Require(model.Messages[2][0].content.Contains("博物馆") && model.Messages[2][0].content.Contains("流体力学"), "Effective profile enters an authorized normal request");
+            model.Calls[2].SetResult("记住了。"); await reply;
+            var addition = session.ProfileLearning.Entries.Single(item => item.Text.Contains("木工模型"));
+            Require(addition.Active && addition.Automatic && session.EffectiveUserProfile.Interests.Contains("木工模型") && session.Memory.Notes.Count == 0,
+                "Automatic profile learning stores explicit new preferences independently of memory permission");
+            session.ResolveProfileEntry(addition.Id, null, false);
+            session.CollectCurrentMemoryCandidates();
+            Require(!session.EffectiveUserProfile.Interests.Contains("木工模型"), "An explicitly withdrawn profile contribution stays withdrawn after local rescan");
+            session.ResetProfileAnalysis();
+            Require(session.MemoryAnalysis.ProfileAnalyzedKeys.Count == 0 && session.MemoryAnalysis.AnalyzedKeys.Count == 24 && session.ApprovedMemorySummary != null,
+                "User-triggered profile reanalysis resets only the profile cursor");
+            session.CreateConversation();
+            Require(session.CurrentOptions.ProfileLearningMode == ChatProfileLearning.Off && session.UsesUserProfile && session.EffectiveUserProfile.Interests.Contains("博物馆"),
+                "Independent new conversation inherits only the shared effective profile, not profile learning permission");
+            session.SetUserProfileEnabled(false);
+            Task privateReply = session.SendAsync("随便聊聊");
+            Require(!model.Messages[3][0].content.Contains("博物馆"), "Disabling profile use excludes learned profile from the model request");
+            model.Calls[3].SetResult("好的"); await privateReply;
+        }
+        var second = new ChatCharacter("another-profile-role", "另一角色");
+        using (var s = new ChatSession(second.OpenStorage(folder), new ControlledModel(), character: second, sharedStorage: shared))
+            Require(s.EffectiveUserProfile.Interests.Contains("博物馆") && !s.EffectiveUserProfile.Interests.Contains("木工模型") && s.UserProfile.PreferredName == "手填称呼",
+                "Learned user profile, manual precedence and withdrawal survive restart and role switching");
+        Console.WriteLine("PASS profile consent, evidence, historical cursor, batch review, manual precedence, automatic enrichment, withdrawal and context isolation");
+    }
+
     static async Task TestLongHistoryMemory()
     {
         string folder = Path.Combine(root, "long-history");
@@ -1601,14 +1708,18 @@ internal static class ChatCheck
         SaveImage(conversationWindow, "chat-conversations.png");
         ClickButton(conversationWindow, "会话设置"); Pump(20);
         var options = (ChatConversationPanel)Get(conversationWindow, "conversationOptions");
+        var learningMode = (ComboBox)Get(options, "learningMode");
+        learningMode.SelectedIndex = ChatProfileLearning.Review;
+        Require(session.CurrentOptions.ProfileLearningMode == ChatProfileLearning.Review, "Profile learning mode can be selected independently in the conversation settings UI");
         ((TextBox)Get(options, "persona")).Text = "给研究笔记用的问题式语气";
         ClickButton(options, "保存性格"); Pump(20);
         Require(session.CurrentOptions.Persona == "给研究笔记用的问题式语气", "The full window saves persona for the active conversation");
         ClickButton(options, "编辑用户画像");
         ((TextBox)Get(options, "preferredName")).Text = "搭档";
+        ((TextBox)Get(options, "background")).Text = "流体力学研究";
         ClickButton(options, "保存用户画像");
         var useProfile = (ComboBox)Get(options, "useProfile");
-        Require(session.UsesUserProfile && session.UserProfile.PreferredName == "搭档",
+        Require(session.UsesUserProfile && session.UserProfile.PreferredName == "搭档" && session.UserProfile.Background == "流体力学研究",
             "The profile saved from the window applies by default");
         useProfile.SelectedIndex = 2;
         Require(!session.UsesUserProfile, "The active conversation can turn off the profile from its settings");
@@ -1617,6 +1728,9 @@ internal static class ChatCheck
         ClickButton(conversationWindow, "返回聊天");
         ClickButton(conversationWindow, "共享记忆"); Pump(20);
         var memory = (ChatMemoryPanel)Get(conversationWindow, "memory");
+        var automaticSave = (CheckBox)Get(memory, "automaticSave");
+        automaticSave.IsChecked = true; automaticSave.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(session.CurrentOptions.AutomaticMemorySave, "Automatic memory saving is explicitly selectable in the memory panel");
         ((TextBox)Get(memory, "editor")).Text = "讨论实验时先看对照组。";
         ClickButton(memory, "添加记忆"); Pump(20);
         var permission = LogicalDescendants(memory).OfType<CheckBox>().Single(item =>
@@ -1626,6 +1740,8 @@ internal static class ChatCheck
         permission.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         SaveImage(conversationWindow, "chat-shared-memory.png");
         picker.SelectedIndex = 0; Pump(30);
+        Require(!session.CurrentOptions.AutomaticMemorySave && session.CurrentOptions.ProfileLearningMode == ChatProfileLearning.Off,
+            "Different conversations keep independent automatic learning settings");
         Require(LogicalDescendants(memory).OfType<CheckBox>().Single(item => System.Windows.Automation.AutomationProperties.GetName(item) == "讨论实验时先看对照组。").IsChecked == false, "The memory panel follows the new conversation's permissions");
         Require(fullInput.Text == "默认对话留着的草稿" && session.History.Count == 3, "The picker restores the previous conversation");
         var sources = (ComboBox)Get(memory, "source");

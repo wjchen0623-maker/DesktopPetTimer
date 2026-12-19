@@ -58,6 +58,8 @@ internal sealed class ChatSession : IDisposable
     internal ChatConversationOptions CurrentOptions { get; private set; }
     internal bool UsesUserProfile { get { return CurrentOptions.UseUserProfile ?? Settings.DefaultUseUserProfile; } }
     internal ChatUserProfile UserProfile { get; private set; }
+    internal ChatProfileLearning ProfileLearning { get; private set; }
+    internal ChatUserProfile EffectiveUserProfile { get { return ProfileLearning.Effective(UserProfile); } }
     internal IList<ChatConversation> Conversations { get; private set; }
     internal IList<ChatTurn> History { get { return historyView; } }
     internal bool Busy { get { return State == ChatState.Waiting; } }
@@ -97,6 +99,7 @@ internal sealed class ChatSession : IDisposable
         RestoreDraft(storage.LoadDraftState(CurrentConversation.Id));
         Memory = new ChatMemoryLibrary(storage);
         UserProfile = this.sharedStorage.LoadUserProfile();
+        ProfileLearning = new ChatProfileLearning(this.sharedStorage);
         Stickers = new ChatStickerLibrary(storage, Character.Pack);
         Notice = storage.Notice ?? this.sharedStorage.Notice;
         State = ChatState.Ready;
@@ -218,11 +221,13 @@ internal sealed class ChatSession : IDisposable
         SaveConversationOptions(CurrentOptions.Persona, CurrentOptions.UseUserProfile, !enabled);
     }
 
-    private void SaveConversationOptions(string persona, bool? enabled, bool? blockReminderOpenings = null, bool? autoAnalysis = null)
+    private void SaveConversationOptions(string persona, bool? enabled, bool? blockReminderOpenings = null, bool? autoAnalysis = null,
+        bool? autoMemorySave = null, int? profileLearningMode = null)
     {
         var options = new ChatConversationOptions { Persona = persona, UseUserProfile = enabled,
             BlockReminderOpenings = blockReminderOpenings ?? CurrentOptions.BlockReminderOpenings,
-            AutomaticMemoryAnalysis = autoAnalysis ?? CurrentOptions.AutomaticMemoryAnalysis };
+            AutomaticMemoryAnalysis = autoAnalysis ?? CurrentOptions.AutomaticMemoryAnalysis,
+            AutomaticMemorySave = autoMemorySave ?? CurrentOptions.AutomaticMemorySave, ProfileLearningMode = profileLearningMode ?? CurrentOptions.ProfileLearningMode };
         storage.SaveConversationOptions(CurrentConversation.Id, options);
         CurrentOptions = options;
         Notify();
@@ -232,6 +237,49 @@ internal sealed class ChatSession : IDisposable
     {
         SaveConversationOptions(CurrentOptions.Persona, CurrentOptions.UseUserProfile, autoAnalysis: enabled);
         if (!enabled && analysisRequest != null) analysisRequest.Cancel();
+    }
+
+    internal void SetAutomaticMemorySave(bool enabled)
+    {
+        SaveConversationOptions(CurrentOptions.Persona, CurrentOptions.UseUserProfile, autoMemorySave: enabled);
+        if (enabled)
+        {
+            Memory.CollectCandidates(CurrentConversation.Id, history, true);
+            Notify();
+        }
+    }
+
+    internal void SetProfileLearningMode(int mode)
+    {
+        if (mode < ChatProfileLearning.Off || mode > ChatProfileLearning.Automatic) throw new ChatException("请选择画像提炼方式。");
+        SaveConversationOptions(CurrentOptions.Persona, CurrentOptions.UseUserProfile, profileLearningMode: mode);
+        if (mode != ChatProfileLearning.Off)
+        {
+            ProfileLearning.CollectLocal(Character.Id, CurrentConversation.Id, history, mode, UserProfile);
+            Notify();
+        }
+    }
+
+    internal void ResolveProfileEntry(string id, string text, bool confirm)
+    {
+        ProfileLearning.Resolve(id, text, confirm, UserProfile);
+        Notify();
+    }
+
+    internal int ConfirmProfileEntries(IDictionary<string, string> edited)
+    {
+        int count = ProfileLearning.ConfirmNonConflicting(UserProfile, edited);
+        Notify();
+        return count;
+    }
+
+    internal void ResetProfileAnalysis()
+    {
+        if (BackupBusy || Busy) throw new ChatException("请等待当前操作完成后重新提炼。");
+        SaveAnalysis(new ChatMemoryAnalysisState { AnalyzedKeys = MemoryAnalysis.AnalyzedKeys, Draft = MemoryAnalysis.Draft,
+            Approved = MemoryAnalysis.Approved, ApprovedKeys = MemoryAnalysis.ApprovedKeys,
+            ProfileAnalyzedKeys = new List<string>(), LastAutomaticAttemptUtc = MemoryAnalysis.LastAutomaticAttemptUtc });
+        Notify();
     }
 
     internal string ApprovedMemorySummary { get { return ChatMemoryAnalysisBatch.ApprovedSummary(History, MemoryAnalysis); } }
@@ -250,7 +298,8 @@ internal sealed class ChatSession : IDisposable
         if (text.Length > ChatMemoryAnalysisBatch.SummaryLimit) throw new ChatException("摘要最多 1200 字。");
         var batch = new ChatMemoryAnalysisBatch(History, MemoryAnalysis);
         if (text.Length > 0 && batch.Prefix.Count == 0) throw new ChatException("摘要对应的记录已经变化，请重新分析。");
-        var updated = new ChatMemoryAnalysisState { AnalyzedKeys = MemoryAnalysis.AnalyzedKeys, Draft = text.Length == 0 ? MemoryAnalysis.Draft : text,
+        var updated = new ChatMemoryAnalysisState { AnalyzedKeys = MemoryAnalysis.AnalyzedKeys, ProfileAnalyzedKeys = MemoryAnalysis.ProfileAnalyzedKeys,
+            Draft = text.Length == 0 ? MemoryAnalysis.Draft : text,
             Approved = text, ApprovedKeys = text.Length > 0 ? batch.Prefix : new List<string>(), LastAutomaticAttemptUtc = MemoryAnalysis.LastAutomaticAttemptUtc };
         SaveAnalysis(updated);
         Notify();
@@ -265,7 +314,7 @@ internal sealed class ChatSession : IDisposable
     internal async Task<bool> AnalyzeMemoryAsync(bool automatic = false)
     {
         if (disposed || Busy || BackupBusy) return false;
-        var batch = new ChatMemoryAnalysisBatch(History, MemoryAnalysis);
+        var batch = new ChatMemoryAnalysisBatch(History, MemoryAnalysis, CurrentOptions.ProfileLearningMode != ChatProfileLearning.Off);
         if (batch.Turns.Count == 0 || (automatic && (!CurrentOptions.AutomaticMemoryAnalysis || !batch.AutomaticDue(MemoryAnalysis, Now)))) return false;
         var settings = ConversationSettings();
         settings.Validate(true);
@@ -285,8 +334,16 @@ internal sealed class ChatSession : IDisposable
                 var response = await WaitForReply(model.ReplyAsync(settings, batch.Messages(), request.Token), request.Token);
                 if (disposed || CurrentConversation.Id != conversation || request.IsCancellationRequested) return false;
                 var result = batch.Parse(response);
-                Memory.AddAnalysisCandidates(conversation, batch, result);
-                SaveAnalysis(new ChatMemoryAnalysisState { AnalyzedKeys = batch.Prefix.Concat(batch.Keys).ToList(), Draft = result.Summary,
+                if (batch.ProcessMemory)
+                {
+                    if (CurrentOptions.AutomaticMemorySave) Memory.CollectCandidates(conversation, batch.Turns, true);
+                    Memory.AddAnalysisCandidates(conversation, batch, result);
+                }
+                bool appliedProfile = batch.ProcessProfile && CurrentOptions.ProfileLearningMode != ChatProfileLearning.Off;
+                if (appliedProfile) ProfileLearning.CollectAnalysis(Character.Id, conversation, batch, result.ProfileCandidates, CurrentOptions.ProfileLearningMode, UserProfile);
+                SaveAnalysis(new ChatMemoryAnalysisState { AnalyzedKeys = batch.ProcessMemory ? batch.Prefix.Concat(batch.Keys).ToList() : MemoryAnalysis.AnalyzedKeys,
+                    ProfileAnalyzedKeys = appliedProfile ? batch.ProfilePrefix.Concat(batch.Keys).ToList() : MemoryAnalysis.ProfileAnalyzedKeys,
+                    Draft = batch.ProcessMemory ? result.Summary : MemoryAnalysis.Draft,
                     Approved = MemoryAnalysis.Approved, ApprovedKeys = MemoryAnalysis.ApprovedKeys, LastAutomaticAttemptUtc = MemoryAnalysis.LastAutomaticAttemptUtc });
                 return true;
             }
@@ -363,10 +420,11 @@ internal sealed class ChatSession : IDisposable
         var profile = new ChatUserProfile {
             PreferredName = string.IsNullOrWhiteSpace(UserProfile.PreferredName) ? data.Profile.PreferredName : UserProfile.PreferredName,
             Interests = string.IsNullOrWhiteSpace(UserProfile.Interests) ? data.Profile.Interests : UserProfile.Interests,
-            Communication = string.IsNullOrWhiteSpace(UserProfile.Communication) ? data.Profile.Communication : UserProfile.Communication };
+            Communication = string.IsNullOrWhiteSpace(UserProfile.Communication) ? data.Profile.Communication : UserProfile.Communication,
+            Background = string.IsNullOrWhiteSpace(UserProfile.Background) ? data.Profile.Background : UserProfile.Background };
         profile = profile.Normalize();
         int added = Memory.ImportConfirmed(data.Memories);
-        if (profile.PreferredName != UserProfile.PreferredName || profile.Interests != UserProfile.Interests || profile.Communication != UserProfile.Communication)
+        if (profile.PreferredName != UserProfile.PreferredName || profile.Interests != UserProfile.Interests || profile.Communication != UserProfile.Communication || profile.Background != UserProfile.Background)
             SaveUserProfile(profile);
         if (roleSettings == null && DefaultPersona == Character.BundledPersona && !string.IsNullOrWhiteSpace(data.Persona) && data.Persona != DefaultPersona)
         {
@@ -479,7 +537,7 @@ internal sealed class ChatSession : IDisposable
                 Reply = turn.Assistant; LastInput = turn.User; Error = ErrorSummary = "";
                 ReplyStickerId = LastInputStickerId = null;
                 State = ChatState.Replied;
-                try { Memory.CollectCandidates(CurrentConversation.Id, new[] { turn }); }
+                try { CollectPersonalCandidates(new[] { turn }); }
                 catch (IOException) { Notice = "回复已保存，记忆候选暂未保存。"; }
                 catch (UnauthorizedAccessException) { Notice = "回复已保存，记忆候选目录无法访问。"; }
                 Notify();
@@ -619,7 +677,7 @@ internal sealed class ChatSession : IDisposable
     internal ChatTopic ChooseOpeningTopic(ChatProactiveSettings settings, string previous)
     {
         if (!settings.PersonalizedOpenings) return ChatTopic.Next(settings, previous);
-        string interests = UsesUserProfile ? UserProfile.Interests : "";
+        string interests = UsesUserProfile ? EffectiveUserProfile.Interests : "";
         if (settings.UseRecentConversationForOpenings) interests += "\n" + string.Join("\n", RecentOpeningContext());
         try { return ChatTopic.Personalized(settings, previous, interests, storage.Read<Dictionary<string, int>>("topic-feedback.json", true) ?? new Dictionary<string, int>()); }
         catch (ChatException) { return ChatTopic.Next(settings, previous); }
@@ -706,7 +764,7 @@ internal sealed class ChatSession : IDisposable
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
             {
                 timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
-                var profile = hint == null && settings.Proactive.PersonalizedOpenings && UsesUserProfile ? UserProfile : null;
+                var profile = hint == null && settings.Proactive.PersonalizedOpenings && UsesUserProfile ? EffectiveUserProfile : null;
                 var memories = hint == null && settings.Proactive.PersonalizedOpenings ? Memory.ForRequest(CurrentConversation.Id, topic.Label + topic.Guide + (profile == null ? "" : profile.Interests), false) : null;
                 var recent = hint == null && settings.Proactive.UseRecentConversationForOpenings ? RecentOpeningContext() : null;
                 var messages = hint == null ? ChatContext.BuildOpening(settings, topic, Character.IdentityPrompt, material, profile, memories, recent) :
@@ -747,7 +805,17 @@ internal sealed class ChatSession : IDisposable
 
     internal Task RetryAsync() { return SendAsync(LastInput, LastInputStickerId); }
 
-    internal void CollectCurrentMemoryCandidates() { Memory.CollectCandidates(CurrentConversation.Id, history); }
+    internal void CollectCurrentMemoryCandidates()
+    {
+        CollectPersonalCandidates(history);
+        Notify();
+    }
+
+    private void CollectPersonalCandidates(IEnumerable<ChatTurn> turns)
+    {
+        Memory.CollectCandidates(CurrentConversation.Id, turns, CurrentOptions.AutomaticMemorySave);
+        ProfileLearning.CollectLocal(Character.Id, CurrentConversation.Id, turns, CurrentOptions.ProfileLearningMode, UserProfile);
+    }
 
     internal async Task SendAsync(string text, string stickerId = null, string webRequestId = null)
     {
@@ -771,7 +839,7 @@ internal sealed class ChatSession : IDisposable
         }
         DateTimeOffset sentAt = utcNow().ToUniversalTime();
         var memories = Memory.ForRequest(CurrentConversation.Id, text);
-        var profile = UsesUserProfile ? UserProfile : null;
+        var profile = UsesUserProfile ? EffectiveUserProfile : null;
         bool wantsOpening = string.IsNullOrEmpty(stickerId) && ChatTopic.IsOpeningRequest(text);
         var topic = wantsOpening ? ChatTopic.RequestedTopic(text) ?? ChooseOpeningTopic(settings.Proactive, previousRequestedTopic) : null;
         var material = webRequestId == null ? FindTopicMaterial(topic) : null;
@@ -822,7 +890,7 @@ internal sealed class ChatSession : IDisposable
                 TimeUtc = utcNow().ToUniversalTime().ToString("o"), TopicMaterial = material == null ? continuation : material.Reference };
             SaveTurn(turn);
             if (webRequestId == null) RecordChatActivity(sentAt);
-            try { Memory.CollectCandidates(CurrentConversation.Id, new[] { turn }); }
+            try { CollectPersonalCandidates(new[] { turn }); }
             catch (IOException) { Notice = "回复已保存，记忆候选暂未保存。"; }
             catch (UnauthorizedAccessException) { Notice = "回复已保存，记忆候选目录无法访问。"; }
             State = ChatState.Replied;

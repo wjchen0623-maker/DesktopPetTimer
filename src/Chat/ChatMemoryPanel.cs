@@ -14,7 +14,7 @@ internal sealed class ChatMemoryPanel : ScrollViewer
     private readonly StackPanel entries;
     private readonly StackPanel candidates;
     private readonly TextBlock feedback;
-    private readonly CheckBox automaticAnalysis;
+    private readonly CheckBox automaticAnalysis, automaticSave;
     private readonly TextBox summary;
     private readonly TextBlock analysisStatus;
     private ChatMemoryAnalysisState displayedAnalysis;
@@ -57,6 +57,14 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         {
             if (TryUpdate(session.CollectCurrentMemoryCandidates)) RefreshCandidates();
         }));
+        automaticSave = new CheckBox { Content = "自动保存明确的长期记忆（本会话）", Margin = new Thickness(0, 4, 0, 2) };
+        automaticSave.Click += delegate
+        {
+            if (!TryUpdate(delegate { session.SetAutomaticMemorySave(automaticSave.IsChecked == true); }))
+                automaticSave.IsChecked = session.CurrentOptions.AutomaticMemorySave;
+        };
+        body.Children.Add(automaticSave);
+        body.Children.Add(ChatUi.Hint("开启后也扫描本会话历史，无额外模型调用。直接、稳定的自述可自动保存；冲突、推断与临时内容继续审核。"));
         body.Children.Add(ChatUi.Hint("模型分析与会话摘要 · 每批最多 24 轮，调用已配置的模型，会消耗 API 额度。"));
         automaticAnalysis = new CheckBox { Content = "空闲时自动分析（每满24轮、至少间隔30分钟）" };
         automaticAnalysis.Click += delegate
@@ -103,9 +111,11 @@ internal sealed class ChatMemoryPanel : ScrollViewer
     {
         displayedAnalysis = session.MemoryAnalysis;
         automaticAnalysis.IsChecked = session.CurrentOptions.AutomaticMemoryAnalysis;
+        automaticSave.IsChecked = session.CurrentOptions.AutomaticMemorySave;
         summary.Text = displayedAnalysis.Draft ?? displayedAnalysis.Approved ?? "";
         analysisStatus.Text = "已分析 " + (displayedAnalysis.AnalyzedKeys == null ? 0 : displayedAnalysis.AnalyzedKeys.Count) + " 轮 · " +
-            (string.IsNullOrEmpty(session.ApprovedMemorySummary) ? "摘要尚未授权或需重新分析" : "本会话已使用确认摘要");
+            (string.IsNullOrEmpty(session.ApprovedMemorySummary) ? "摘要尚未授权或需重新分析" : "本会话已使用确认摘要") +
+            (session.CurrentOptions.ProfileLearningMode == ChatProfileLearning.Off ? "" : " · 画像已分析 " + (displayedAnalysis.ProfileAnalyzedKeys == null ? 0 : displayedAnalysis.ProfileAnalyzedKeys.Count) + " 轮");
     }
 
     private async void Analyze()
@@ -124,13 +134,27 @@ internal sealed class ChatMemoryPanel : ScrollViewer
     {
         displayedCandidates = library.Candidates;
         candidates.Children.Clear();
+        var edited = new Dictionary<string, TextBox>();
+        var selected = new Dictionary<string, CheckBox>();
+        if (displayedCandidates.Any(item => !item.Resolved && item.ConversationId == conversationId))
+            candidates.Children.Add(ChatUi.Button("批量确认已选候选", delegate
+            {
+                if (TryUpdate(delegate { library.ConfirmNonConflicting(conversationId, edited.Where(item => selected[item.Key].IsChecked == true).ToDictionary(item => item.Key, item => item.Value.Text)); }))
+                { RefreshNotes(); RefreshCandidates(); }
+            }, true));
         foreach (var candidate in displayedCandidates.Where(item => !item.Resolved && item.ConversationId == conversationId))
         {
             var text = ChatUi.Input(candidate.Text, true, 46);
             text.MaxLength = ChatMemoryLibrary.TextLimit;
-            candidates.Children.Add(ChatUi.Hint("待确认记忆"));
+            edited.Add(candidate.Id, text);
+            candidates.Children.Add(ChatUi.Hint(library.HasConflict(candidate) ? "待确认记忆 · 可能与现有记忆冲突，请核对" : "待确认记忆"));
             candidates.Children.Add(text);
+            if (!string.IsNullOrWhiteSpace(candidate.Evidence) && ChatPersonalFact.Clean(candidate.Evidence) != candidate.Text)
+                candidates.Children.Add(ChatUi.Hint("原话：" + candidate.Evidence));
             var actions = new WrapPanel();
+            var include = new CheckBox { Content = "批量确认", Margin = new Thickness(0, 4, 7, 4),
+                IsChecked = !library.HasConflict(candidate) && ChatPersonalFact.Parse(candidate.Evidence) != null && ChatPersonalFact.Clean(candidate.Evidence) == candidate.Text };
+            selected.Add(candidate.Id, include); actions.Children.Add(include);
             actions.Children.Add(ChatUi.Button("确认记忆", delegate
             {
                 if (TryUpdate(delegate { library.ResolveCandidate(candidate.Id, text.Text, true); })) { RefreshNotes(); RefreshCandidates(); }
@@ -178,9 +202,10 @@ internal sealed class ChatMemoryPanel : ScrollViewer
             row.Children.Add(edit);
             var check = new CheckBox
             {
-                Content = new TextBlock { Text = note.Text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center },
+                Content = new TextBlock { Text = (note.Automatic ? "自动记录 · " : "") + note.Text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center },
                 IsChecked = note.IsEnabled(conversationId), VerticalAlignment = VerticalAlignment.Center
             };
+            if (!string.IsNullOrWhiteSpace(note.SourceEvidence)) check.ToolTip = "来源原话：" + note.SourceEvidence;
             System.Windows.Automation.AutomationProperties.SetName(check, note.Text);
             check.Click += delegate
             {

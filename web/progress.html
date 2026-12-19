@@ -12,7 +12,7 @@
     <header>
       <div class="eyebrow">DesktopPetTimer / 聊天模块</div>
       <h1>桌宠对话开发进度</h1>
-      <p>六个阶段的基础框架与第二轮增强均已通过专项验证。目前聚焦本地长期记忆与主动搭话的真实模型效果，页面每 30 秒自动刷新。</p>
+      <p>前两轮框架及本地真实模型实测已通过。目前继续优化长期记忆的自动保存、批量审核及用户画像的历史提炼。页面每 30 秒自动刷新。</p>
       <a class="secondary" href="index.html">查看聊天记录 →</a>
     </header>
     <section class="overview" aria-label="当前基础">
@@ -56,6 +56,12 @@
       </article>
     </section>
     <section aria-label="实际环境联调" class="roadmap">
+      <h2>长期记忆与用户画像优化</h2>
+      <article class="stage">
+        <div class="stage-header"><h3>自动记忆与画像提炼</h3><span class="badge working">专项已通过 · 实测中</span></div>
+        <ul><li>同会话授权的明确记忆可自动保存，推断、冲突、有歧义的内容继续审核。</li><li>批量确认非冲突候选，保留来源、自动标记、撤回和编辑。</li><li>画像提炼独立设关闭、仅候选、自动补充三档；支持称呼、兴趣、交流思考习惯和学习工作背景。</li><li>独立画像历史游标复用记忆分析请求，支持重置画像分析进度、核对证据、跨角色使用与撤回。</li></ul>
+        <div class="record">新增专项和旧版聊天、时间、提醒、失败恢复回归通过。开启权限时在本机补扫历史；无额外模型调用。真实模型的旧聊天画像提炼及后续回忆效果正在使用合成记录复验。</div>
+      </article>
       <h2>实际环境联调</h2>
       <article class="stage">
         <div class="stage-header"><h3>本轮验收</h3><span class="badge done">正式运行版已更新</span></div>

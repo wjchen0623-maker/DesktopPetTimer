@@ -8,6 +8,10 @@ internal sealed class ChatMemoryNote
     public string Text { get; set; }
     public List<string> ConversationIds { get; set; }
     public bool RetrieveWhenRelevant { get; set; }
+    public bool Automatic { get; set; }
+    public string SourceConversationId { get; set; }
+    public string SourceTurnId { get; set; }
+    public string SourceEvidence { get; set; }
 
     internal bool IsEnabled(string conversationId)
     {
@@ -21,6 +25,7 @@ internal sealed class ChatMemoryCandidate
     public string Text { get; set; }
     public string ConversationId { get; set; }
     public string TurnId { get; set; }
+    public string Evidence { get; set; }
     public bool Resolved { get; set; }
 }
 
@@ -64,7 +69,8 @@ internal sealed class ChatMemoryLibrary
         var ids = new List<string>(note.ConversationIds ?? new List<string>());
         if (enabled) ids.Add(conversationId);
         else ids.RemoveAll(id => string.Equals(id, conversationId, StringComparison.OrdinalIgnoreCase));
-        updated[index] = new ChatMemoryNote { Id = note.Id, Text = note.Text, ConversationIds = ids, RetrieveWhenRelevant = note.RetrieveWhenRelevant };
+        updated[index] = new ChatMemoryNote { Id = note.Id, Text = note.Text, ConversationIds = ids, RetrieveWhenRelevant = note.RetrieveWhenRelevant,
+            Automatic = note.Automatic, SourceConversationId = note.SourceConversationId, SourceTurnId = note.SourceTurnId, SourceEvidence = note.SourceEvidence };
         if (enabled) ValidateBudget(updated, conversationId);
         Save(updated);
     }
@@ -83,7 +89,8 @@ internal sealed class ChatMemoryLibrary
         if (index < 0) throw new ChatException("找不到这条记忆。");
         var previous = updated[index];
         updated[index] = new ChatMemoryNote { Id = previous.Id, Text = text, ConversationIds = previous.ConversationIds,
-            RetrieveWhenRelevant = previous.RetrieveWhenRelevant };
+            RetrieveWhenRelevant = previous.RetrieveWhenRelevant, SourceConversationId = previous.SourceConversationId,
+            SourceTurnId = previous.SourceTurnId, SourceEvidence = previous.SourceEvidence };
         foreach (string conversation in previous.ConversationIds ?? new List<string>()) ValidateBudget(updated, conversation);
         Save(updated);
     }
@@ -151,29 +158,102 @@ internal sealed class ChatMemoryLibrary
         foreach (var item in result.Candidates)
         {
             string text = item.Text.Trim();
-            if (updated.Any(candidate => candidate.ConversationId == conversationId && candidate.Text == text) || Notes.Any(note => note.Text == text)) continue;
+            var turn = batch.Turns[batch.Keys.IndexOf(item.Key)];
+            if (!string.IsNullOrWhiteSpace(item.Evidence) && ((turn.User ?? "").IndexOf(item.Evidence, StringComparison.Ordinal) < 0 || item.Evidence.Length > TextLimit)) continue;
+            string evidence = string.IsNullOrWhiteSpace(item.Evidence) ? null : item.Evidence.Trim();
+            if (updated.Any(candidate => candidate.ConversationId == conversationId && (candidate.Text == text ||
+                evidence != null && candidate.TurnId == (turn.Id ?? item.Key) && ChatPersonalFact.SameEvidence(candidate.Evidence, evidence))) || Notes.Any(note => note.Text == text && note.IsEnabled(conversationId))) continue;
             updated.Add(new ChatMemoryCandidate { Id = Guid.NewGuid().ToString("N"), Text = text, ConversationId = conversationId,
-                TurnId = batch.Turns[batch.Keys.IndexOf(item.Key)].Id ?? item.Key });
+                TurnId = turn.Id ?? item.Key, Evidence = evidence });
         }
         if (updated.Count != Candidates.Count) SaveCandidates(updated);
     }
 
     // Initial local extractor. Only explicit first-person preferences or requests to remember become candidates.
-    internal void CollectCandidates(string conversationId, IEnumerable<ChatTurn> turns)
+    internal void CollectCandidates(string conversationId, IEnumerable<ChatTurn> turns, bool autoSave = false)
     {
         var updated = new List<ChatMemoryCandidate>(Candidates);
+        var direct = new List<ChatMemoryCandidate>();
+        bool evidenceChanged = false;
         foreach (var turn in turns)
         {
             if (turn == null || !turn.IncludedInModelHistory || turn.IsOpening || string.IsNullOrWhiteSpace(turn.User)) continue;
-            foreach (string sentence in turn.User.Split(new[] { '。', '！', '？', '\n', '!', '?' }, StringSplitOptions.RemoveEmptyEntries))
+            foreach (string sentence in ChatPersonalFact.Sentences(turn.User))
             {
-                string text = sentence.Trim();
-                if (text.Length == 0 || text.Length > TextLimit || !new[] { "记住", "请记住", "我喜欢", "我不喜欢", "我习惯", "我的偏好是", "我希望你叫我" }.Any(prefix => text.StartsWith(prefix, StringComparison.Ordinal))) continue;
-                if (updated.Any(item => item.ConversationId == conversationId && item.Text == text) || Notes.Any(note => note.Text == text)) continue;
-                updated.Add(new ChatMemoryCandidate { Id = Guid.NewGuid().ToString("N"), Text = text, ConversationId = conversationId, TurnId = turn.Id });
+                string text = ChatPersonalFact.Clean(sentence);
+                if (text.Length == 0 || text.Length > TextLimit || !ChatPersonalFact.PotentialMemory(text)) continue;
+                var fact = ChatPersonalFact.Parse(sentence);
+                var candidate = updated.FirstOrDefault(item => item.ConversationId == conversationId && (item.Text == text ||
+                    ChatPersonalFact.Equivalent(fact, ChatPersonalFact.Parse(item.Evidence ?? item.Text))));
+                if (candidate == null && !Notes.Any(note => note.IsEnabled(conversationId) && (note.Text == text || ChatPersonalFact.Equivalent(fact, ChatPersonalFact.ParseStored(note.Text)))))
+                {
+                    candidate = new ChatMemoryCandidate { Id = Guid.NewGuid().ToString("N"), Text = text, ConversationId = conversationId,
+                        TurnId = turn.Id, Evidence = sentence };
+                    updated.Add(candidate);
+                }
+                if (candidate != null && !candidate.Resolved && candidate.TurnId == turn.Id && fact != null)
+                {
+                    if (string.IsNullOrWhiteSpace(candidate.Evidence))
+                    {
+                        var replacement = new ChatMemoryCandidate { Id = candidate.Id, Text = candidate.Text, ConversationId = candidate.ConversationId,
+                            TurnId = candidate.TurnId, Evidence = sentence };
+                        updated[updated.IndexOf(candidate)] = replacement; candidate = replacement; evidenceChanged = true;
+                    }
+                    direct.Add(candidate);
+                }
             }
         }
-        if (updated.Count != Candidates.Count) SaveCandidates(updated);
+        if (updated.Count != Candidates.Count || evidenceChanged) SaveCandidates(updated);
+        if (autoSave) SaveAutomatic(direct);
+    }
+
+    internal bool HasConflict(ChatMemoryCandidate candidate)
+    {
+        return Conflicts(candidate, Notes) || ConflictingPending(candidate);
+    }
+
+    private bool ConflictingPending(ChatMemoryCandidate candidate)
+    {
+        var fact = ChatPersonalFact.Parse(candidate.Evidence ?? candidate.Text);
+        return fact != null && Candidates.Any(item => !item.Resolved && item.Id != candidate.Id && item.ConversationId == candidate.ConversationId &&
+            ChatPersonalFact.Conflicts(fact, ChatPersonalFact.Parse(item.Evidence ?? item.Text)));
+    }
+
+    private static bool Conflicts(ChatMemoryCandidate candidate, IEnumerable<ChatMemoryNote> notes)
+    {
+        var fact = ChatPersonalFact.Parse(candidate.Evidence ?? candidate.Text);
+        return fact != null && notes.Any(note => note.IsEnabled(candidate.ConversationId) && ChatPersonalFact.Conflicts(fact,
+            ChatPersonalFact.ParseStored(note.Text)));
+    }
+
+    private void SaveAutomatic(IEnumerable<ChatMemoryCandidate> direct)
+    {
+        var notes = new List<ChatMemoryNote>(Notes);
+        var resolved = new HashSet<string>();
+        foreach (var candidate in direct)
+        {
+            if (resolved.Contains(candidate.Id) || Conflicts(candidate, notes) || ConflictingPending(candidate)) continue;
+            var fact = ChatPersonalFact.Parse(candidate.Evidence ?? candidate.Text);
+            var existing = notes.FirstOrDefault(note => note.Id == candidate.Id || note.Text == candidate.Text || ChatPersonalFact.Equivalent(fact, ChatPersonalFact.ParseStored(note.Text)));
+            if (existing == null)
+                notes.Add(new ChatMemoryNote { Id = candidate.Id, Text = candidate.Text, ConversationIds = new List<string> { candidate.ConversationId },
+                    RetrieveWhenRelevant = true, Automatic = true, SourceConversationId = candidate.ConversationId,
+                    SourceTurnId = candidate.TurnId, SourceEvidence = candidate.Evidence });
+            else if (!existing.IsEnabled(candidate.ConversationId))
+            {
+                // A direct statement in this conversation may authorize the existing note here, not by inheritance.
+                var replacement = new ChatMemoryNote { Id = existing.Id, Text = existing.Text, RetrieveWhenRelevant = existing.RetrieveWhenRelevant,
+                    ConversationIds = (existing.ConversationIds ?? new List<string>()).Concat(new[] { candidate.ConversationId }).ToList(), Automatic = existing.Automatic,
+                    SourceConversationId = existing.SourceConversationId, SourceTurnId = existing.SourceTurnId, SourceEvidence = existing.SourceEvidence };
+                int index = notes.IndexOf(existing); notes[index] = replacement;
+                try { ValidateBudget(notes, candidate.ConversationId); }
+                catch (ChatException) { notes[index] = existing; continue; }
+            }
+            resolved.Add(candidate.Id);
+        }
+        if (resolved.Count == 0) return;
+        if (!notes.SequenceEqual(Notes)) Save(notes);
+        SaveCandidates(Candidates.Select(item => resolved.Contains(item.Id) ? Resolved(item) : item).ToList());
     }
 
     internal void ResolveCandidate(string id, string text, bool confirm)
@@ -184,16 +264,48 @@ internal sealed class ChatMemoryLibrary
         {
             text = (text ?? "").Trim();
             if (text.Length == 0 || text.Length > TextLimit) throw new ChatException("请填写有效的记忆内容。");
-            if (!Notes.Any(note => note.Id == id))
+            if (!Notes.Any(note => note.Id == id || note.Text == text && note.IsEnabled(candidate.ConversationId)))
             {
-                var updated = new List<ChatMemoryNote>(Notes) { new ChatMemoryNote { Id = id, Text = text,
-                    ConversationIds = new List<string> { candidate.ConversationId }, RetrieveWhenRelevant = true } };
+                var fact = ChatPersonalFact.ParseStored(text);
+                var conflicting = Notes.Where(note => note.IsEnabled(candidate.ConversationId) && ChatPersonalFact.Conflicts(fact, ChatPersonalFact.ParseStored(note.Text))).ToList();
+                if (conflicting.Any(note => !note.Automatic)) throw new ChatException("与本会话的一条已确认记忆冲突，请先修改或取消勾选旧记忆。");
+                var updated = Notes.Select(note => conflicting.Contains(note) ? new ChatMemoryNote { Id = note.Id, Text = note.Text, Automatic = note.Automatic,
+                    ConversationIds = note.ConversationIds.Where(value => value != candidate.ConversationId).ToList(), RetrieveWhenRelevant = note.RetrieveWhenRelevant,
+                    SourceConversationId = note.SourceConversationId, SourceTurnId = note.SourceTurnId, SourceEvidence = note.SourceEvidence } : note).ToList();
+                updated.Add(new ChatMemoryNote { Id = id, Text = text,
+                    ConversationIds = new List<string> { candidate.ConversationId }, RetrieveWhenRelevant = true,
+                    SourceConversationId = candidate.ConversationId, SourceTurnId = candidate.TurnId, SourceEvidence = candidate.Evidence });
                 Save(updated);
             }
         }
-        var candidates = Candidates.Select(item => item.Id == id ? new ChatMemoryCandidate { Id = item.Id, Text = item.Text,
-            ConversationId = item.ConversationId, TurnId = item.TurnId, Resolved = true } : item).ToList();
+        var candidates = Candidates.Select(item => item.Id == id ? Resolved(item) : item).ToList();
         SaveCandidates(candidates);
+    }
+
+    internal int ConfirmNonConflicting(string conversationId, IDictionary<string, string> edited)
+    {
+        var notes = new List<ChatMemoryNote>(Notes);
+        var resolved = new HashSet<string>();
+        foreach (var candidate in Candidates.Where(item => !item.Resolved && item.ConversationId == conversationId))
+        {
+            string text;
+            if (!edited.TryGetValue(candidate.Id, out text)) continue;
+            text = (text ?? "").Trim();
+            if (text.Length == 0 || text.Length > TextLimit || Conflicts(candidate, notes) || ConflictingPending(candidate) ||
+                notes.Any(note => note.IsEnabled(conversationId) && ChatPersonalFact.Conflicts(ChatPersonalFact.ParseStored(text), ChatPersonalFact.ParseStored(note.Text)))) continue;
+            if (!notes.Any(note => note.Id == candidate.Id || note.Text == text && note.IsEnabled(conversationId)))
+                notes.Add(new ChatMemoryNote { Id = candidate.Id, Text = text, RetrieveWhenRelevant = true, ConversationIds = new List<string> { conversationId },
+                    SourceConversationId = conversationId, SourceTurnId = candidate.TurnId, SourceEvidence = candidate.Evidence });
+            resolved.Add(candidate.Id);
+        }
+        if (notes.Count != Notes.Count) Save(notes);
+        if (resolved.Count > 0) SaveCandidates(Candidates.Select(item => resolved.Contains(item.Id) ? Resolved(item) : item).ToList());
+        return resolved.Count;
+    }
+
+    private static ChatMemoryCandidate Resolved(ChatMemoryCandidate item)
+    {
+        return new ChatMemoryCandidate { Id = item.Id, Text = item.Text, ConversationId = item.ConversationId, TurnId = item.TurnId, Evidence = item.Evidence, Resolved = true };
     }
 
     private void SaveCandidates(List<ChatMemoryCandidate> candidates)
