@@ -23,6 +23,20 @@ internal sealed class ChatTopicSource
     public ChatTopicSource() { Version = 1; }
 }
 
+internal sealed class ChatTopicImportPackage
+{
+    public int Version { get; set; }
+    public string SourceId { get; set; }
+    public string SourceName { get; set; }
+    public List<ChatTopicMaterial> Items { get; set; }
+}
+
+internal sealed class ChatTopicSourceInfo
+{
+    public string Id { get; set; }
+    public string DisplayName { get; set; }
+}
+
 internal sealed class ChatTopicMaterial
 {
     internal const int TitleLimit = 100, ExcerptLimit = 400, UrlLimit = 1000;
@@ -120,6 +134,36 @@ internal sealed class ChatTopicLibrary
     internal List<ChatTopicMaterial> LoadItems(string id)
     {
         return files.Read<List<ChatTopicMaterial>>(SourceFile(id, "items.json"), true) ?? new List<ChatTopicMaterial>();
+    }
+
+    internal IList<ChatTopicSourceInfo> ListImportedSources()
+    {
+        var result = new List<ChatTopicSourceInfo>();
+        string folder = Path.Combine(root, "sources");
+        if (!Directory.Exists(folder)) return result;
+        foreach (string path in Directory.GetDirectories(folder).OrderBy(value => value, StringComparer.Ordinal))
+        {
+            string id = Path.GetFileName(path);
+            if (id == ManualId || !ValidSourceId(id) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) continue;
+            var source = LoadSource(id);
+            if (source != null) result.Add(new ChatTopicSourceInfo { Id = id,
+                DisplayName = source.Name + " · " + (source.Enabled ? "已启用" : "已停用") + " · " + LoadItems(id).Count + " 条" });
+        }
+        return result;
+    }
+
+    internal string ImportFile(string path, DateTimeOffset now)
+    {
+        if (new FileInfo(path).Length > 2 * 1024 * 1024) throw new ChatException("单个素材包最多 2 MB。");
+        ChatTopicImportPackage package;
+        try { package = ChatStorage.Json().Deserialize<ChatTopicImportPackage>(File.ReadAllText(path)); }
+        catch (ArgumentException) { throw new ChatException("无法解析素材包 JSON。"); }
+        catch (InvalidOperationException) { throw new ChatException("无法解析素材包 JSON。"); }
+        if (package == null || package.Version != 1 || !ValidSourceId(package.SourceId) || package.SourceId == ManualId ||
+            package.Items == null || package.Items.Count == 0 || package.Items.Count > ItemsLimit)
+            throw new ChatException("素材包需要版本 1、有效的独立来源 ID 和 1–500 条素材。");
+        Import(package.SourceId, package.SourceName, package.Items, now);
+        return package.SourceId;
     }
 
     // A collector supplies normalized entries and stable IDs, without gaining access to the conversation or model.

@@ -4,12 +4,14 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using Microsoft.Win32;
 
 internal sealed class ChatTopicLibraryPanel : StackPanel
 {
     private readonly ChatTopicLibrary library;
     private readonly CheckBox enabled, external, sourceEnabled;
     private readonly ComboBox entries, topic;
+    private readonly ComboBox importedSources;
     private readonly TextBox title, excerpt, url;
     private readonly TextBlock feedback;
     private readonly Button remove;
@@ -28,6 +30,18 @@ internal sealed class ChatTopicLibraryPanel : StackPanel
         var saveOptions = ChatUi.Button("保存素材使用设置", SaveOptions);
         saveOptions.HorizontalAlignment = HorizontalAlignment.Left;
         Children.Add(saveOptions);
+        Children.Add(ChatUi.Hint("导入的外部素材来源"));
+        importedSources = new ComboBox { DisplayMemberPath = "DisplayName" };
+        Children.Add(importedSources);
+        var sources = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+        sources.Children.Add(ChatUi.Button("导入 JSON 素材包", delegate
+        {
+            var picker = new OpenFileDialog { Filter = "话题素材包 (*.json)|*.json", Title = "导入话题素材包" };
+            if (picker.ShowDialog(owner) == true) Run(delegate { RefreshSources(library.ImportFile(picker.FileName, DateTimeOffset.UtcNow)); }, "素材包已导入。新来源需要手动启用。");
+        }));
+        sources.Children.Add(ChatUi.Button("启用来源", delegate { SetImportedSource(true); }));
+        sources.Children.Add(ChatUi.Button("停用来源", delegate { SetImportedSource(false); }));
+        Children.Add(sources);
 
         entries = new ComboBox { DisplayMemberPath = "Title", Margin = new Thickness(0, 12, 0, 4) };
         AutomationProperties.SetName(entries, "手动录入的素材");
@@ -59,8 +73,22 @@ internal sealed class ChatTopicLibraryPanel : StackPanel
             enabled.IsChecked = options.Enabled;
             external.IsChecked = options.AllowExternalModel;
             sourceEnabled.IsChecked = source == null || source.Enabled;
+            RefreshSources(null);
             ReloadEntries(null);
         }, "");
+    }
+
+    private void RefreshSources(string id)
+    {
+        var sources = library.ListImportedSources();
+        importedSources.ItemsSource = sources;
+        importedSources.SelectedItem = sources.FirstOrDefault(item => item.Id == id) ?? sources.FirstOrDefault();
+    }
+
+    private void SetImportedSource(bool enabled)
+    {
+        var selected = importedSources.SelectedItem as ChatTopicSourceInfo;
+        if (selected != null) Run(delegate { library.SetSourceEnabled(selected.Id, enabled); RefreshSources(selected.Id); }, "来源状态已保存。");
     }
 
     private void ReloadEntries(string id)

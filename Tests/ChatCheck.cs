@@ -583,7 +583,11 @@ internal static class ChatCheck
             "The disabled library performs no first-run writes");
         library.Import(ChatTopicLibrary.ManualId, ChatTopicLibrary.ManualName, new[] { sample }, clock);
         library.Import("future-source", "测试来源", new[] { imported }, clock);
-        library.Import("future-source", "测试来源", new[] { imported }, clock.AddMinutes(1));
+        string package = Path.Combine(folder, "source-package.json");
+        File.WriteAllText(package, ChatStorage.Json().Serialize(new ChatTopicImportPackage { Version = 1, SourceId = "future-source", SourceName = "测试来源",
+            Items = new List<ChatTopicMaterial> { imported } }));
+        Require(library.ImportFile(package, clock.AddMinutes(1)) == "future-source" && library.ListImportedSources().Single().Id == "future-source",
+            "Import packages expose a manageable source and reuse the stable source ID");
         Require(library.LoadItems("future-source").Single().ImportedUtc == clock.ToString("o"),
             "Ingestion with a stable source ID is idempotent");
         library.SaveSettings(new ChatTopicLibrarySettings { Enabled = true });
