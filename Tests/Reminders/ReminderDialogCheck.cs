@@ -535,6 +535,29 @@ internal static class ReminderDialogCheck
             }
             Invoke(pet, "CheckReminders"); Pump(80);
             Require(Descendants(side).OfType<Expander>().Count() == 20, "较长历史分批显示");
+            var search = (TextBox)Get(dialog,"historySearch");
+            var period = (ComboBox)Get(dialog,"historyPeriod");
+            var result = (ComboBox)Get(dialog,"historyResult");
+            search.Text = "旧日程 18"; Pump(45);
+            Require(Descendants(side).OfType<Expander>().Count() == 1 &&
+                ((TextBlock)Get(dialog,"historyCount")).Text.Contains("1 / 21"), "全量检索包含未加载的历史");
+            period.SelectedIndex = 2; Pump(40);
+            Require(!Descendants(side).OfType<Expander>().Any(), "日期与标题组合筛选");
+            search.Text = night.AddHours(2).ToString("yyyy-MM-dd");
+            result.SelectedItem = "已完成"; Pump(40);
+            Require(Descendants(side).OfType<Expander>().Single().IsExpanded, "跨日可用结束日期查询并保留展开状态");
+            search.Text = "";
+            result.SelectedItem = "未确认"; Pump(45);
+            Require(Descendants(side).OfType<Expander>().Count() == 4, "近七天含跨日和未确认结果");
+            var other = PetAppearance.All.First(look => look.Character != PetAppearance.All[0].Character);
+            Invoke(pet,"SetAppearance",other); Pump(70);
+            Require(side.Icon == CharacterTheme.Current.Style.Portrait && result.SelectedIndex == 1 &&
+                Descendants(side).OfType<Expander>().Count() == 4, "换角色同步主题且保留筛选");
+            Render(side,"history-filter.png");
+            Click(side, "重置"); Pump(60);
+            Require(Descendants(side).OfType<Expander>().Count() == 20 && period.SelectedIndex == 0 &&
+                result.SelectedIndex == 0 && search.Text == "", "一键重置和分批显示");
+            Console.WriteLine("PASS 全量搜索、跨午夜、组合筛选、角色主题切换及重置");
             Click(side, "再显示 1 项"); Pump(80);
             var expanded = Descendants(side).OfType<Expander>().Single(r => r.IsExpanded);
             Require(Descendants(side).OfType<Expander>().Count() == 21 && Descendants(expanded).OfType<TextBlock>().Any(t => t.Text == finished.Title)

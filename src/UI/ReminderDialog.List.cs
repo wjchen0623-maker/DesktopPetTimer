@@ -31,7 +31,8 @@ internal sealed partial class ReminderDialog
 
     internal void RefreshIfExpired(DateTimeOffset now)
     {
-        if (now >= nextEnd || historyReadError != null) RefreshListAt(now);
+        if (now >= nextEnd || historyReadError != null ||
+            (historySource != null && historyToday != now.LocalDateTime.Date)) RefreshListAt(now);
     }
 
 
@@ -136,7 +137,7 @@ internal sealed partial class ReminderDialog
         if (allRows != null)
         {
             allRows.Children.Clear();
-            if (sideView == ListView.History) { ShowHistoryRows(history, completed); return; }
+            if (sideView == ListView.History) { ShowHistoryRows(history, completed, now.LocalDateTime.Date); return; }
             foreach (var evt in upcoming) allRows.Children.Add(BuildRow(evt));
             if (upcoming.Count == 0) allWindow.Close();
         }
@@ -160,8 +161,14 @@ internal sealed partial class ReminderDialog
             ShowInTaskbar = false, Topmost = Topmost, ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.Manual };
         allWindow = side;
-        DialogTheme.Apply(side, allRows, true);
-        side.Closed += delegate { allWindow = null; allRows = null; };
+        if (view == ListView.History) DialogTheme.Apply(side, HistoryPanel(side), true, false);
+        else DialogTheme.Apply(side, allRows, true);
+        side.Closed += delegate
+        {
+            allWindow = null; allRows = null;
+            historySource = null; restorableIds = null; historyScroll = null; historySearch = null;
+            historyPeriod = historyResult = null; historyCount = null;
+        };
         side.SizeChanged += delegate { PositionAllEvents(); };
         RefreshList();
         if (allWindow == null) return;

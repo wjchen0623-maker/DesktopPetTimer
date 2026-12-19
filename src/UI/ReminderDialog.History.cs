@@ -11,23 +11,120 @@ internal sealed partial class ReminderDialog
     private int historyLimit;
     private readonly HashSet<string> expandedHistory = new HashSet<string>();
 
-    private void ShowHistoryRows(List<ReminderStore.HistoryEntry> history, List<ReminderEvent> restorable)
+    private TextBox historySearch;
+    private ComboBox historyPeriod, historyResult;
+    private TextBlock historyCount;
+    private DateTime historyToday;
+    private ScrollViewer historyScroll;
+    private List<ReminderStore.HistoryEntry> historySource;
+    private HashSet<string> restorableIds;
+    private bool resettingFilters;
+
+    private UIElement HistoryPanel(Window side)
     {
-        if (history.Count == 0)
+        var body = new DockPanel();
+        var tools = new StackPanel { Margin = new Thickness(12, 10, 12, 0) };
+        DockPanel.SetDock(tools, Dock.Top);
+        body.Children.Add(tools);
+        var search = new DockPanel();
+        var reset = new Button { Content = "重置", FontSize = 13, Padding = new Thickness(10, 4, 10, 4),
+            Margin = new Thickness(8,0,0,0), ToolTip = "清除关键词和筛选条件" };
+        DockPanel.SetDock(reset,Dock.Right);
+        search.Children.Add(reset);
+        historySearch = new TextBox { Height = 34, MaxLength = 100, FontSize = 14, Padding = new Thickness(9,4,9,4) };
+        historySearch.Resources["EmptyInputHint"] = "搜索标题或日期  ·  Ctrl+F";
+        System.Windows.Automation.AutomationProperties.SetName(historySearch, "搜索历史日程标题或日期");
+        search.Children.Add(historySearch);
+        tools.Children.Add(search);
+        var filters = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0,8,0,0) };
+        historyPeriod = new ComboBox { ItemsSource = new[] { "全部日期", "今天", "近 7 天", "近 30 天", "本月", "今年" },
+            SelectedIndex = 0, Margin = new Thickness(0,0,4,0), FontSize = 13 };
+        historyResult = new ComboBox { ItemsSource = new[] { "全部结果", "未确认", "已完成", "未完成", "已取消", "可恢复提醒" },
+            SelectedIndex = 0, Margin = new Thickness(4,0,0,0), FontSize = 13 };
+        System.Windows.Automation.AutomationProperties.SetName(historyPeriod, "历史日期范围");
+        System.Windows.Automation.AutomationProperties.SetName(historyResult, "完成情况");
+        filters.Children.Add(historyPeriod);
+        filters.Children.Add(historyResult);
+        tools.Children.Add(filters);
+        historyCount = new TextBlock { FontSize = 12, Margin = new Thickness(2,9,0,0),
+            Foreground = (Brush)FindResource("Muted") };
+        tools.Children.Add(historyCount);
+        historyScroll = new ScrollViewer { Content = allRows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        body.Children.Add(historyScroll);
+        historySearch.TextChanged += delegate { FilterHistory(); };
+        historyPeriod.SelectionChanged += delegate { FilterHistory(); };
+        historyResult.SelectionChanged += delegate { FilterHistory(); };
+        reset.Click += delegate {
+            resettingFilters = true;
+            historySearch.Clear();
+            historyPeriod.SelectedIndex = historyResult.SelectedIndex = 0;
+            resettingFilters = false;
+            FilterHistory();
+            historySearch.Focus();
+        };
+        side.PreviewKeyDown += delegate(object sender, System.Windows.Input.KeyEventArgs e) {
+            if (e.Key == System.Windows.Input.Key.F && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control)
+            {
+                historySearch.Focus();
+                historySearch.SelectAll();
+                e.Handled = true;
+            }
+        };
+        return body;
+    }
+
+    private void FilterHistory()
+    {
+        if (resettingFilters || historySource == null) return;
+        historyLimit = HistoryBatchSize;
+        historyScroll.ScrollToTop();
+        RenderHistory();
+    }
+
+    private void ShowHistoryRows(List<ReminderStore.HistoryEntry> history, List<ReminderEvent> restorable, DateTime today)
+    {
+        historyToday = today;
+        historySource = history.OrderByDescending(item => item.ArchivedUtcTicks)
+            .ThenByDescending(item => item.Event.Start, StringComparer.Ordinal).ToList();
+        restorableIds = new HashSet<string>(restorable.Select(evt => evt.Id));
+        RenderHistory();
+    }
+
+    // 日期按日程时段与筛选范围是否相交判断，跨午夜时两天都能查到。
+    private void RenderHistory()
+    {
+        string term = historySearch.Text.Trim();
+        int period = historyPeriod.SelectedIndex;
+        DateTime from = period == 2 ? historyToday.AddDays(-6) : period == 3 ? historyToday.AddDays(-29) :
+            period == 4 ? new DateTime(historyToday.Year,historyToday.Month,1) :
+            period == 5 ? new DateTime(historyToday.Year,1,1) : historyToday;
+        string first = from.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        string after = historyToday.AddDays(1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        string result = (string)historyResult.SelectedItem;
+        var matches = historySource.Where(entry => {
+            var item = entry.Event;
+            if (term.Length != 0 && (item.Title ?? "").IndexOf(term,StringComparison.OrdinalIgnoreCase) < 0 &&
+                !(item.Start ?? "").Contains(term) && !(item.End ?? "").Contains(term)) return false;
+            if (period > 0 && (string.CompareOrdinal(item.End,first) < 0 || string.CompareOrdinal(item.Start,after) >= 0)) return false;
+            if (result == "可恢复提醒") return restorableIds.Contains(item.Id);
+            return result == "全部结果" || entry.Outcome == (result == "未确认" ? "完成情况未确认" : result);
+        }).ToList();
+        allRows.Children.Clear();
+        historyCount.Text = string.Format("匹配 {0} / {1} 项  ·  按归档时间倒序", matches.Count, historySource.Count);
+        if (matches.Count == 0)
         {
-            allRows.Children.Add(new TextBlock { Text = historyReadError ?? "暂无历史日程", TextWrapping = TextWrapping.Wrap,
+            allRows.Children.Add(new TextBlock { Text = historyReadError ?? (historySource.Count == 0 ?
+                "暂无历史日程" : "没有匹配的日程，试试重置筛选。"), TextWrapping = TextWrapping.Wrap,
                 Foreground = (Brush)FindResource(historyReadError == null ? "Muted" : "Error") });
             return;
         }
-        var restorableIds = new HashSet<string>(restorable.Select(evt => evt.Id));
-        foreach (var entry in history.OrderByDescending(item => item.ArchivedUtcTicks)
-            .ThenByDescending(item => item.Event.Start, StringComparer.Ordinal).Take(historyLimit))
+        foreach (var entry in matches.Take(historyLimit))
             allRows.Children.Add(BuildHistoryRow(entry, restorableIds.Contains(entry.Event.Id)));
-
-        if (history.Count <= historyLimit) return;
-        var more = new Button { Content = "再显示 " + Math.Min(HistoryBatchSize, history.Count - historyLimit) + " 项",
+        if (matches.Count <= historyLimit) return;
+        var more = new Button { Content = "再显示 " + Math.Min(HistoryBatchSize, matches.Count - historyLimit) + " 项",
             HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(10, 4, 10, 4) };
-        more.Click += delegate { historyLimit += HistoryBatchSize; RefreshList(); };
+        more.Click += delegate { historyLimit += HistoryBatchSize; RenderHistory(); };
         allRows.Children.Add(more);
     }
 
@@ -36,7 +133,7 @@ internal sealed partial class ReminderDialog
         var record = entry.Event;
         var heading = new StackPanel();
         heading.Children.Add(new TextBlock { Text = record.Title, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-        heading.Children.Add(new TextBlock { Text = record.Start + " · " + entry.Outcome, FontSize = 11,
+        heading.Children.Add(new TextBlock { Text = record.Start + " · " + entry.Outcome, FontSize = 12,
             Foreground = (Brush)FindResource("Muted"), Margin = new Thickness(0, 2, 0, 0) });
         var row = new Expander { Header = heading, Foreground = (Brush)FindResource("Ink"),
             HorizontalContentAlignment = HorizontalAlignment.Stretch };
