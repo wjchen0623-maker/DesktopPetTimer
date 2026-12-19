@@ -39,7 +39,13 @@ internal sealed class ChatPersonalFact
         foreach (string prefix in new[] { "我的研究方向是", "我的长期目标是", "我长期从事" })
             if (text.StartsWith(prefix, StringComparison.Ordinal)) return Create("Background", text.Substring(prefix.Length), prefix, original, false);
         foreach (string prefix in new[] { "我希望你以后", "我希望你每次", "我希望你回答时", "我不习惯", "我习惯" })
-            if (text.StartsWith(prefix, StringComparison.Ordinal)) return Create("Communication", text.Substring(prefix.Length), null, original, prefix == "我不习惯");
+            if (text.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                string value = text.Substring(prefix.Length);
+                if (prefix == "我希望你回答时" || new[] { "回答", "回复", "解释", "交流", "说话", "详细", "简短", "结论", "例子", "推导", "语气", "提问", "思考", "学习", "阅读", "先看", "先听" }.Any(value.Contains))
+                    return Create("Communication", value, null, original, prefix == "我不习惯");
+                return prefix == "我习惯" || prefix == "我不习惯" ? Create("MemoryOnly", value, null, original, prefix == "我不习惯") : null;
+            }
         int identifier = text.IndexOf("代号是", StringComparison.Ordinal);
         if (identifier < 0) identifier = text.IndexOf("编号是", StringComparison.Ordinal);
         return explicitMemory ? Create("MemoryOnly", text, identifier >= 0 ? text.Substring(0, identifier + 3) : null, original, false) : null;

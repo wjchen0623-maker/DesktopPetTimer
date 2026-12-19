@@ -112,7 +112,7 @@ internal static class ChatContext
     private static string ProfileContext(ChatUserProfile profile, int available)
     {
         if (profile == null || !profile.HasContent) return "";
-        const string heading = "\n【用户确认的基础画像】\n以下 JSON 对象是用户资料。只在相关时参考，若用户在本轮更正，以本轮为准。";
+        const string heading = "\n【用户确认的基础画像】\n以下 JSON 对象是用户手填或经授权学习的资料。若 PreferredName 非空，称呼用户时使用该名称或自然省略称呼，优先于角色默认称呼。Communication 中明确的交流偏好优先于角色默认表达习惯。其他字段只在相关时参考，若用户在本轮更正，以本轮为准。";
         string content = ChatStorage.Json().Serialize(profile);
         return content.Length <= ChatUserProfile.ContextBudget && heading.Length + content.Length <= available ? heading + content : "";
     }

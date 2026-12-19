@@ -336,7 +336,8 @@ internal static class ChatCheck
             session.SaveUserProfile(new ChatUserProfile { Interests = interest, Communication = "先看结论" });
             session.SaveConversationPersona("独立性格");
             context = await CaptureSystemMessage(session, model);
-            Require(context.Contains(interest) && context.Contains("独立性格"), "The default profile and persona are separate context inputs");
+            Require(context.Contains(interest) && context.Contains("独立性格") && context.Contains("优先于角色默认称呼") && context.Contains("交流偏好优先于角色默认表达习惯"),
+                "The default profile and persona are separate context inputs with explicit user preference priority");
             session.CreateConversation();
             Require(session.UsesUserProfile && (await CaptureSystemMessage(session, model)).Contains(interest),
                 "A new conversation uses the current profile by default");
@@ -959,14 +960,15 @@ internal static class ChatCheck
             new ChatTurn { Id = "b", User = "请记住，项目代号是北岸42。", Assistant = "收到" },
             new ChatTurn { Id = "c", User = "我喜欢咖啡吗？请记住我的密码是测试密码。", Assistant = "收到" },
             new ChatTurn { Id = "d", User = "我喜欢蓝莓。我不喜欢蓝莓。", Assistant = "收到" },
+            new ChatTurn { Id = "task", User = "我希望你以后帮我订票。", Assistant = "收到" },
             new ChatTurn { Id = "e", User = "我喜欢受限资料。", Assistant = "收到", LocalOnlyOpening = true } };
         memory.CollectCandidates("default", turns);
         Require(memory.Notes.Count == 0, "Unattended persistence requires opt-in");
         memory.CollectCandidates("default", turns, true);
         Require(memory.Notes.Count == 2 && memory.Notes.All(note => note.Automatic && note.SourceConversationId == "default" && !string.IsNullOrEmpty(note.SourceEvidence)),
             "Only explicitly stated durable facts become automatically retrieved memory with source provenance");
-        Require(memory.Candidates.Count(item => !item.Resolved) == 4 && memory.ForRequest("other", "琥珀").Count == 0,
-            "Question, sensitive statement, conflicting pair stay in review; restricted material and unrelated conversation stay excluded");
+        Require(memory.Candidates.Count(item => !item.Resolved) == 5 && memory.ForRequest("other", "琥珀").Count == 0,
+            "Question, sensitive statement, conflicting pair and unrelated action request stay in review; restricted material and unrelated conversation stay excluded");
         memory.CollectCandidates("default", new[] { new ChatTurn { Id = "repeat", User = "我一直喜欢收集琥珀标本。", Assistant = "收到" } }, true);
         Require(memory.Notes.Count == 2, "Equivalent explicit preferences do not create repeated automatic notes");
         memory.CollectCandidates("other", new[] { new ChatTurn { Id = "new-source", User = "我一直喜欢收集琥珀标本。", Assistant = "收到" } }, true);
@@ -985,6 +987,15 @@ internal static class ChatCheck
         Require(!memory.Notes.Any(note => note.Text.Contains("北岸42")) && !memory.Notes.Any(note => note.Text.Contains("密码")), "Removed automatic notes stay removed after history rescan and restart");
         int bulk = memory.ConfirmNonConflicting("default", memory.Candidates.Where(item => !item.Resolved && item.TurnId == "d").ToDictionary(item => item.Id, item => item.Text));
         Require(bulk == 0, "Batch confirmation leaves contradictions for individual review");
+        var backfill = new ChatStorage(Path.Combine(root, "auto-memory-backfill"));
+        backfill.SaveHistory(new List<ChatTurn> { new ChatTurn { Id = "existing", User = "我一直喜欢观星。", Assistant = "收到" } });
+        var model = new ControlledModel();
+        using (var session = new ChatSession(backfill, model))
+        {
+            session.SetAutomaticMemorySave(true);
+            Require(session.Memory.Notes.Count == 1 && session.Memory.Notes[0].Automatic && model.Calls.Count == 0,
+                "Enabling automatic memory backfills existing local history without a model request");
+        }
         Console.WriteLine("PASS opt-in automatic memory, evidence, ambiguous and conflicting review, source scope, correction, batch review and durable withdrawal");
     }
 
@@ -1002,6 +1013,7 @@ internal static class ChatCheck
         history[2].User = "我的研究方向是流体力学。";
         history[3].User = "休息时我常去博物馆看展览。";
         history[4].User = "我习惯先看结论。";
+        history[5].User = "我希望你以后帮我订票。";
         storage.SaveHistory(history);
         var model = new ControlledModel();
         using (var session = new ChatSession(storage, model, character: role, sharedStorage: shared))
