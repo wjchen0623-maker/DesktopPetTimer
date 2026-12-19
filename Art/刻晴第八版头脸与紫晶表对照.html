@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>刻晴 · 第八版头脸与紫晶表对照</title>
+<style>
+:root{color-scheme:dark;--bg:#15151e;--panel:#222330;--crop:#2c2c3d;--ink:#f5f2fb;--dim:#b7b6cc;--color:#cfbcff;--stroke:#ffffff1c;--pressed:#41375f}
+:root.light{color-scheme:light;--bg:#eeedf2;--panel:#fcfbfd;--crop:#e5e2ea;--ink:#29273b;--dim:#635e71;--color:#6642a7;--stroke:#37304c24;--pressed:#e9e0fb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{max-width:1500px;margin:auto;padding:26px 32px 32px}
+header,nav,.tools,.choice,.line,footer{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header,.line,footer{justify-content:space-between}header{padding-bottom:18px;border-bottom:1px solid var(--stroke)}
+h1,h2,p{margin:0}h1{font-size:25px;letter-spacing:1px;font-weight:600}h1 b{color:var(--color);margin:0 .45em;font-weight:400}
+button,select,a{color:inherit;font:inherit}button,select{border-radius:8px;cursor:pointer;background:var(--panel);border:1px solid var(--stroke);padding:7px 13px}
+button:hover,select:hover,.card:hover{border-color:var(--color)}button:focus-visible,select:focus-visible{outline:2px solid var(--color);outline-offset:2px}
+button[aria-pressed=true]{color:var(--color);background:var(--pressed);font-weight:600;border-color:var(--color)}
+.tools{gap:16px;font-size:14px;margin:18px 0}.choice{gap:7px}label,.tools span,footer,.hint{color:var(--dim)}label{display:flex;align-items:center;gap:8px}
+.spacer{flex:1}.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.card{display:block;width:100%;padding:0;overflow:hidden;border:1px solid var(--stroke);border-radius:15px;background:var(--panel);text-align:left;cursor:zoom-in}
+.head{display:flex;align-items:center;gap:10px;padding:15px 16px 0;font-weight:600;font-size:18px}
+.code{color:var(--color);font:600 16px/1.2 Consolas,monospace;padding:3px 7px;background:var(--pressed);border-radius:5px}
+.sub{display:block;font-size:13px;padding:6px 16px 4px;color:var(--dim);font-weight:400}
+svg{display:block;width:100%;height:auto;overflow:hidden}
+.crop{background:var(--crop);border-top:1px solid var(--stroke)}
+.mainview{padding:6px 0 10px}
+footer{font-size:13px;margin-top:18px}footer a{color:var(--color);text-underline-offset:3px}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--stroke);border-radius:16px;width:min(94vw,1100px);padding:14px 20px;max-height:96vh}
+dialog::backdrop{background:#080812c9}dialog h2{font-size:18px}dialog svg{max-height:76vh}dialog .line{gap:6px}
+[hidden]{display:none !important}
+.sheet header,.sheet .tools,.sheet footer{display:none}.sheet main{padding:20px}.sheet .card{cursor:default}.sheet .cards{gap:12px}
+@media(max-width:1040px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}main{padding:20px}.tools{gap:10px}.spacer{display:none}.head{font-size:16px}}
+@media(max-width:700px){main{padding:12px}nav{gap:6px}button,select{padding:7px 9px}.cards{gap:8px}.head{padding:10px 9px 0;font-size:14px;gap:5px}.code{font-size:13px;padding:2px 4px}.sub{font-size:12px;line-height:1.5;padding:5px 9px;min-height:45px}h1{font-size:20px}.tools{font-size:13px}}
+
+.mainview{padding:10px 0 6px}
+#grid .card{align-self:start}
+.head{font-size:clamp(14px,1.35vw,19px)}.small{font-size:13px;color:var(--dim)}
+#top{display:flex;flex-wrap:wrap;gap:16px;margin-bottom:10px}
+p.note{margin-top:14px;color:var(--dim);font-size:14px;line-height:1.65}
+input{accent-color:var(--color);width:17px;height:17px}
+.sheet .note,.sheet #top{display:none}
+#large svg{max-height:74vh}
+@media(max-width:700px){.tools{gap:8px}.sub{min-height:0}.head{flex-wrap:wrap}.mainview{padding-top:6px}}
+
+#pair{position:relative;margin:12px auto;background:var(--crop);border-radius:14px;overflow:hidden;touch-action:none;cursor:ew-resize;user-select:none}
+#pair>div{background:var(--crop);pointer-events:none}
+#pair>div:last-of-type{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--amount)) 0 0)}
+#pair i{position:absolute;top:0;bottom:0;width:1px;left:var(--amount);background:#efdaaf;pointer-events:none}
+#pair i:after{content:'‹  ›';display:grid;place-items:center;border:1px solid #fff5ceaa;border-radius:15px;width:38px;height:25px;background:#312b41;color:#fff5ce;position:absolute;left:-20px;bottom:5%;font-style:normal}
+#slide{width:100%;margin:0;cursor:ew-resize}
+dialog{width:min(95vw,840px)}dialog .line{justify-content:space-between}
+dialog label{font-size:14px}dialog select{max-width:31vw}
+dialog a{font-size:14px;color:var(--color)}.notice{color:var(--dim);font-size:13px;margin-top:6px}
+@media(max-width:700px){dialog{padding:10px}dialog .line{font-size:12px}dialog select{max-width:27vw}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>刻晴<b>✦</b>霆光紫晶</h1>
+<nav aria-label="选择视角"><button data-mode="face">头肩</button><button data-mode="full">全身</button><button data-mode="timer">托表特写</button></nav></header>
+<div class="tools">
+  <label>左栏参考<select id="reference"></select></label>
+  <label>读数<select id="reading"><option>00:25:00</option><option>23:59:59</option><option>00:00:00</option><option value="">空屏</option></select></label>
+  <span class="spacer"></span><div class="choice"><span>背景</span><button id="dark">深色</button><button id="light">浅色</button></div>
+  <button id="compare">滑动对比</button>
+</div>
+<section class="cards" id="grid" aria-label="四稿同尺寸对照"></section>
+<p class="note">点击任一张进入滑动对比。A 保留 K2 的五官比例，B 收短脸侧发束，C 将头脸略微收小。左栏的 D 仅供查看更明显的缩小幅度。</p>
+<footer><span>选稿页模拟读数，正式桌宠保持原样。</span><a href="../Assets/Characters/keqing/Previews/KeqingV8Runtime.png">查看桌宠窗口实测图 ↗</a><a href="刻晴第七版站姿与质感.html">查看上轮参考 ↗</a></footer>
+</main>
+<dialog id="overlay" aria-label="滑动对比两稿">
+<div class="line"><label>左<select id="before"></select></label><label>右<select id="after"></select></label><button id="close">关闭 ×</button></div>
+<div id="pair"><div id="right"></div><div id="left"></div><i></i></div>
+<input id="slide" type="range" min="0" max="100" value="50" aria-label="左稿覆盖比例">
+<div class="line"><a id="sourceL" target="_blank" rel="noopener">左侧原图 ↗</a><button id="swap">交换两稿</button><a id="sourceR" target="_blank" rel="noopener">右侧原图 ↗</a></div>
+<p class="notice">拖动分割线，或使用滑块的方向键。Home 和 End 可快速切换两张整图。</p>
+</dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const data={
+ K2:['原始立绘','KeqingV7/KeqingK2CardV7.png',789,404,'#7fffd4'],
+ A:['融合基准','KeqingV8/KeqingFusionV8.png'],
+ B:['收拢侧发','KeqingV8/KeqingTempleV8.png'],
+ C:['头脸微调','KeqingV8/KeqingRefinedV8.png'],
+ D:['缩量参考','KeqingV8/KeqingScaleStudyV8.png'],
+ K3:['质感参考','KeqingV7/KeqingK3SilkV7.png',795,409,'#7fffd4']
+};
+const src=key=>'../Assets/Characters/keqing/Sources/Static/'+data[key][1];
+const views={face:[296,0,432,358],full:[0,0,1024,1536],timer:[558,293,466,261]};
+let view='face';
+const q=new URLSearchParams(location.search);
+if(q.has('sheet'))document.documentElement.classList.add('sheet');
+for(const id of ['reference','before','after']){
+  for(const [key,row] of Object.entries(data)){
+    if(id==='reference'&&['A','B','C'].includes(key))continue;
+    $(id).add(new Option(key+' · '+row[0],key));
+  }
+}
+$('before').value='A';$('after').value='C';
+function art(k){
+  const [,,x=792,y=402,ink='#EBD9FF']=data[k];
+  return '<svg viewBox="'+views[view].join(' ')+'" aria-hidden="true"><image href="'+src(k)+'" width="1024" height="1536"/>'+
+  '<text x="'+x+'" y="'+(y+15)+'" font-weight="bold" font-size="51" text-anchor="middle" font-family="Consolas, monospace" fill="'+ink+'">'+$('reading').value+'</text></svg>';
+}
+function draw(){
+  $('grid').replaceChildren();
+  for(const key of [$('reference').value,'A','B','C']){
+    const button=document.createElement('button');
+    button.className='card';
+    button.innerHTML='<span class="head"><span class="code">'+key+'</span>'+data[key][0]+'</span><div class="mainview">'+art(key)+'</div>';
+    button.onclick=()=>{ $('before').value=key==='A'?$('reference').value:'A';$('after').value=key;openPair() };
+    $('grid').append(button);
+  }
+}
+function place(){
+  $('pair').style.setProperty('--amount',$('slide').value+'%');
+}
+function sizePair(){
+  const [,,w,h]=views[view];
+  $('pair').style.width='min(100%, '+Math.max(80,(innerHeight-235)*w/h)+'px)';
+}
+function updatePair(){
+  const a=$('before').value,b=$('after').value;
+  $('left').innerHTML=art(a);$('right').innerHTML=art(b);
+  $('sourceL').href=src(a);$('sourceR').href=src(b);
+  sizePair();place();
+}
+function openPair(){
+  $('slide').value=50;updatePair();$('overlay').showModal();$('slide').focus();
+}
+function move(e){
+  const box=$('pair').getBoundingClientRect();
+  $('slide').value=Math.round(100*(e.clientX-box.left)/box.width);
+  place();
+}
+$('pair').onpointerdown=e=>{$('pair').setPointerCapture(e.pointerId);move(e)};
+$('pair').onpointermove=e=>{if($('pair').hasPointerCapture(e.pointerId))move(e)};
+$('swap').onclick=()=>{const a=$('before').value;$('before').value=$('after').value;$('after').value=a;updatePair()};
+$('before').onchange=$('after').onchange=updatePair;
+$('slide').oninput=place;
+$('close').onclick=()=>$('overlay').close();
+$('compare').onclick=openPair;
+window.addEventListener('resize',sizePair);
+function theme(on){
+  document.documentElement.classList.toggle('light',on);
+  $('light').setAttribute('aria-pressed',on);$('dark').setAttribute('aria-pressed',!on);
+}
+$('light').onclick=()=>theme(true);$('dark').onclick=()=>theme(false);theme(q.has('light'));
+$('reference').onchange=$('reading').onchange=draw;
+const tabs=document.querySelectorAll('[data-mode]');
+tabs.forEach(b=>b.onclick=()=>location.hash=b.dataset.mode);
+function navigate(){
+  if($('overlay').open)$('overlay').close();
+  const key=location.hash.slice(1);view=Object.hasOwn(views,key)?key:'face';
+  tabs.forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===view));
+  $('reading').parentElement.hidden=view==='face';
+  draw();
+}
+window.onhashchange=navigate;navigate();
+if(q.has('compare'))openPair();
+</script>
+</body>
+</html>
