@@ -13,7 +13,7 @@ internal static class ChatContext
         DateTimeOffset sentAt, TimeZoneInfo zone, IList<string> memories = null, ChatStickerLibrary stickers = null,
         string inputStickerId = null, ChatUserProfile profile = null, string identity = null,
         ChatTopic topic = null, ChatTopicSelection material = null, ChatTopicReference continuation = null, string summary = null,
-        IList<string> publicMemories = null, ICollection<string> historyPublicKeys = null)
+        IList<string> publicMemories = null, ICollection<string> historyPublicKeys = null, ICollection<string> historyProfileKeys = null)
     {
         string prompt = identity + settings.Persona + "\n你正在桌面宠物中与用户聊天。请直接输出回复正文，不要附加内部分析或动作标记。" +
             "\n【客户端时间信息】\n本次用户消息发送时的电脑时间：" + LocalTime(sentAt, zone) +
@@ -58,6 +58,8 @@ internal static class ChatContext
             selected.Insert(0, turn);
             if (historyPublicKeys != null && turn.PublicMemoryKeys != null)
                 foreach (string key in turn.PublicMemoryKeys) historyPublicKeys.Add(key);
+            if (historyProfileKeys != null && turn.ProfileMemoryKeys != null)
+                foreach (string key in turn.ProfileMemoryKeys) historyProfileKeys.Add(key);
             messages.Insert(0, new ChatMessage("assistant", assistant));
             if (!turn.IsOpening) messages.Insert(0, new ChatMessage("user", user));
             available -= length;

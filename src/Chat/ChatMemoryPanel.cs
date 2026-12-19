@@ -92,10 +92,14 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         preview.Children.Add(retrievalQuery);
         preview.Children.Add(ChatUi.Button("预览检索结果", delegate
         {
-            var result = session.PreviewMemoryRetrieval(retrievalQuery.Text);
+            var knowledge = session.PreviewKnowledge(retrievalQuery.Text);
+            var result = knowledge.Memory;
             retrievalResult.Text = "可用 " + result.EligibleCount + " · 匹配 " + result.MatchedCount + " · 固定 " + result.FixedCount +
                 " · 自动 " + result.RetrievedCount + "\n约 " + result.EstimatedTokens + " tokens · " + result.Characters + " 字符 · " + result.Utf8Bytes + " 字节" +
-                (result.Items.Count == 0 ? "" : "\n" + string.Join("\n", result.SelectedNotes.Select(item => (item.PublicMemoryKey == null ? "角色 · " : "公共 · ") + item.Text)));
+                "\n画像 " + knowledge.SelectedProfile.Count + "/" + knowledge.AuthorizedProfile.Count + " 条 · 去重 " + knowledge.Repeated + " · 冲突暂缓 " + knowledge.Conflicting +
+                (knowledge.SelectedProfile.Count == 0 ? "" : "\n" + string.Join("\n", knowledge.SelectedProfile.Select(item => "画像 · " + ChatProfileLearning.Label(item.Field) + " · " + item.Text))) +
+                (result.Items.Count == 0 ? "" : "\n" + string.Join("\n", result.SelectedNotes.Select(item => (item.PublicMemoryKey == null ? "角色 · " : "公共 · ") + item.Text))) +
+                (knowledge.Decisions.Count == 0 ? "" : "\n" + string.Join("\n", knowledge.Decisions.Take(12)));
         }));
         retrievalResult = ChatUi.Hint("");
         preview.Children.Add(retrievalResult);

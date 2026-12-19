@@ -9,7 +9,8 @@ internal sealed class ChatConversationPanel : ScrollViewer
 {
     private readonly ChatSession session;
     private readonly TextBox persona;
-    private readonly ComboBox useProfile, learningMode;
+    private readonly ComboBox useProfile, learningMode, profileContextMode;
+    private readonly List<CheckBox> profileFields = new List<CheckBox>();
     private readonly ComboBoxItem inheritProfile = new ComboBoxItem();
     private readonly CheckBox allowReminders, usePublicMemory;
     private bool refreshing;
@@ -49,6 +50,20 @@ internal sealed class ChatConversationPanel : ScrollViewer
             RefreshProfileChoice();
         };
         body.Children.Add(useProfile);
+        body.Children.Add(ChatUi.Hint("本会话允许调用的画像字段"));
+        var fields = new WrapPanel();
+        foreach (string label in ChatProfileMemory.Labels)
+        {
+            var check = new CheckBox { Content = label, Margin = new Thickness(0, 3, 12, 3) };
+            check.Click += delegate { SaveProfileContext(); };
+            profileFields.Add(check); fields.Children.Add(check);
+        }
+        body.Children.Add(fields);
+        profileContextMode = new ComboBox { ItemsSource = new[] { "按话题调用（默认）", "完整调用已授权字段" }, Margin = new Thickness(0, 2, 0, 4) };
+        System.Windows.Automation.AutomationProperties.SetName(profileContextMode, "画像调用方式");
+        profileContextMode.SelectionChanged += delegate { if (!refreshing && profileContextMode.SelectedIndex >= 0) SaveProfileContext(); };
+        body.Children.Add(profileContextMode);
+        body.Children.Add(ChatUi.Hint("称呼和交流偏好作为基础；其他资料按话题选取。公共记忆和画像发生重复时，调用预览会显示处理结果。"));
         usePublicMemory = new CheckBox { Content = "本会话使用已授权的公共记忆", Margin = new Thickness(0, 4, 0, 2) };
         usePublicMemory.Click += delegate
         {
@@ -143,8 +158,19 @@ internal sealed class ChatConversationPanel : ScrollViewer
             bool? value = session.CurrentOptions.UseUserProfile;
             useProfile.SelectedIndex = !value.HasValue ? 0 : value.Value ? 1 : 2;
             learningMode.SelectedIndex = session.CurrentOptions.ProfileLearningMode;
+            for (int i = 0; i < profileFields.Count; i++) profileFields[i].IsChecked = (session.ProfileFieldMask & (1 << i)) != 0;
+            profileContextMode.SelectedIndex = session.ProfileContextMode;
         }
         finally { refreshing = false; }
+    }
+
+    private void SaveProfileContext()
+    {
+        int mask = 0;
+        for (int i = 0; i < profileFields.Count; i++) if (profileFields[i].IsChecked == true) mask |= 1 << i;
+        if (profileContextMode.SelectedIndex < 0) return;
+        TrySave(delegate { session.SetProfileContext(mask, profileContextMode.SelectedIndex); }, "已保存本会话的画像字段和调用方式。");
+        RefreshProfileChoice();
     }
 
     private void Save(string value)

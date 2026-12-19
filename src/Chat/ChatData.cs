@@ -107,6 +107,7 @@ internal sealed class ChatTurn
     public bool LocalOnlyOpening { get; set; }
     public ChatTopicReference TopicMaterial { get; set; }
     public List<string> PublicMemoryKeys { get; set; }
+    public List<string> ProfileMemoryKeys { get; set; }
     internal bool IncludedInModelHistory { get { return !LocalOnlyOpening && TopicMaterial == null; } }
     internal ChatTurn Snapshot() { return (ChatTurn)MemberwiseClone(); }
 }
@@ -141,6 +142,8 @@ internal sealed class ChatConversationOptions
     public string Persona { get; set; }
     public bool? UseUserProfile { get; set; }
     public bool? UsePublicMemory { get; set; }
+    public int? ProfileFieldMask { get; set; }
+    public int? ProfileContextMode { get; set; }
     public bool BlockReminderOpenings { get; set; }
 }
 
@@ -375,6 +378,8 @@ internal sealed class ChatStorage
         if (string.IsNullOrWhiteSpace(options.Persona) || options.Persona.Length > ChatSettings.PersonaLimit) options.Persona = null;
         if (options.ProfileLearningMode < ChatProfileLearning.Off || options.ProfileLearningMode > ChatProfileLearning.Automatic) options.ProfileLearningMode = ChatProfileLearning.Off;
         if (options.MemoryRetrievalLevel < ChatMemorySearch.Light || options.MemoryRetrievalLevel > ChatMemorySearch.Rich) options.MemoryRetrievalLevel = null;
+        if (options.ProfileFieldMask < 0 || options.ProfileFieldMask > ChatProfileMemory.AllFields) options.ProfileFieldMask = null;
+        if (options.ProfileContextMode < ChatProfileMemory.Topic || options.ProfileContextMode > ChatProfileMemory.Full) options.ProfileContextMode = null;
         return options;
     }
 

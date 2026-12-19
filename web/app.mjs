@@ -365,8 +365,9 @@ ui.webDirect.addEventListener('click', async () => {
       const history = [];
       let budget = 15000;
       // Independent browser requests cannot verify the desktop's public-memory grants.
-      for (const turn of item.turns.filter(turn => turn.PublicMemoryKeys == null ||
-          (Array.isArray(turn.PublicMemoryKeys) && turn.PublicMemoryKeys.length === 0)).slice(-6).reverse()) {
+      for (const turn of item.turns.filter(turn =>
+          (turn.PublicMemoryKeys == null || Array.isArray(turn.PublicMemoryKeys) && turn.PublicMemoryKeys.length === 0) &&
+          (turn.ProfileMemoryKeys == null || Array.isArray(turn.ProfileMemoryKeys) && turn.ProfileMemoryKeys.length === 0)).slice(-6).reverse()) {
         const user = turn.User.slice(-2000), assistant = turn.Assistant.slice(-2000);
         if (user.length + assistant.length > budget) break;
         if (assistant) history.unshift({ role: 'assistant', content: assistant });

@@ -156,6 +156,7 @@ internal sealed class ChatBackupArchive : IDisposable
         {
             if (turn == null || turn.TopicMaterial != null || !IsId(turn.Id) || !ids.Add(turn.Id) || turn.User == null || turn.Assistant == null ||
                 turn.PublicMemoryKeys != null && (turn.PublicMemoryKeys.Count > 5000 || turn.PublicMemoryKeys.Any(key => !IsId(key))) ||
+                turn.ProfileMemoryKeys != null && (turn.ProfileMemoryKeys.Count > 5000 || turn.ProfileMemoryKeys.Any(key => !IsId(key))) ||
                 (turn.ConflictedFromId != null && (!IsId(turn.ConflictedFromId) || turn.ConflictedFromId == turn.Id))) throw InvalidBackup();
         }
     }
@@ -234,6 +235,9 @@ internal sealed class ChatBackupArchive : IDisposable
     private static object PortableTurn(ChatTurn turn)
     {
         // Keep the portable JSON and merge fingerprints independent of device-only metadata.
+        if (turn.ProfileMemoryKeys != null && turn.ProfileMemoryKeys.Count != 0)
+            return new { turn.Id, turn.ConflictedFromId, turn.User, turn.Assistant, turn.UserStickerId, turn.AssistantStickerId,
+                turn.UserTimeUtc, turn.TimeUtc, turn.IsOpening, turn.LocalOnlyOpening, turn.PublicMemoryKeys, turn.ProfileMemoryKeys };
         if (turn.PublicMemoryKeys != null && turn.PublicMemoryKeys.Count != 0)
             return new { turn.Id, turn.ConflictedFromId, turn.User, turn.Assistant, turn.UserStickerId, turn.AssistantStickerId,
                 turn.UserTimeUtc, turn.TimeUtc, turn.IsOpening, turn.LocalOnlyOpening, turn.PublicMemoryKeys };

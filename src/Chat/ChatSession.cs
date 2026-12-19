@@ -27,6 +27,7 @@ internal sealed class ChatSession : IDisposable
     private string previousRequestedTopic;
     private string publicOpeningText, publicOpeningConversation;
     private List<string> publicOpeningKeys;
+    private List<string> profileOpeningKeys;
     internal event EventHandler Changed;
     internal ChatSettings Settings { get; private set; }
     internal ChatCharacter Character { get; private set; }
@@ -133,7 +134,8 @@ internal sealed class ChatSession : IDisposable
         {
             storage.SaveConversationOptions(next.Id, new ChatConversationOptions {
                 UseUserProfile = CurrentOptions.UseUserProfile, UsePublicMemory = CurrentOptions.UsePublicMemory,
-                MemoryRetrievalLevel = CurrentOptions.MemoryRetrievalLevel });
+                MemoryRetrievalLevel = CurrentOptions.MemoryRetrievalLevel, ProfileFieldMask = CurrentOptions.ProfileFieldMask,
+                ProfileContextMode = CurrentOptions.ProfileContextMode });
             Memory.Inherit(CurrentConversation.Id, next.Id);
         }
         conversations.Add(next);
@@ -249,7 +251,7 @@ internal sealed class ChatSession : IDisposable
 
     private void SaveConversationOptions(string persona, bool? enabled, bool? blockReminderOpenings = null, bool? autoAnalysis = null,
         bool? autoMemorySave = null, int? profileLearningMode = null, int? memoryRetrievalLevel = null,
-        bool? autoOrganization = null, string lastOrganization = null, bool? publicMemory = null)
+        bool? autoOrganization = null, string lastOrganization = null, bool? publicMemory = null, int? profileFields = null, int? profileContextMode = null)
     {
         var options = new ChatConversationOptions { Persona = persona, UseUserProfile = enabled,
             BlockReminderOpenings = blockReminderOpenings ?? CurrentOptions.BlockReminderOpenings,
@@ -258,7 +260,8 @@ internal sealed class ChatSession : IDisposable
             MemoryRetrievalLevel = memoryRetrievalLevel ?? CurrentOptions.MemoryRetrievalLevel,
             AutomaticMemoryOrganization = autoOrganization ?? CurrentOptions.AutomaticMemoryOrganization,
             LastMemoryOrganizationUtc = lastOrganization ?? CurrentOptions.LastMemoryOrganizationUtc,
-            UsePublicMemory = publicMemory ?? CurrentOptions.UsePublicMemory };
+            UsePublicMemory = publicMemory ?? CurrentOptions.UsePublicMemory,
+            ProfileFieldMask = profileFields ?? CurrentOptions.ProfileFieldMask, ProfileContextMode = profileContextMode ?? CurrentOptions.ProfileContextMode };
         storage.SaveConversationOptions(CurrentConversation.Id, options);
         CurrentOptions = options;
         Notify();
@@ -280,8 +283,52 @@ internal sealed class ChatSession : IDisposable
 
     internal ChatMemoryRetrieval PreviewMemoryRetrieval(string query)
     {
+        return PreviewKnowledge(query).Memory;
+    }
+
+    internal int ProfileFieldMask { get { return CurrentOptions.ProfileFieldMask ?? ChatProfileMemory.AllFields; } }
+    internal int ProfileContextMode { get { return CurrentOptions.ProfileContextMode ?? ChatProfileMemory.Topic; } }
+
+    internal void SetProfileContext(int fields, int mode)
+    {
+        if (fields < 0 || fields > ChatProfileMemory.AllFields || mode < ChatProfileMemory.Topic || mode > ChatProfileMemory.Full)
+            throw new ChatException("请选择有效的画像字段和调用方式。");
+        SaveConversationOptions(CurrentOptions.Persona, CurrentOptions.UseUserProfile, profileFields: fields, profileContextMode: mode);
+    }
+
+    internal ChatKnowledgeSelection PreviewKnowledge(string query, bool allowBroadRecall = true)
+    {
         var permitted = PublicMemory.ForRole(Character.Id, UsesPublicMemory);
-        return Memory.RetrieveForRequest(CurrentConversation.Id, query, true, MemoryRetrievalLevel, RecentRetrievalContext(AuthorizedHistory(permitted)), permitted);
+        var profile = ProfileForRequest(query);
+        var changes = ContextChanges(query);
+        var selection = ChatProfileMemory.Prepare(profile, ProfileFieldMask, ProfileContextMode, query, null, permitted, changes);
+        var authorized = AuthorizedHistory(selection.AllowedPublicKeys, selection.AuthorizedProfile);
+        var recent = allowBroadRecall ? RecentRetrievalContext(authorized) : null;
+        if (recent != null && recent.Count > 0 && ChatMemorySearch.IsFollowup(query))
+            selection = ChatProfileMemory.Prepare(profile, ProfileFieldMask, ProfileContextMode, query, recent, permitted, changes);
+        selection.AuthorizedHistory = authorized;
+        selection.Memory = Memory.RetrieveForRequest(CurrentConversation.Id, query, allowBroadRecall, MemoryRetrievalLevel, recent, selection.PublicNotes);
+        ChatProfileMemory.ApplyRolePriority(selection, selection.Memory.SelectedNotes);
+        return selection;
+    }
+
+    private ChatUserProfile ProfileForRequest(string query)
+    {
+        RefreshSharedProfile();
+        return UsesUserProfile ? ProfileLearning.Effective(UserProfile, Character.Id, CurrentConversation.Id, query) : null;
+    }
+
+    private IList<ChatFactRevision> ContextChanges(string query)
+    {
+        var changes = ChatFactRevision.StatedFacts(query).ToList();
+        changes.AddRange(Memory.Candidates.Where(item => !item.Resolved && item.ConversationId == CurrentConversation.Id &&
+            item.RevisionTargets != null && item.RevisionTargets.Count > 0)
+            .Select(item => ChatFactRevision.Parse(item.Evidence) ?? ChatFactRevision.DirectConflict(item.Evidence)).Where(change => change != null));
+        if (UsesUserProfile)
+            changes.AddRange(ProfileLearning.Entries.Where(item => !item.Resolved && item.CharacterId == Character.Id && item.ConversationId == CurrentConversation.Id &&
+                (ProfileFieldMask & (1 << Array.IndexOf(ChatProfileMemory.Fields, item.Field))) != 0)
+                .Select(ChatProfileLearning.EntryRevision).Where(change => change != null));
+        return changes;
     }
 
     internal void SetPublicMemoryEnabled(bool enabled)
@@ -298,15 +345,20 @@ internal sealed class ChatSession : IDisposable
         return PublicMemory.Save(null, text, allRoles, roles, Character.Id, CurrentConversation.Id, note.Id);
     }
 
-    private IList<ChatTurn> AuthorizedHistory(IList<ChatMemoryNote> permitted)
+    private IList<ChatTurn> AuthorizedHistory(IEnumerable<string> permitted, IList<ChatProfileMemoryLine> profile)
     {
-        var keys = new HashSet<string>(permitted.Select(note => note.PublicMemoryKey), StringComparer.Ordinal);
-        return history.Where(turn => turn.PublicMemoryKeys == null || turn.PublicMemoryKeys.All(keys.Contains)).ToList();
+        var keys = new HashSet<string>(permitted, StringComparer.Ordinal);
+        var profileKeys = new HashSet<string>(profile.Select(line => line.Key), StringComparer.Ordinal);
+        return history.Where(turn => (turn.PublicMemoryKeys == null || turn.PublicMemoryKeys.All(keys.Contains)) &&
+            (turn.ProfileMemoryKeys == null || turn.ProfileMemoryKeys.All(profileKeys.Contains))).ToList();
     }
 
     private IList<ChatTurn> AuthorizedHistory()
     {
-        return AuthorizedHistory(PublicMemory.ForRole(Character.Id, UsesPublicMemory));
+        var profile = ProfileForRequest(null);
+        var selection = ChatProfileMemory.Prepare(profile, ProfileFieldMask, ChatProfileMemory.Full, null, null,
+            PublicMemory.ForRole(Character.Id, UsesPublicMemory), ContextChanges(null));
+        return AuthorizedHistory(selection.AllowedPublicKeys, selection.AuthorizedProfile);
     }
 
     internal void SetAutomaticMemoryOrganization(bool enabled)
@@ -798,8 +850,8 @@ internal sealed class ChatSession : IDisposable
     internal ChatTopic ChooseOpeningTopic(ChatProactiveSettings settings, string previous)
     {
         if (!settings.PersonalizedOpenings) return ChatTopic.Next(settings, previous);
-        string interests = UsesUserProfile ? EffectiveUserProfile.Interests : "";
-        if (settings.UseRecentConversationForOpenings) interests += "\n" + string.Join("\n", RecentOpeningContext(AuthorizedHistory(), new HashSet<string>(StringComparer.Ordinal)));
+        string interests = UsesUserProfile && (ProfileFieldMask & 2) != 0 ? EffectiveUserProfile.Interests : "";
+        if (settings.UseRecentConversationForOpenings) interests += "\n" + string.Join("\n", RecentOpeningContext(AuthorizedHistory(), new HashSet<string>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal)));
         try { return ChatTopic.Personalized(settings, previous, interests, storage.Read<Dictionary<string, int>>("topic-feedback.json", true) ?? new Dictionary<string, int>()); }
         catch (ChatException) { return ChatTopic.Next(settings, previous); }
     }
@@ -820,11 +872,13 @@ internal sealed class ChatSession : IDisposable
         catch (UnauthorizedAccessException) { }
     }
 
-    private IList<string> RecentOpeningContext(IList<ChatTurn> authorized, ICollection<string> publicKeys)
+    private IList<string> RecentOpeningContext(IList<ChatTurn> authorized, ICollection<string> publicKeys, ICollection<string> profileKeys)
     {
         var recent = authorized.Where(turn => turn.IncludedInModelHistory && !turn.IsOpening).Reverse().Take(2).Reverse().ToList();
         foreach (var turn in recent.Where(turn => turn.PublicMemoryKeys != null))
             foreach (string key in turn.PublicMemoryKeys) publicKeys.Add(key);
+        foreach (var turn in recent.Where(turn => turn.ProfileMemoryKeys != null))
+            foreach (string key in turn.ProfileMemoryKeys) profileKeys.Add(key);
         return recent.Select(turn => "用户：" + LimitContext(turn.User) + "\n角色：" + LimitContext(turn.Assistant)).ToList();
     }
 
@@ -888,15 +942,15 @@ internal sealed class ChatSession : IDisposable
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
             {
                 timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
-                var profile = hint == null && settings.Proactive.PersonalizedOpenings && UsesUserProfile ? EffectiveUserProfile : null;
-                var permission = PublicMemory.ForRole(Character.Id, UsesPublicMemory);
+                var knowledge = hint == null && settings.Proactive.PersonalizedOpenings ? PreviewKnowledge(topic.Label + topic.Guide, false) : null;
+                var profile = knowledge == null ? null : knowledge.Profile;
                 var publicKeys = new HashSet<string>(StringComparer.Ordinal);
-                var retrieval = hint == null && settings.Proactive.PersonalizedOpenings ? Memory.RetrieveForRequest(CurrentConversation.Id,
-                    topic.Label + topic.Guide + (profile == null ? "" : profile.Interests), false, MemoryRetrievalLevel, null, permission) : null;
+                var profileKeys = new HashSet<string>(knowledge == null ? Enumerable.Empty<string>() : knowledge.SelectedProfile.Select(line => line.Key), StringComparer.Ordinal);
+                var retrieval = knowledge == null ? null : knowledge.Memory;
                 var memories = retrieval == null ? null : retrieval.SelectedNotes.Where(note => note.PublicMemoryKey == null).Select(note => note.Text).ToList();
                 var publicNotes = retrieval == null ? null : retrieval.SelectedNotes.Where(note => note.PublicMemoryKey != null).ToList();
                 if (publicNotes != null) foreach (var note in publicNotes) publicKeys.Add(note.PublicMemoryKey);
-                var recent = hint == null && settings.Proactive.UseRecentConversationForOpenings ? RecentOpeningContext(AuthorizedHistory(permission), publicKeys) : null;
+                var recent = hint == null && settings.Proactive.UseRecentConversationForOpenings ? RecentOpeningContext(knowledge == null ? AuthorizedHistory() : knowledge.AuthorizedHistory, publicKeys, profileKeys) : null;
                 var messages = hint == null ? ChatContext.BuildOpening(settings, topic, Character.IdentityPrompt, material, profile, memories, recent,
                     publicNotes == null ? null : publicNotes.Select(note => note.Text).ToList()) :
                     ChatContext.BuildReminderOpening(settings, hint, Character.IdentityPrompt);
@@ -905,6 +959,7 @@ internal sealed class ChatSession : IDisposable
                 if (timeout.IsCancellationRequested || CurrentConversation.Id != conversation || text.Length == 0 || text.Length > 160) return null;
                 publicOpeningText = text; publicOpeningConversation = conversation;
                 publicOpeningKeys = publicKeys.Count == 0 ? null : publicKeys.OrderBy(key => key).ToList();
+                profileOpeningKeys = profileKeys.Count == 0 ? null : profileKeys.OrderBy(key => key).ToList();
                 NoteTopicUsed(material);
                 return text;
             }
@@ -919,8 +974,9 @@ internal sealed class ChatSession : IDisposable
     {
         if (disposed || Busy || string.IsNullOrWhiteSpace(text)) return;
         SaveTurn(new ChatTurn { User = "", Assistant = text, IsOpening = true, LocalOnlyOpening = localOnly, TopicMaterial = material,
-            TimeUtc = Now.ToUniversalTime().ToString("o"), PublicMemoryKeys = publicOpeningText == text && publicOpeningConversation == CurrentConversation.Id ? publicOpeningKeys : null });
-        publicOpeningText = publicOpeningConversation = null; publicOpeningKeys = null;
+            TimeUtc = Now.ToUniversalTime().ToString("o"), PublicMemoryKeys = publicOpeningText == text && publicOpeningConversation == CurrentConversation.Id ? publicOpeningKeys : null,
+            ProfileMemoryKeys = publicOpeningText == text && publicOpeningConversation == CurrentConversation.Id ? profileOpeningKeys : null });
+        publicOpeningText = publicOpeningConversation = null; publicOpeningKeys = profileOpeningKeys = null;
         Reply = Error = ErrorSummary = LastInput = "";
         ReplyStickerId = LastInputStickerId = null;
         State = ChatState.Ready;
@@ -984,14 +1040,14 @@ internal sealed class ChatSession : IDisposable
             Draft = text; DraftStickerId = stickerId; Notify(); return;
         }
         DateTimeOffset sentAt = utcNow().ToUniversalTime();
-        RefreshSharedProfile();
-        var publicPermission = PublicMemory.ForRole(Character.Id, UsesPublicMemory);
-        var authorizedHistory = AuthorizedHistory(publicPermission);
-        var retrieval = Memory.RetrieveForRequest(CurrentConversation.Id, text, true, MemoryRetrievalLevel, RecentRetrievalContext(authorizedHistory), publicPermission);
+        var knowledge = PreviewKnowledge(text);
+        var authorizedHistory = knowledge.AuthorizedHistory;
+        var retrieval = knowledge.Memory;
         var memories = retrieval.SelectedNotes.Where(note => note.PublicMemoryKey == null).Select(note => note.Text).ToList();
         var publicNotes = retrieval.SelectedNotes.Where(note => note.PublicMemoryKey != null).ToList();
         var publicKeys = new HashSet<string>(publicNotes.Select(note => note.PublicMemoryKey), StringComparer.Ordinal);
-        var profile = UsesUserProfile ? ProfileLearning.Effective(UserProfile, Character.Id, CurrentConversation.Id, text) : null;
+        var profileKeys = new HashSet<string>(knowledge.SelectedProfile.Select(line => line.Key), StringComparer.Ordinal);
+        var profile = knowledge.Profile;
         bool wantsOpening = string.IsNullOrEmpty(stickerId) && ChatTopic.IsOpeningRequest(text);
         var topic = wantsOpening ? ChatTopic.RequestedTopic(text) ?? ChooseOpeningTopic(settings.Proactive, previousRequestedTopic) : null;
         var material = webRequestId == null ? FindTopicMaterial(topic) : null;
@@ -1012,10 +1068,14 @@ internal sealed class ChatSession : IDisposable
             var summary = ChatFactRevision.FromMessage(text).Count > 0 || Memory.ConflictsWithMessage(CurrentConversation.Id, text) ||
                 UsesUserProfile && ProfileLearning.ConflictsWithMessage(UserProfile, text) ? null : ChatMemoryAnalysisBatch.ApprovedSummary(authorizedHistory, MemoryAnalysis);
             if (summary != null)
+            {
                 foreach (var prior in authorizedHistory.Where(item => item.PublicMemoryKeys != null))
                     foreach (string key in prior.PublicMemoryKeys) publicKeys.Add(key);
+                foreach (var prior in authorizedHistory.Where(item => item.ProfileMemoryKeys != null))
+                    foreach (string key in prior.ProfileMemoryKeys) profileKeys.Add(key);
+            }
             var messages = ChatContext.Build(settings, authorizedHistory, text, sentAt, TimeZoneInfo.Local, memories, Stickers, stickerId, profile, Character.IdentityPrompt, topic, material, continuation,
-                summary, publicNotes.Select(note => note.Text).ToList(), publicKeys);
+                summary, publicNotes.Select(note => note.Text).ToList(), publicKeys, profileKeys);
             var streaming = model as IStreamingChatModelClient;
             Task<string> request;
             if (settings.StreamReplies && streaming != null)
@@ -1045,7 +1105,8 @@ internal sealed class ChatSession : IDisposable
             NoteTopicUsed(material);
             var turn = new ChatTurn { Id = webRequestId, User = text, Assistant = reply, UserStickerId = stickerId, AssistantStickerId = replySticker, UserTimeUtc = sentAt.ToString("o"),
                 TimeUtc = utcNow().ToUniversalTime().ToString("o"), TopicMaterial = material == null ? continuation : material.Reference,
-                PublicMemoryKeys = publicKeys.Count == 0 ? null : publicKeys.OrderBy(key => key).ToList() };
+                PublicMemoryKeys = publicKeys.Count == 0 ? null : publicKeys.OrderBy(key => key).ToList(),
+                ProfileMemoryKeys = profileKeys.Count == 0 ? null : profileKeys.OrderBy(key => key).ToList() };
             SaveTurn(turn);
             if (webRequestId == null) RecordChatActivity(sentAt);
             try { CollectPersonalCandidates(new[] { turn }, webRequestId == null); }

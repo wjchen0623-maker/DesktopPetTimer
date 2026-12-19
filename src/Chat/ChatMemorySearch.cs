@@ -278,6 +278,28 @@ internal sealed class ChatMemorySearch
         return !string.IsNullOrWhiteSpace(text) && text.Length <= 64 && new[] { "刚才", "前面", "那个", "这个", "这件", "那件", "它", "继续", "然后呢", "接着", "再说说", "具体一点", "那该", "那怎么", "那是什么", "那它", "那你", "what about", "and then", "about that" }.Any(text.Contains);
     }
 
+    internal static bool IsGeneralProfileRecall(string text)
+    {
+        text = Normalize(text);
+        return new[] { "继续聊一下", "聊聊天", "随便聊聊", "你了解我吗", "你记得我吗", "你对我有什么了解", "关于我", "我的个人资料", "我的画像", "about me" }.Any(text.Contains);
+    }
+
+    internal static bool RelatesToProfile(string text, string field, string query)
+    {
+        string subject = Normalize(query), value = Normalize(text);
+        if (subject.Length == 0) return false;
+        var terms = Terms(subject);
+        var document = Terms(value);
+        if (terms.Keys.Any(document.ContainsKey)) return true;
+        var queryTopics = new Dictionary<string, int>(); var valueTopics = new Dictionary<string, int>();
+        AddTopics(subject, queryTopics); AddTopics(value, valueTopics);
+        if (queryTopics.Keys.Any(valueTopics.ContainsKey)) return true;
+        if (field == "Interests") return new[] { "我的兴趣", "我的偏好", "我的喜好", "我有什么爱好", "我喜欢什么", "我有哪些爱好", "我有哪些兴趣", "my interests", "my hobbies", "my preferences" }.Any(subject.Contains);
+        if (field == "Background") return new[] { "研究方向", "科研方向", "长期目标", "工作背景", "学习阶段", "工作状态", "我的背景", "research direction" }.Any(subject.Contains);
+        if (field == "Habits") return new[] { "我的习惯", "生活习惯", "生活规律", "我的作息", "my habits" }.Any(subject.Contains);
+        return QueryCategory(subject) == field;
+    }
+
     private static string QueryCategory(string text)
     {
         if (new[] { "称呼", "昵称", "名字", "叫我", "name", "nickname" }.Any(text.Contains)) return "PreferredName";

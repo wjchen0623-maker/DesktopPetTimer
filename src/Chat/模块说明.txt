@@ -134,6 +134,13 @@ conversation-settings.json 的 UsePublicMemory 控制本会话使用公共记忆
 使用公共资料的普通回复和个性化开场，以及承接这些历史的后续回复，记录 PublicMemoryKeys（公共条目 ID 与内容的派生标识）。后续请求按最新角色权限与本会话开关筛除失效依赖；已确认摘要或待分析历史同样基于当前允许使用的记录。聊天记录原文继续在本机展示。便携备份保留非空依赖标识；独立网页模型请求跳过有公共依赖的历史，公共资料库仍在本机管理。
 常规 scripts/Test.ps1 -Checks ChatPublicMemoryScopeCheck -IsolatedDesktop 验证多角色、权限、继承、公共内容更改、依赖链、备份和重启。显式运行 scripts/Test.ps1 -ProbeSource Tests/ChatPublicMemoryLiveCheck.cs -IsolatedDesktop 可用两条合成角色请求复验真实模型。
 
+公共记忆与用户画像协同
+ChatProfileMemory 在每次模型请求前按已授权的画像字段、明确事实和当前话题整理上下文。支持常见称呼、兴趣、交流、背景和习惯表达及简短兴趣列表；等义资料去重，公共条目的明确冲突／重复子句临时剔除，剩余独立内容继续检索。优先本轮更正、当前会话选中的有效独立记忆及已授权的生效画像；复杂语义关系留给核对。原始公共记忆和画像保持独立保存与编辑权限。
+每个角色的 conversation-settings.json 新增 ProfileFieldMask（五位分别为称呼、兴趣、交流、背景、习惯，缺失默认31）及 ProfileContextMode（0按话题，1完整，缺失默认0）。继承记忆新建时沿用；独立新对话默认按话题并允许五类字段，既有用户画像总开关继续生效。具体话题保留称呼、交流偏好与相关资料；宽泛了解用户或明确自述时允许较完整画像。
+共享记忆的检索预览包含选中的画像行、来源、重复和冲突暂缓结果；公共记忆面板在编辑和列表中显示与当前生效画像的明确重复、冲突提示。普通聊天及个性化主动搭话使用统一协调后的资料，仍遵守记忆检索档位和完整请求预算。
+新聊天记录添加 ProfileMemoryKeys（画像字段及内容派生标识）；公共条目发生部分冲突时为有效子句生成稳定派生标识。撤回字段、改变内容或产生冲突时，失效依赖的历史和摘要不再带入模型，备份保留标识，独立网页请求无法验证权限时跳过有依赖的历史。原始记录保留；既有缺少调用标识的历史仍按本会话历史处理。公共记忆和基础画像数据文件无需迁移。
+scripts/Test.ps1 -Checks ChatProfileMemoryScopeCheck -IsolatedDesktop 验证两类资料协同、1001条公共记忆和权限边界；显式执行 scripts/Test.ps1 -ProbeSource Tests/ChatProfileMemoryLiveCheck.cs -IsolatedDesktop 复验两次真实模型合成请求。
+
 构建与检查
 scripts/Build.ps1 和 scripts/Test.ps1 共用 tools/Compile.Common.ps1 中的源码、引用和资源清单，不需要额外 NuGet 包。
 scripts/Test.ps1 检查资源缓存、计时、缩放、交互、本地 HTTP、会话竞态、持久化和 WPF 界面，默认自动清理产物。

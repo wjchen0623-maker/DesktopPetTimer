@@ -43,6 +43,7 @@ internal sealed class ChatPublicMemoryPanel : StackPanel
     {
         use.IsChecked = session.UsesPublicMemory;
         var entries = session.PublicMemory.Reload();
+        var profile = ChatProfileMemory.Lines(session.EffectiveUserProfile, ChatProfileMemory.AllFields);
         if (session.PublicMemory.Notice != null) feedback.Text = session.PublicMemory.Notice;
         int pages = Math.Max(1, (entries.Count + PageSize - 1) / PageSize);
         page = Math.Max(0, Math.Min(page, pages - 1));
@@ -61,7 +62,9 @@ internal sealed class ChatPublicMemoryPanel : StackPanel
             DockPanel.SetDock(remove, Dock.Right); row.Children.Add(remove);
             string scope = entry.AllRoles ? "所有角色（含以后新增）" : entry.RoleIds.Count == 0 ? "已暂停共享" :
                 string.Join("、", entry.RoleIds.Select(id => characters.FirstOrDefault(role => role.Id == id) == null ? id : characters.First(role => role.Id == id).Name));
-            row.Children.Add(ChatUi.Hint((entry.Allows(session.Character.Id) ? "本角色可用" : "本角色未授权") + " · " + scope + "\n" + entry.Text));
+            string relation = ChatProfileMemory.PublicRelation(entry.Text, profile);
+            row.Children.Add(ChatUi.Hint((entry.Allows(session.Character.Id) ? "本角色可用" : "本角色未授权") + " · " + scope +
+                (relation == null ? "" : " · " + relation) + "\n" + entry.Text));
             rows.Children.Add(row);
         }
         if (entries.Count == 0) rows.Children.Add(ChatUi.Hint("尚无公共记忆。可以添加资料，也可以从当前角色的已启用记忆中发布。"));
@@ -78,6 +81,15 @@ internal sealed class ChatPublicMemoryPanel : StackPanel
         var editor = ChatUi.Input(existing == null ? source == null ? "" : source.Text : existing.Text, true, 100);
         editor.MaxLength = ChatMemoryLibrary.TextLimit;
         panel.Children.Add(editor);
+        var relationHint = ChatUi.Hint(""); panel.Children.Add(relationHint);
+        var profile = ChatProfileMemory.Lines(session.EffectiveUserProfile, ChatProfileMemory.AllFields);
+        Action refreshRelation = delegate
+        {
+            string relation = ChatProfileMemory.PublicRelation(editor.Text, profile);
+            relationHint.Text = relation == null ? "" : relation + "。调用时按本会话的画像权限处理；可以保留这条公共记录的独立授权。";
+        };
+        editor.TextChanged += delegate { refreshRelation(); };
+        refreshRelation();
         panel.Children.Add(ChatUi.Hint("选择角色授权。全选所有角色会包含以后新增的角色；无勾选将暂停共享。"));
         var all = new CheckBox { Content = "所有角色（含以后新增）", IsChecked = existing != null && existing.AllRoles };
         panel.Children.Add(all);
