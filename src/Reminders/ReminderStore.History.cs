@@ -116,7 +116,7 @@ internal sealed partial class ReminderStore
         ReminderQueue queue = null)
     {
         var ended = events.Where(evt => !evt.IsCurrent(now, zone)).ToList();
-        var rolling = events.Where(evt => ShouldAdvance(evt,now,zone)).ToList();
+        var rolling = events.Where(evt => ShouldAdvance(evt,now,zone,events)).ToList();
         if (ended.Count == 0 && rolling.Count == 0)
         {
             bool ready = (restoredHistoryId == null && pendingHistory == null) || WithWriteLock(delegate { return true; });

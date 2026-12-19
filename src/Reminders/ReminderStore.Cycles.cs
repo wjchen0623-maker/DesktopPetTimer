@@ -16,12 +16,16 @@ internal sealed partial class ReminderStore
     }
 
     // 下一次可能在本次结束前就需要提前提醒或询问。
-    private static bool ShouldAdvance(ReminderEvent evt, DateTimeOffset now, TimeZoneInfo zone)
+    internal const int SeriesWindow = 7;
+    private static bool ShouldAdvance(ReminderEvent evt, DateTimeOffset now, TimeZoneInfo zone, List<ReminderEvent> active)
     {
         if (evt.Recurrence == null || !evt.Recurrence.HasNext) return false;
         if (!evt.IsCurrent(now,zone)) return true;
         var next = evt.Recurrence.Next(evt);
-        return next != null && (ReminderSchedule.ToUtc(ReminderSchedule.FirstReminder(next),zone) <= now ||
+        // Limit advance notice only. Never skip an occurrence which has already started.
+        if (next == null || (ReminderSchedule.ToUtc(next.LocalStart,zone) > now &&
+            active.Count(item => item.Recurrence != null && item.Recurrence.Key == evt.Recurrence.Key) >= SeriesWindow)) return false;
+        return (ReminderSchedule.ToUtc(ReminderSchedule.FirstReminder(next),zone) <= now ||
             ReminderSchedule.AskSlot(next,zone) <= now);
     }
 
@@ -63,7 +67,7 @@ internal sealed partial class ReminderStore
                 }
                 live.Add(next);
                 added.Add(next);
-                if (catchUp > 0 && ShouldAdvance(next,now,zone)) work.Enqueue(next);
+                if (catchUp > 0 && ShouldAdvance(next,now,zone,live)) work.Enqueue(next);
                 break;
             }
         }

@@ -18,6 +18,7 @@ internal static class ReminderCycleCheck
         {
             Lifecycle(new ReminderStore(Path.Combine(root,"history")));
             Overlap(new ReminderStore(Path.Combine(root,"overlap")));
+            AdvanceLimit(new ReminderStore(Path.Combine(root,"limit")));
             Backup(root);
         }
         finally { Directory.Delete(root,true); }
@@ -102,6 +103,24 @@ internal static class ReminderCycleCheck
         ask.AskLeadMinutes = 1440;
         after.Add(ask);
         Require(store.ArchiveEnded(after,null,Now,Zone) && after.Count == 5, "prepare before next start");
+    }
+
+    private static void AdvanceLimit(ReminderStore store)
+    {
+        var first = Sample();
+        first.Level = ReminderLevel.Repeat;
+        first.LeadMinutes = 365 * 1440;
+        first.RepeatMinutes = 1440;
+        var live = new List<ReminderEvent> { first };
+        var instant = Now.AddDays(-1);
+        Require(store.TrySave(live) && store.ArchiveEnded(live,null,instant,Zone) &&
+            live.Count == ReminderStore.SeriesWindow && live.Last().Recurrence.HasNext,"limit advance window");
+        live = store.Load();
+        Require(store.ArchiveEnded(live,null,instant,Zone) && live.Count == ReminderStore.SeriesWindow,"stable after restart");
+        ReminderSchedule.Complete(live[0],instant);
+        Require(store.ArchiveEnded(live,null,instant,Zone) && store.ArchiveEnded(live,null,instant,Zone) &&
+            live.Count == ReminderStore.SeriesWindow && live.Last().Recurrence.Number == ReminderStore.SeriesWindow + 1,
+            "release one position and refill without losing the sequence");
     }
 
     private static void Backup(string root)

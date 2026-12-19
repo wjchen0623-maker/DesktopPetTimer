@@ -156,5 +156,7 @@ internal sealed partial class ReminderDialog
         }
         cyclePreview.Text = "次数含本次，0 表示不限　·　" + (dates.Count > 0 ? "接下来 " + string.Join("、",dates) :
             rule.HasNext ? "下一次超出日历范围" : "仅安排本次");
+        if (rule.Total == 0 || rule.Total - rule.Number + 1 > ReminderStore.SeriesWindow)
+            cyclePreview.Text += "\n同一周期最多提前排入 " + ReminderStore.SeriesWindow + " 次，后续随空位补入。";
     }
 }
