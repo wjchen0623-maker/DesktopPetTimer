@@ -18,7 +18,11 @@ internal sealed class ReminderQuietHours
         if (!Valid || !Contains(proposed,zone)) return proposed;
         // Walk in absolute time so a gap or a repeated hour on a DST boundary stays valid.
         var point = proposed.AddTicks(-(proposed.Ticks % TimeSpan.TicksPerMinute));
-        while (Contains(point,zone)) point = point.AddMinutes(1);
+        while (Contains(point,zone))
+        {
+            if (point.UtcTicks > DateTime.MaxValue.Ticks - TimeSpan.TicksPerMinute) return DateTimeOffset.MaxValue;
+            point = point.AddMinutes(1);
+        }
         return point;
     }
 

@@ -151,6 +151,7 @@ internal sealed partial class PetWindow
         if (!resumed)
         {
             ReminderSchedule.MarkShown(occurrence.Event, occurrence, now);
+            if (reminderDialog != null) reminderDialog.RefreshPreviews(now, occurrence.Event);
             if (!PersistReminders()) reminderBubble.ShowSaveError(reminderStore.SaveError);
         }
         RefreshQueueView(now);

@@ -19,6 +19,7 @@ internal static class ReminderCheck
         try
         {
             AtTimeOnlyFiresOnce();
+            NextNotification();
             RepeatCadenceAndAcknowledge();
             RemainingTimeText();
             PhaseAwareMessages();
@@ -77,6 +78,36 @@ internal static class ReminderCheck
     private static DateTimeOffset At(int day, int hour, int minute)
     {
         return new DateTimeOffset(2026, 12, day, hour, minute, 0, TimeSpan.FromHours(8));
+    }
+
+    private static void NextNotification()
+    {
+        var quiet = new ReminderQuietHours { Enabled = true };
+        var evt = EventAt(Local(3,7,30), Local(3,9,0), ReminderLevel.RepeatWithAsk);
+        var now = At(2,21,59);
+        evt.LeadMinutes = 540;
+        Require(ReminderSchedule.NextNotification(evt, now, Zone, quiet) == At(3,8,0), "跨夜跳过免打扰");
+        evt.Important = true;
+        Require(ReminderSchedule.NextNotification(evt, now, Zone, quiet) == At(2,22,30), "重要事项继续提醒");
+        evt.Important = false;
+        now = At(3,8,0);
+        Require(ReminderSchedule.NextNotification(evt, now, Zone, quiet) == now && evt.LastFiredUtcTicks == 0,"预览不消费");
+        ReminderSchedule.MarkShown(evt, ReminderSchedule.Evaluate(new[] { evt }, now, Zone, quiet).Single(), now);
+        Require(ReminderSchedule.NextNotification(evt, now, Zone, quiet) == At(3,8,30), "跳过已展示点");
+        ReminderSchedule.Snooze(evt,now,40);
+        Require(ReminderSchedule.NextNotification(evt, now, Zone, quiet) == At(3,8,40), "稍后覆盖重复提醒");
+        ReminderSchedule.Acknowledge(evt,now);
+        Require(ReminderSchedule.NextNotification(evt, now, Zone, quiet) == At(3,9,0), "收到后保留完成询问");
+        ReminderSchedule.Complete(evt,now);
+        Require(!ReminderSchedule.NextNotification(evt, now, Zone, quiet).HasValue, "完成后无下次");
+        evt = EventAt(Local(3,7,30), Local(3,9,0), ReminderLevel.AtTime);
+        Require(!ReminderSchedule.NextNotification(evt, At(2,20,0), Zone, quiet).HasValue, "免打扰定点不顺延");
+        evt.Level = ReminderLevel.Repeat;
+        evt.LeadMinutes = ReminderEvent.MaxLeadMinutes;
+        evt.RepeatMinutes = ReminderEvent.MinRepeatMinutes;
+        evt.LastFiredUtcTicks = now.UtcTicks;
+        Require(ReminderSchedule.NextNotification(evt,now,Zone,quiet) == now.AddMinutes(5), "长提前窗口跳过旧点");
+        Console.WriteLine("PASS 下次提醒跨夜、重要、待响应、稍后、静音、完成、免打扰与长提前窗口");
     }
 
     private static void AtTimeOnlyFiresOnce()

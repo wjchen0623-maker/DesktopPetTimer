@@ -183,6 +183,60 @@ internal static class ReminderSchedule
         return due;
     }
 
+    // 返回本次日程下一个可进入队列的时刻。复用实际调度判定，不消费提醒点或改变用户回应。
+    internal static DateTimeOffset? NextNotification(ReminderEvent evt, DateTimeOffset now, TimeZoneInfo zone, ReminderQuietHours quiet)
+    {
+        if (evt == null || evt.Status != ReminderStatus.Pending) return null;
+        if (evt.Important || (quiet != null && !quiet.Enabled)) quiet = null;
+        var one = new[] { evt };
+        var cursor = now.ToUniversalTime();
+        if (evt.SnoozeUntilUtcTicks > cursor.UtcTicks)
+        {
+            cursor = new DateTimeOffset(evt.SnoozeUntilUtcTicks, TimeSpan.Zero);
+            if (ReminderStore.Study(evt) && cursor > ToUtc(evt.LocalEnd, zone))
+                cursor = ToUtc(evt.LocalEnd, zone) > now ? ToUtc(evt.LocalEnd, zone) : now;
+        }
+        if (quiet != null) cursor = quiet.NextAllowed(cursor, zone);
+        if (Evaluate(one, cursor, zone, quiet).Count != 0) return cursor;
+
+        var next = AskSlot(evt, zone);
+        if (next.HasValue && (next.Value <= cursor || next.Value.UtcTicks <= evt.LastAskUtcTicks ||
+            Evaluate(one, next.Value, zone, quiet).Count == 0)) next = null;
+        if (evt.Muted) return next;
+        var first = FirstReminder(evt);
+        if (evt.Level == ReminderLevel.AtTime)
+        {
+            var at = ToUtc(first, zone);
+            return at > cursor && Evaluate(one, at, zone, quiet).Count != 0 ? at : next;
+        }
+
+        // 直接从尚未消费的窗口开始。夏令时跳变附近仍需比较顺延前后的实际发生顺序。
+        long lower = Math.Max(cursor.UtcTicks, evt.LastFiredUtcTicks);
+        long local = zone.SupportsDaylightSavingTime ? lower - 38 * TimeSpan.TicksPerHour : lower + zone.BaseUtcOffset.Ticks;
+        long step = Math.Max(ReminderEvent.MinRepeatMinutes, evt.RepeatMinutes) * TimeSpan.TicksPerMinute;
+        long start = first.Ticks + Math.Max(0, (local - first.Ticks) / step) * step;
+        long end = evt.LocalEnd > evt.LocalStart ? evt.LocalEnd.Ticks - 1 : evt.LocalStart.Ticks;
+        for (long ticks = start; ticks <= end; ticks += step)
+        {
+            if (next.HasValue && ticks > next.Value.UtcTicks + 14 * TimeSpan.TicksPerHour) break;
+            var at = ToUtc(new DateTime(ticks), zone);
+            if (at.UtcTicks <= lower || (next.HasValue && at >= next.Value)) continue;
+            if (quiet != null && quiet.Contains(at, zone))
+            {
+                if (!zone.SupportsDaylightSavingTime)
+                {
+                    int minutes = (quiet.EndMinute - (int)(ticks / TimeSpan.TicksPerMinute % 1440) + 1440) % 1440;
+                    ticks += (minutes * TimeSpan.TicksPerMinute - 1) / step * step;
+                }
+                continue;
+            }
+            if (Evaluate(one, at, zone, quiet).Count == 0) continue;
+            next = at;
+            if (!zone.SupportsDaylightSavingTime) break;
+        }
+        return next;
+    }
+
     internal static ReminderOccurrence Build(ReminderEvent evt, ReminderOccurrenceKind kind, DateTimeOffset at,
         long reminderSlotTicks, long askSlotTicks, DateTimeOffset now, TimeZoneInfo zone)
     {

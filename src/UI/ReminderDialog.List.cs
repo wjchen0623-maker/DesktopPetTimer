@@ -21,6 +21,8 @@ internal sealed partial class ReminderDialog
     private Window allWindow;
     private TextBlock historyError;
     private DateTimeOffset nextEnd = DateTimeOffset.MaxValue;
+    private DateTimeOffset nextPreview = DateTimeOffset.MaxValue;
+    private readonly Dictionary<TextBlock, ReminderEvent> previewRows = new Dictionary<TextBlock, ReminderEvent>();
     private readonly System.Windows.Threading.DispatcherTimer expiryTimer = new System.Windows.Threading.DispatcherTimer();
 
     internal void SetHistoryError(string message)
@@ -35,6 +37,7 @@ internal sealed partial class ReminderDialog
     {
         if (now >= nextEnd || historyReadError != null ||
             (historySource != null && historyToday != now.LocalDateTime.Date)) RefreshListAt(now);
+        else if (now >= nextPreview) RefreshPreviews(now);
     }
 
 
@@ -137,6 +140,7 @@ internal sealed partial class ReminderDialog
             LoadRecurrence(null);
             ShowError("原日程已移出近期列表。已清除模型授权，调整时间后可另存为新日程。");
         }
+        previewRows.Clear();
         listPanel.Children.Clear();
         foreach (var evt in upcoming.Take(visibleLimit)) listPanel.Children.Add(BuildRow(evt));
         if (upcoming.Count == 0)
@@ -147,10 +151,14 @@ internal sealed partial class ReminderDialog
         if (allRows != null)
         {
             allRows.Children.Clear();
-            if (sideView == ListView.History) { ShowHistoryRows(history, completed, now.LocalDateTime.Date); return; }
-            foreach (var evt in upcoming) allRows.Children.Add(BuildRow(evt));
-            if (upcoming.Count == 0) allWindow.Close();
+            if (sideView == ListView.History) ShowHistoryRows(history, completed, now.LocalDateTime.Date);
+            else
+            {
+                foreach (var evt in upcoming) allRows.Children.Add(BuildRow(evt));
+                if (upcoming.Count == 0) allWindow.Close();
+            }
         }
+        RefreshPreviews(now);
     }
 
     private void OpenEventList(ListView view)
@@ -175,6 +183,8 @@ internal sealed partial class ReminderDialog
         else DialogTheme.Apply(side, allRows, true);
         side.Closed += delegate
         {
+            if (sideView == ListView.Upcoming)
+                foreach (var block in previewRows.Keys.Where(b => allRows.IsAncestorOf(b)).ToList()) previewRows.Remove(block);
             allWindow = null; allRows = null;
             historySource = historyMatches = null; restorableIds = null; historyScroll = null; historySearch = null;
             historyPeriod = historyResult = null; historyCount = historyFeedback = null;
@@ -207,22 +217,20 @@ internal sealed partial class ReminderDialog
         var grid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var text = new StackPanel();
-        text.Children.Add(new TextBlock
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.Children.Add(new TextBlock
         {
-            Text = evt.Title,
+            Text = evt.Title, ToolTip = evt.Title, VerticalAlignment = VerticalAlignment.Center,
             FontWeight = FontWeights.SemiBold,
             TextTrimming = TextTrimming.CharacterEllipsis,
             Foreground = (Brush)FindResource(evt.Status == ReminderStatus.Pending ? "Ink" : "Muted")
         });
-        text.Children.Add(new TextBlock
-        {
-            Text = evt.RangeText() + " · " + evt.LevelText() + " · " + ReminderStatusLabel(evt) +
-                (evt.Recurrence == null ? "" : "\n" + evt.Recurrence.Label),
-            Foreground = (Brush)FindResource("Muted"),
-            FontSize = 12, TextWrapping = TextWrapping.Wrap
-        });
-        grid.Children.Add(text);
+        var summary = new TextBlock { Foreground = (Brush)FindResource("Muted"), FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        previewRows.Add(summary, evt);
+        Grid.SetRow(summary, 1);
+        Grid.SetColumnSpan(summary, 2);
+        grid.Children.Add(summary);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(buttons, 1);
         AddEditButtons(buttons, evt);
@@ -236,13 +244,34 @@ internal sealed partial class ReminderDialog
         };
     }
 
-    private string ReminderStatusLabel(ReminderEvent evt)
+    // 只更改摘要，不重建历史侧栏、按钮或正在输入的表单。
+    internal void RefreshPreviews(DateTimeOffset now, ReminderEvent changed = null)
     {
-        if (!evt.Important && evt.SnoozeUntilUtcTicks > 0 && getQuiet != null &&
-            evt.SnoozeUntilUtcTicks <= DateTimeOffset.UtcNow.UtcTicks &&
-            getQuiet().Contains(new DateTimeOffset(evt.SnoozeUntilUtcTicks, TimeSpan.Zero), TimeZoneInfo.Local))
-            return "稍后提醒已因免打扰跳过";
-        return evt.StatusText(DateTime.Now);
+        var zone = TimeZoneInfo.Local;
+        var quiet = getQuiet == null ? null : getQuiet();
+        if (changed == null) nextPreview = now.AddMinutes(1);
+        foreach (var row in previewRows)
+        {
+            var evt = row.Value;
+            if (changed != null && changed != evt) continue;
+            var next = ReminderSchedule.NextNotification(evt, now, zone, quiet);
+            if (next.HasValue && next > now && next < nextPreview) nextPreview = next.Value;
+            string when = !next.HasValue ? "本次无后续提醒" : next <= now ? "已到提醒时间" :
+                "下次提醒 " + next.Value.LocalDateTime.ToString(next.Value.LocalDateTime.Year == now.LocalDateTime.Year ?
+                    "M/d HH:mm" : "yyyy/M/d HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+            string policy = evt.Important ? "重要，忽略免打扰" : quiet != null && quiet.Enabled ? "遵守免打扰" : "";
+            string scope = !evt.AllowModelGreeting ? "模型问候未授权" :
+                evt.Recurrence != null && evt.Recurrence.HasNext ? "模型问候授权本次及以后" : "模型问候授权本次";
+            string status = evt.StatusText(now.LocalDateTime);
+            if (evt.PendingCard.HasValue) status = "待回应";
+            else if (!evt.Important && evt.SnoozeUntilUtcTicks > 0 && quiet != null && evt.SnoozeUntilUtcTicks <= now.UtcTicks &&
+                quiet.Contains(new DateTimeOffset(evt.SnoozeUntilUtcTicks, TimeSpan.Zero), zone)) status = "稍后提醒已因免打扰跳过";
+            else if (!next.HasValue && !evt.Muted) status = "";
+            row.Key.Text = evt.RangeText() + " · " + evt.LevelText() + (status == "" ? "" : " · " + status) +
+                (evt.Recurrence == null ? "" : "\n" + evt.Recurrence.Label) + "\n" +
+                when + (policy == "" ? "" : " · " + policy) +
+                (policy != "" && sideView == ListView.Upcoming && allRows != null && allRows.IsAncestorOf(row.Key) ? "\n" : " · ") + scope;
+        }
     }
 
     private void AddEditButtons(Panel buttons, ReminderEvent evt)

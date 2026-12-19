@@ -36,7 +36,8 @@ internal sealed partial class ReminderDialog
             { errorText.Text = "请填写两个不同的有效时刻。"; return; }
             string failure = saveQuiet(new ReminderQuietHours { Enabled = enabled.IsChecked == true,
                 StartMinute = (int)startTime.TotalMinutes, EndMinute = (int)endTime.TotalMinutes });
-            if (failure == null) dialog.Close(); else errorText.Text = failure;
+            if (failure == null) { RefreshPreviews(DateTimeOffset.Now); dialog.Close(); }
+            else errorText.Text = failure;
         };
         panel.Children.Add(apply);
         dialog.ShowDialog();

@@ -528,7 +528,8 @@ internal static class ReminderDialogCheck
                 var day = DateTime.Today.AddDays(i + 1).AddHours(12);
                 string error;
                 Require(pet.SaveReminder(new ReminderEvent { Title = "列表事件" + i, LocalStart = day,
-                    LocalEnd = day.AddHours(1), LocalRemindAt = day }, out error), "保存列表事件");
+                    LocalEnd = day.AddHours(1), LocalRemindAt = day, Important = i == 0, AllowModelGreeting = i == 0 },
+                    out error), "保存列表事件");
             }
             Invoke(pet, "SetScalePercent", 20);
             Invoke(pet, "OpenReminders");
@@ -560,6 +561,14 @@ internal static class ReminderDialogCheck
                 "侧框完整展示五项");
             var events = (List<ReminderEvent>)Get(pet, "reminderEvents");
             var expiring = events[0];
+            foreach (var root in new DependencyObject[] { list, side })
+                Require(Descendants(root).OfType<TextBlock>().Any(t => t.Text.Contains("下次提醒") &&
+                    t.Text.Contains("12:00") && t.Text.Contains("忽略免打扰") && t.Text.Contains("模型问候授权本次")),
+                    "主列表与侧栏显示下次提醒、重要性和问候授权");
+            expiring.LastFiredUtcTicks = ReminderSchedule.ToUtc(expiring.LocalRemindAt,TimeZoneInfo.Local).UtcTicks;
+            dialog.RefreshPreviews(DateTimeOffset.Now, expiring);
+            Require(Descendants(list).OfType<TextBlock>().Any(t => t.Text.Contains("本次无后续提醒")), "消费定点后更新摘要");
+            expiring.LastFiredUtcTicks = 0;
             expiring.LocalEnd = DateTime.Now.AddSeconds(1);
             dialog.RefreshList();
             CheckRunner.Until(() => !Descendants(list).OfType<TextBlock>().Any(t => t.Text == expiring.Title) &&
