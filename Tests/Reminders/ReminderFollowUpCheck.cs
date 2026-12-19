@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 internal static class ReminderFollowUpCheck
 {
@@ -11,11 +13,12 @@ internal static class ReminderFollowUpCheck
     [STAThread]
     private static void Main()
     {
-        string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"follow-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(),"follow-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {
             CheckHistory(folder);
+            CheckPermissions(Path.Combine(folder,"Chat"));
             Console.WriteLine("ReminderFollowUpCheck passed");
         }
         finally { Directory.Delete(folder,true); }
@@ -24,6 +27,93 @@ internal static class ReminderFollowUpCheck
     private static void Require(bool valid, string message)
     {
         if (!valid) throw new InvalidOperationException(message);
+    }
+
+    private sealed class CaptureModel : IChatModelClient
+    {
+        internal int Calls;
+        internal string Request = "";
+        public Task<string> ReplyAsync(ChatSettings settings, IList<ChatMessage> messages, CancellationToken cancellation)
+        {
+            Calls++;
+            Request = string.Join("\n",messages.Select(item => item.content));
+            return Task.FromResult("好的。");
+        }
+        public Task<IList<string>> ModelsAsync(ChatSettings settings, CancellationToken cancellation)
+        { return Task.FromResult<IList<string>>(new[] { "fixture" }); }
+        public void Dispose() { }
+    }
+
+    private static void Reject(Action action)
+    {
+        try { action(); }
+        catch (ChatException) { return; }
+        throw new Exception("应当拒绝这次操作");
+    }
+
+    private static void CheckPermissions(string root)
+    {
+        var shared = new ChatStorage(root);
+        shared.SaveSettings(new ChatSettings { ServiceUrl = "http://127.0.0.1:9/v1", Model = "fixture" });
+        var role = new ChatCharacter("new-astronomer","新角色");
+        var local = role.OpenStorage(root);
+        var model = new CaptureModel();
+        string id, note = "周日观测代号霜桥", habit = "偏好在傍晚复盘清单";
+        using (var session = new ChatSession(local,model,character:role,sharedStorage:shared))
+        {
+            id = session.CurrentConversation.Id;
+            bool valid = true;
+            var action = new ReminderConversation(session,shared,() => valid);
+            session.Draft = "未发送内容";
+            action.Save(ReminderDestination.Draft,"跟进今天的安排");
+            Require(session.Draft.StartsWith("未发送内容") && session.Draft.EndsWith("跟进今天的安排") &&
+                session.History.Count == 0 && model.Calls == 0, "只追加草稿");
+            Reject(() => action.Save(ReminderDestination.Draft,"跟进今天的安排"));
+            string draft = session.Draft;
+            session.Draft = new string('x',4000);
+            Reject(() => action.Save(ReminderDestination.Draft,"y"));
+            session.Draft = draft;
+            action.Save(ReminderDestination.RoleMemory,note);
+            Require(!session.Memory.Notes.Single().IsEnabled(id) && !session.UserProfile.HasContent,"默认不授权");
+            Reject(() => action.Save(ReminderDestination.RoleMemory,note));
+            session.SendAsync("今天聊什么？").GetAwaiter().GetResult();
+            Require(model.Calls == 1 && !model.Request.Contains(note),"无授权不进入请求");
+            action.Save(ReminderDestination.ConversationMemory,note);
+            session.SetUserProfileEnabled(false);
+            action.Save(ReminderDestination.ProfileHabit,habit);
+            action.Save(ReminderDestination.ProfileInterest,"天文摄影");
+            Reject(() => action.Save(ReminderDestination.ProfileHabit,habit));
+            Reject(() => action.Save(ReminderDestination.ProfileHabit,new string('甲',300)));
+            Require(!action.UsesProfile && model.Calls == 1 && session.UserProfile.Habits == habit &&
+                session.UserProfile.Interests == "天文摄影" && !session.UserProfile.Background.Contains(note),"画像独立且不改变授权");
+            session.SendAsync("我的观测代号是什么？").GetAwaiter().GetResult();
+            Require(model.Calls == 2 && model.Request.Contains(note) && !model.Request.Contains(habit),"仅对话授权生效");
+            valid = false;
+            Reject(() => action.Save(ReminderDestination.ConversationMemory,"已失效"));
+            valid = true;
+            session.CreateConversation();
+            Reject(() => action.Save(ReminderDestination.ConversationMemory,"已换会话"));
+            Require(session.Memory.ForConversation(session.CurrentConversation.Id).Count == 0,"新对话隔离");
+            session.SwitchConversation(id);
+        }
+        using (var session = new ChatSession(local,model,character:role,sharedStorage:shared))
+        {
+            Require(session.Memory.ForConversation(id).Single() == note && !session.UsesUserProfile,"重启授权保留");
+            session.Memory.SetEnabled(session.Memory.Notes.Single().Id,id,false);
+            session.SetUserProfileEnabled(true);
+            session.SendAsync("我喜欢在几点复盘？").GetAwaiter().GetResult();
+            Require(model.Request.Contains(habit) && !model.Request.Contains(note),"撤回记忆授权，开启画像");
+            var stale = new ReminderConversation(session,shared,() => true);
+            var updated = shared.LoadUserProfile();
+            updated.Background = "来自其他窗口";
+            shared.SaveUserProfile(updated);
+            Reject(() => stale.Save(ReminderDestination.ProfileBackground,"覆盖"));
+            Require(shared.LoadUserProfile().Background == "来自其他窗口","旧画像保护");
+        }
+        var other = new ChatCharacter("next-role","另一角色");
+        using (var next = new ChatSession(other.OpenStorage(root),model,character:other,sharedStorage:shared))
+            Require(next.UserProfile.Habits == habit && !next.Memory.Notes.Any(),"跨角色仅共享明确保存的画像");
+        Console.WriteLine("PASS 草稿、模拟请求、显式授权与撤回、画像开关、重复与旧数据保护、角色与会话隔离");
     }
 
     private static ReminderEvent Sample(DateTime start)
