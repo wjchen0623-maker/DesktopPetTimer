@@ -31,7 +31,7 @@ internal static class ChatProactivePlanningCheck
         var storage = roleA.OpenStorage(folder);
         storage.SaveHistory(new List<ChatTurn> { new ChatTurn { User = "下次聊摄影。", Assistant = "没问题。", TimeUtc = now.AddHours(-1).ToString("o") } });
         var model = new ControlledModel();
-        string firstText = "最近在流体力学研究中遇到什么有趣的小问题？";
+        string firstText = "在流体力学研究里，你会先验证边界条件还是流速对结果的影响？";
         using (var a = new ChatSession(storage, model, () => now, roleA, shared))
         using (var b = new ChatSession(roleB.OpenStorage(folder), new ControlledModel(), () => now, roleB, shared))
         {

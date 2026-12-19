@@ -156,13 +156,13 @@ internal sealed class ChatBubbleWindow : Window
         Render(kind, focus, null, null);
     }
 
-    internal void DisplayOpening(string text, Action accept, ChatTopicReference material = null, Action rejectTopic = null, Action expire = null)
+    internal void DisplayOpening(string text, Action accept, ChatTopicReference material = null, Action rejectTopic = null, Action expire = null, Action rejectDirection = null)
     {
         expireOpening = expire;
-        Render(ChatBubbleKind.Opening, false, text, accept, material, rejectTopic);
+        Render(ChatBubbleKind.Opening, false, text, accept, material, rejectTopic, rejectDirection);
     }
 
-    private void Render(ChatBubbleKind kind, bool focus, string opening, Action acceptOpening, ChatTopicReference material = null, Action rejectTopic = null)
+    private void Render(ChatBubbleKind kind, bool focus, string opening, Action acceptOpening, ChatTopicReference material = null, Action rejectTopic = null, Action rejectDirection = null)
     {
         if (SidebarOpen) sidebar.Visibility = Visibility.Collapsed;
         Kind = kind;
@@ -242,6 +242,12 @@ internal sealed class ChatBubbleWindow : Window
             AddReminderAction(actions);
             actions.Children.Add(ChatUi.Button("稍后", dismiss));
             if (rejectTopic != null) actions.Children.Add(ChatUi.Button("少聊此类", rejectTopic));
+            if (rejectDirection != null)
+            {
+                var direction = ChatUi.Button("少用此问法", rejectDirection);
+                direction.ToolTip = "下次换一种提问角度；本次收起，不会立即消耗额外模型额度。";
+                actions.Children.Add(direction);
+            }
             content.Children.Add(actions);
         }
         else

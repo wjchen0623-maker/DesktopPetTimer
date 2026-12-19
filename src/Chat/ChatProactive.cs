@@ -85,6 +85,7 @@ internal sealed class ChatProactiveSettings
     public bool PersonalizedOpenings { get; set; }
     public bool AdaptiveTiming { get; set; }
     public bool GentlePacing { get; set; }
+    public int OpeningDepth { get; set; }
     public bool UseRecentConversationForOpenings { get; set; }
     public int IntervalMinutes { get; set; }
     public int DailyLimit { get; set; }
@@ -97,6 +98,7 @@ internal sealed class ChatProactiveSettings
     {
         IntervalMinutes = 45;
         GentlePacing = true;
+        OpeningDepth = ChatOpeningContent.Balanced;
         DailyLimit = 2;
         QuietStartHour = 22;
         QuietEndHour = 8;
@@ -127,6 +129,7 @@ internal sealed class ChatProactiveSettings
     {
         if (IntervalMinutes < 5 || IntervalMinutes > 720) throw new ChatException("主动搭话间隔应为 5–720 分钟。");
         if (DailyLimit < 1 || DailyLimit > 12) throw new ChatException("每天主动搭话请求上限应为 1–12 次。");
+        if (OpeningDepth < ChatOpeningContent.Light || OpeningDepth > ChatOpeningContent.Deep) throw new ChatException("请选择主动搭话的内容深度。");
         if (QuietStartHour < 0 || QuietStartHour > 23 || QuietEndHour < 0 || QuietEndHour > 23)
             throw new ChatException("免打扰的开始和结束小时应为 0–23。");
         if ((CustomTopic ?? "").Length > ChatTopic.CustomLimit) throw new ChatException("自定义话题最多 120 字。");

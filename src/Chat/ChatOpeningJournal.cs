@@ -12,18 +12,33 @@ internal sealed class ChatOpeningEvent
     public string TopicId { get; set; }
     public string SubjectKey { get; set; }
     public int Angle { get; set; }
+    public string DirectionId { get; set; }
     public long ShownUtcTicks { get; set; }
     public string Outcome { get; set; }
     public long OutcomeUtcTicks { get; set; }
     public string TextKey { get; set; }
     public List<string> TextTerms { get; set; }
+    public int FollowUpFeedback { get; set; }
+    public long FollowUpUtcTicks { get; set; }
+}
+
+internal sealed class ChatOpeningPreference
+{
+    public string CharacterId { get; set; }
+    public string ConversationId { get; set; }
+    public string TopicId { get; set; }
+    public string Dimension { get; set; }
+    public string Key { get; set; }
+    public int Score { get; set; }
+    public long UpdatedUtcTicks { get; set; }
 }
 
 internal sealed class ChatOpeningEngagement
 {
     public long LastInteractionUtcTicks { get; set; }
     public List<ChatOpeningEvent> Offers { get; set; }
-    public ChatOpeningEngagement() { Offers = new List<ChatOpeningEvent>(); }
+    public List<ChatOpeningPreference> Preferences { get; set; }
+    public ChatOpeningEngagement() { Offers = new List<ChatOpeningEvent>(); Preferences = new List<ChatOpeningPreference>(); }
 
     internal IList<ChatOpeningEvent> Recent(DateTimeOffset now)
     {
@@ -60,6 +75,30 @@ internal sealed class ChatOpeningEngagement
             now.UtcDateTime.Ticks - item.ShownUtcTicks < TimeSpan.FromHours(48).Ticks);
     }
 
+    internal bool DirectionRejectedRecently(string direction, string role, string conversation, DateTimeOffset now)
+    {
+        return Recent(now).Any(item => item.DirectionId == direction && item.CharacterId == role && item.ConversationId == conversation &&
+            (item.Outcome == "direction-rejected" || item.FollowUpFeedback < 0) &&
+            now.UtcDateTime.Ticks - Math.Max(item.OutcomeUtcTicks, item.FollowUpUtcTicks) < TimeSpan.FromHours(48).Ticks);
+    }
+
+    internal int PreferenceScore(string dimension, string key, string topic, string role, string conversation, DateTimeOffset now)
+    {
+        if (key == null || role == null) return 0;
+        var matches = Preferences.Where(item => item.Dimension == dimension && item.Key == key && item.TopicId == topic &&
+            item.CharacterId == role).ToList();
+        var local = matches.FirstOrDefault(item => item.ConversationId == conversation);
+        var others = matches.Where(item => item.ConversationId != conversation).ToList();
+        return (local == null ? 0 : DecayedScore(local, now)) +
+            (others.Count == 0 ? 0 : (int)Math.Round(others.Average(item => DecayedScore(item, now)) / 2.0));
+    }
+
+    internal static int DecayedScore(ChatOpeningPreference item, DateTimeOffset now)
+    {
+        double days = Math.Max(0, (now.UtcDateTime.Ticks - item.UpdatedUtcTicks) / (double)TimeSpan.TicksPerDay);
+        return Math.Sign(item.Score) * Math.Max(0, Math.Abs(item.Score) - (int)(days / 30));
+    }
+
     internal bool Repeats(string text, DateTimeOffset now)
     {
         string exact = ChatOpeningJournal.TextKey(text);
@@ -87,12 +126,18 @@ internal sealed class ChatOpeningJournal
     internal ChatOpeningEngagement Load()
     {
         var state = storage.Read<ChatOpeningEngagement>(FileName, true) ?? new ChatOpeningEngagement();
+        if (state.Preferences == null) state.Preferences = new List<ChatOpeningPreference>();
         if (state.Offers == null || state.Offers.Count > 128 || state.LastInteractionUtcTicks < 0 ||
             state.Offers.Any(item => item == null || !ChatBackupArchive.IsId(item.Id) || item.ShownUtcTicks <= 0 ||
                 item.OutcomeUtcTicks < 0 || item.Angle < 0 || item.Angle >= ChatOpeningPlanner.Angles.Length ||
+                item.DirectionId != null && !ChatOpeningContent.IsDirection(item.DirectionId) || item.FollowUpFeedback < -1 || item.FollowUpFeedback > 1 ||
                 !ChatTopic.All.Any(topic => topic.Id == item.TopicId) || !ChatBackupArchive.IsId(item.TextKey) ||
                 item.TextTerms == null || item.TextTerms.Count > 160 || item.TextTerms.Any(key => !ChatBackupArchive.IsId(key)) ||
-                !new[] { "pending", "accepted", "later", "rejected", "ignored" }.Contains(item.Outcome)))
+                !new[] { "pending", "accepted", "later", "rejected", "ignored", "direction-rejected" }.Contains(item.Outcome)) ||
+            state.Preferences.Count > 512 || state.Preferences.Any(item => item == null || string.IsNullOrWhiteSpace(item.CharacterId) ||
+                string.IsNullOrWhiteSpace(item.ConversationId) || !ChatTopic.All.Any(topic => topic.Id == item.TopicId) ||
+                (item.Dimension == "direction" ? !ChatOpeningContent.IsDirection(item.Key) : item.Dimension != "subject" || !ChatBackupArchive.IsId(item.Key)) ||
+                item.Score < -8 || item.Score > 8 || item.UpdatedUtcTicks <= 0))
             throw new ChatException("主动搭话反馈记录无法读取。");
         return state;
     }
@@ -103,9 +148,10 @@ internal sealed class ChatOpeningJournal
         {
             var state = Load();
             if (!state.CanOffer(now, settings) || state.Repeats(text, now) ||
-                state.SubjectRecent(plan.SubjectKey, now) || state.RejectedRecently(plan.Topic.Id, now)) return null;
+                state.SubjectRecent(plan.SubjectKey, now) || state.RejectedRecently(plan.Topic.Id, now) ||
+                plan.Direction != null && state.DirectionRejectedRecently(plan.Direction.Id, role, conversation, now)) return null;
             var entry = new ChatOpeningEvent { Id = Guid.NewGuid().ToString("N"), CharacterId = role, ConversationId = conversation,
-                TopicId = plan.Topic.Id, SubjectKey = plan.SubjectKey, Angle = plan.Angle, ShownUtcTicks = now.UtcDateTime.Ticks,
+                TopicId = plan.Topic.Id, SubjectKey = plan.SubjectKey, Angle = plan.Angle, DirectionId = plan.Direction == null ? null : plan.Direction.Id, ShownUtcTicks = now.UtcDateTime.Ticks,
                 Outcome = "pending", TextKey = TextKey(text), TextTerms = TextTerms(text) };
             state.Offers.Add(entry);
             Save(state, now);
@@ -113,7 +159,7 @@ internal sealed class ChatOpeningJournal
         }
     }
 
-    internal void Resolve(string id, string outcome, DateTimeOffset now)
+    internal void Resolve(string id, string outcome, DateTimeOffset now, bool learn = true)
     {
         if (string.IsNullOrEmpty(id)) return;
         using (storage.OpenProactiveJournalLock())
@@ -123,8 +169,45 @@ internal sealed class ChatOpeningJournal
             if (entry == null || entry.Outcome != "pending") return;
             entry.Outcome = outcome; entry.OutcomeUtcTicks = Math.Max(entry.ShownUtcTicks, now.UtcDateTime.Ticks);
             if (outcome == "accepted") state.LastInteractionUtcTicks = Math.Max(state.LastInteractionUtcTicks, entry.OutcomeUtcTicks);
+            if (learn)
+            {
+                if (outcome == "accepted") { Adjust(state, entry, "direction", entry.DirectionId, 1, now); Adjust(state, entry, "subject", entry.SubjectKey, 1, now); }
+                else if (outcome == "direction-rejected") Adjust(state, entry, "direction", entry.DirectionId, -3, now);
+                else if (outcome == "rejected") { Adjust(state, entry, "direction", entry.DirectionId, -2, now); Adjust(state, entry, "subject", entry.SubjectKey, -2, now); }
+            }
             Save(state, now);
         }
+    }
+
+    internal void RecordFollowUp(string id, string role, string conversation, int feedback, DateTimeOffset now)
+    {
+        if (feedback != 1 && feedback != -1) return;
+        using (storage.OpenProactiveJournalLock())
+        {
+            var state = Load();
+            var entry = state.Offers.FirstOrDefault(item => item.Id == id && item.CharacterId == role && item.ConversationId == conversation);
+            if (entry == null || entry.Outcome != "accepted" || entry.FollowUpFeedback != 0 ||
+                now.UtcDateTime.Ticks - entry.OutcomeUtcTicks > TimeSpan.FromMinutes(30).Ticks || now.UtcDateTime.Ticks < entry.OutcomeUtcTicks) return;
+            entry.FollowUpFeedback = feedback; entry.FollowUpUtcTicks = now.UtcDateTime.Ticks;
+            Adjust(state, entry, "direction", entry.DirectionId, feedback * 2, now);
+            Adjust(state, entry, "subject", entry.SubjectKey, feedback > 0 ? 2 : -1, now);
+            Save(state, now);
+        }
+    }
+
+    private static void Adjust(ChatOpeningEngagement state, ChatOpeningEvent entry, string dimension, string key, int delta, DateTimeOffset now)
+    {
+        if (key == null) return;
+        var preference = state.Preferences.FirstOrDefault(item => item.CharacterId == entry.CharacterId && item.ConversationId == entry.ConversationId &&
+            item.TopicId == entry.TopicId && item.Dimension == dimension && item.Key == key);
+        if (preference == null)
+        {
+            preference = new ChatOpeningPreference { CharacterId = entry.CharacterId, ConversationId = entry.ConversationId, TopicId = entry.TopicId,
+                Dimension = dimension, Key = key, UpdatedUtcTicks = now.UtcDateTime.Ticks };
+            state.Preferences.Add(preference);
+        }
+        preference.Score = Math.Max(-8, Math.Min(8, ChatOpeningEngagement.DecayedScore(preference, now) + delta));
+        preference.UpdatedUtcTicks = Math.Max(preference.UpdatedUtcTicks, now.UtcDateTime.Ticks);
     }
 
     internal void ObserveInteraction(DateTimeOffset now)
@@ -140,6 +223,8 @@ internal sealed class ChatOpeningJournal
     private void Save(ChatOpeningEngagement state, DateTimeOffset now)
     {
         state.Offers = state.Recent(now).Take(128).OrderBy(item => item.ShownUtcTicks).ToList();
+        state.Preferences = state.Preferences.Where(item => now.UtcDateTime.Ticks - item.UpdatedUtcTicks < TimeSpan.FromDays(180).Ticks)
+            .OrderByDescending(item => item.UpdatedUtcTicks).Take(512).ToList();
         storage.Write(FileName, ChatStorage.Json().Serialize(state));
     }
 

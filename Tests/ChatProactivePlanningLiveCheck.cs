@@ -24,6 +24,7 @@ internal static class ChatProactivePlanningLiveCheck
         var settings = new ChatSettings { ServiceUrl = configured.ServiceUrl, Model = configured.Model, ApiKey = configured.ApiKey,
             TimeoutSeconds = Math.Max(configured.TimeoutSeconds, 60), HistoryRounds = 20, StreamReplies = false };
         settings.Proactive.Enabled = true; settings.Proactive.PersonalizedOpenings = true; settings.Proactive.UseRecentConversationForOpenings = true;
+        settings.Proactive.OpeningDepth = ChatOpeningContent.Deep;
         settings.Proactive.IntervalMinutes = 5; settings.Proactive.DailyLimit = 2; settings.Proactive.QuietStartHour = 23; settings.Proactive.QuietEndHour = 8;
         settings.Proactive.Topics = new[] { "study", "interests" };
         shared.SaveSettings(settings);
@@ -38,10 +39,11 @@ internal static class ChatProactivePlanningLiveCheck
             session.PublicMemory.Save(null, "我喜欢观测星空", true, new string[0]);
             session.PublicMemory.Save(null, "我喜欢极限攀岩", false, new[] { "other-role" });
             var first = session.PlanOpening(settings.Proactive, null);
-            Require(first != null && first.Subject != null, "Local planner chooses a concrete authorized subject");
+            Require(first != null && first.Subject != null && first.Direction.Depth == ChatOpeningContent.Deep, "Local planner chooses a concrete authorized subject and deep angle");
             string text1 = await session.GenerateOpeningAsync(first.Topic, CancellationToken.None, plan: first);
             Require(OpeningMatches(first, text1), "Real opener is relevant to the chosen research or interest topic");
-            Console.WriteLine("First (" + first.Topic.Id + " / " + first.Subject + " / " + first.Source + "): " + text1);
+            Console.WriteLine("First (" + first.Topic.Id + " / " + first.Subject + " / " + first.Source + " / " + first.Direction.Label + ", fallback=" +
+                (text1 == first.Direction.BackupQuestion.Replace("{0}", first.Subject)) + "): " + text1);
             if (Environment.GetEnvironmentVariable("DESKTOPPET_PROACTIVE_FIRST_ONLY") == "1")
             {
                 Require(first.Topic.Id != "study" || !text1.Contains("摄影"), "Research opening does not include an off-topic photography alternative");
@@ -57,7 +59,8 @@ internal static class ChatProactivePlanningLiveCheck
                 "Persisted feedback rotates the category and concrete subject");
             string text2 = await session.GenerateOpeningAsync(second.Topic, CancellationToken.None, plan: second);
             Require(OpeningMatches(second, text2) && text2 != text1, "Second real opener is relevant and distinct");
-            Console.WriteLine("Second (" + second.Topic.Id + " / " + second.Subject + " / " + second.Source + "): " + text2);
+            Console.WriteLine("Second (" + second.Topic.Id + " / " + second.Subject + " / " + second.Source + " / " + second.Direction.Label + ", fallback=" +
+                (text2 == second.Direction.BackupQuestion.Replace("{0}", second.Subject)) + "): " + text2);
             string secondOffer = session.RecordOpeningShown(second, text2);
             Require(secondOffer != null, "Second novel opener passes the display gate");
             session.RecordOpeningOutcome(secondOffer, "later");

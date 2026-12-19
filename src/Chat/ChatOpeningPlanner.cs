@@ -8,7 +8,8 @@ internal sealed class ChatOpeningPlan
     internal ChatTopic Topic;
     internal string Subject, SubjectKey, Source, Query;
     internal int Angle, Score;
-    internal string AngleGuide { get { return ChatOpeningPlanner.Angles[Angle]; } }
+    internal ChatOpeningDirection Direction;
+    internal string AngleGuide { get { return Direction == null ? ChatOpeningPlanner.Angles[Angle] : Direction.Label + "。 " + Direction.Guide + " " + ChatOpeningContent.DomainFocus(this); } }
 }
 
 internal static class ChatOpeningPlanner
@@ -97,7 +98,7 @@ internal static class ChatOpeningPlanner
 
     internal static ChatOpeningPlan Choose(ChatProactiveSettings settings, string previous, ChatOpeningEngagement engagement,
         DateTimeOffset now, IDictionary<string, int> feedback, Func<ChatTopic, ChatKnowledgeSelection> knowledge,
-        IList<string> recentUsers, bool automatic)
+        IList<string> recentUsers, bool automatic, string role = null, string conversation = null)
     {
         var selected = ChatTopic.All.Where(topic => settings.Includes(topic.Id) &&
             (!automatic || !engagement.RejectedRecently(topic.Id, now))).ToList();
@@ -122,6 +123,9 @@ internal static class ChatOpeningPlanner
             }
             if (settings.UseRecentConversationForOpenings && recentUsers != null)
                 AddSignals(candidates, topic, settings, recentUsers, null, "近期聊天", 3, engagement, now);
+            if (settings.PersonalizedOpenings)
+                foreach (var candidate in candidates)
+                    candidate.Score += engagement.PreferenceScore("subject", candidate.SubjectKey, topic.Id, role, conversation, now) * 2;
             var plan = candidates.OrderByDescending(item => item.Score).ThenBy(item => item.Subject, StringComparer.Ordinal).FirstOrDefault() ??
                 new ChatOpeningPlan { Topic = topic, Source = "已选话题", Query = SearchQuery(topic, settings), Score = 0 };
             int score;
@@ -132,7 +136,8 @@ internal static class ChatOpeningPlanner
                 plan.Angle = (recent[0].Angle + 1) % Angles.Length;
                 plan.Score -= Math.Min(3, recent.Count);
             }
-            plans.Add(plan);
+            plan.Direction = ChatOpeningContent.Pick(plan, settings, engagement, now, role, conversation, automatic);
+            if (plan.Direction != null) plans.Add(plan);
         }
         return plans.OrderByDescending(plan => plan.Score).ThenByDescending(plan => plan.Topic == next)
             .ThenBy(plan => Array.IndexOf(ChatTopic.All.ToArray(), plan.Topic)).FirstOrDefault();

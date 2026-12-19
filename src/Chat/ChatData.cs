@@ -108,6 +108,7 @@ internal sealed class ChatTurn
     public ChatTopicReference TopicMaterial { get; set; }
     public List<string> PublicMemoryKeys { get; set; }
     public List<string> ProfileMemoryKeys { get; set; }
+    public string ProactiveOfferId { get; set; }
     internal bool IncludedInModelHistory { get { return !LocalOnlyOpening && TopicMaterial == null; } }
     internal ChatTurn Snapshot() { return (ChatTurn)MemberwiseClone(); }
 }

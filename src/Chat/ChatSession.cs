@@ -872,7 +872,7 @@ internal sealed class ChatSession : IDisposable
             var recent = settings.UseRecentConversationForOpenings ? AuthorizedHistory().Where(turn => turn.IncludedInModelHistory && !turn.IsOpening)
                 .Reverse().Take(2).Select(turn => LimitContext(turn.User)).ToList() : null;
             return ChatOpeningPlanner.Choose(settings, previous, engagement, Now, feedback,
-                topic => PreviewKnowledge(ChatOpeningPlanner.SearchQuery(topic, settings), false), recent, automatic);
+                topic => PreviewKnowledge(ChatOpeningPlanner.SearchQuery(topic, settings), false), recent, automatic, Character.Id, CurrentConversation.Id);
         }
         catch (ChatException) { return null; }
         catch (IOException) { return null; }
@@ -898,7 +898,27 @@ internal sealed class ChatSession : IDisposable
 
     internal void RecordOpeningOutcome(string id, string outcome)
     {
-        try { openingJournal.Resolve(id, outcome, Now); }
+        try { openingJournal.Resolve(id, outcome, Now, Settings.Proactive.PersonalizedOpenings); }
+        catch (ChatException) { }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private void RecordOpeningFollowUp(string text, DateTimeOffset time)
+    {
+        if (!Settings.Proactive.PersonalizedOpenings || string.IsNullOrWhiteSpace(text)) return;
+        var opener = history.AsEnumerable().Reverse().FirstOrDefault(turn => turn.IsOpening);
+        DateTimeOffset shown;
+        if (opener == null || string.IsNullOrEmpty(opener.ProactiveOfferId) ||
+            !DateTimeOffset.TryParse(opener.TimeUtc, out shown) || time < shown || time - shown > TimeSpan.FromMinutes(30) ||
+            history.Count - history.IndexOf(opener) > 3) return;
+        string clean = ChatPersonalFact.Clean(text);
+        bool negative = new[] { "这个话题没意思", "不想聊这个", "这个问法太简单", "问题太笼统", "换个角度", "换个话题", "别聊这个" }.Any(clean.Contains);
+        bool substantive = clean.Length >= 4 && !new[] { "不知道", "不太清楚", "好的好的", "谢谢你", "哈哈哈哈", "算了吧", "明白了", "我知道了", "谢谢你的分享", "嗯嗯谢谢", "好的谢谢", "那好吧", "原来如此" }.Contains(clean) ||
+            new[] { "为什么", "怎么说", "举个例子" }.Contains(clean);
+        int feedback = negative ? -1 : substantive ? 1 : 0;
+        if (feedback == 0) return;
+        try { openingJournal.RecordFollowUp(opener.ProactiveOfferId, Character.Id, CurrentConversation.Id, feedback, time); }
         catch (ChatException) { }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
@@ -1044,6 +1064,9 @@ internal sealed class ChatSession : IDisposable
                         settings.Proactive.PersonalizedOpenings && !Settings.Proactive.PersonalizedOpenings ||
                         settings.Proactive.UseRecentConversationForOpenings && !Settings.Proactive.UseRecentConversationForOpenings ||
                         openingJournal.Load().Repeats(text, Now)) return null;
+                    string improved = ChatOpeningContent.Improve(text, plan);
+                    if (improved != text && openingJournal.Load().Repeats(improved, Now)) return null;
+                    text = improved;
                     if (publicKeys.Count > 0 || profileKeys.Count > 0 || selected.Any(note => note.PublicMemoryKey == null))
                     {
                         var current = PreviewKnowledge(plan.Query, false);
@@ -1066,10 +1089,10 @@ internal sealed class ChatSession : IDisposable
         catch (UnauthorizedAccessException) { return null; }
     }
 
-    internal void AcceptOpening(string text, bool localOnly = false, ChatTopicReference material = null)
+    internal void AcceptOpening(string text, bool localOnly = false, ChatTopicReference material = null, string offerId = null)
     {
         if (disposed || Busy || string.IsNullOrWhiteSpace(text)) return;
-        SaveTurn(new ChatTurn { User = "", Assistant = text, IsOpening = true, LocalOnlyOpening = localOnly, TopicMaterial = material,
+        SaveTurn(new ChatTurn { User = "", Assistant = text, IsOpening = true, LocalOnlyOpening = localOnly, TopicMaterial = material, ProactiveOfferId = offerId,
             TimeUtc = Now.ToUniversalTime().ToString("o"), PublicMemoryKeys = publicOpeningText == text && publicOpeningConversation == CurrentConversation.Id ? publicOpeningKeys : null,
             ProfileMemoryKeys = publicOpeningText == text && publicOpeningConversation == CurrentConversation.Id ? profileOpeningKeys : null });
         publicOpeningText = publicOpeningConversation = null; publicOpeningKeys = profileOpeningKeys = null;
@@ -1136,8 +1159,14 @@ internal sealed class ChatSession : IDisposable
             Draft = text; DraftStickerId = stickerId; Notify(); return;
         }
         DateTimeOffset sentAt = utcNow().ToUniversalTime();
-        if (webRequestId == null) ObserveOpeningInteraction(sentAt);
-        var knowledge = PreviewKnowledge(text);
+        if (webRequestId == null) { ObserveOpeningInteraction(sentAt); RecordOpeningFollowUp(text, sentAt); }
+        bool wantsOpening = string.IsNullOrEmpty(stickerId) && ChatTopic.IsOpeningRequest(text);
+        var requested = wantsOpening ? ChatTopic.RequestedTopic(text) : null;
+        var openingSettings = settings.Proactive.Snapshot();
+        if (requested != null) openingSettings.Topics = new[] { requested.Id };
+        var manualPlan = wantsOpening ? PlanOpening(openingSettings, previousRequestedTopic, false) : null;
+        var topic = wantsOpening ? requested ?? (manualPlan == null ? ChatTopic.Next(settings.Proactive, previousRequestedTopic) : manualPlan.Topic) : null;
+        var knowledge = PreviewKnowledge(manualPlan == null ? text : manualPlan.Query);
         var authorizedHistory = knowledge.AuthorizedHistory;
         var retrieval = knowledge.Memory;
         var memories = retrieval.SelectedNotes.Where(note => note.PublicMemoryKey == null).Select(note => note.Text).ToList();
@@ -1145,8 +1174,6 @@ internal sealed class ChatSession : IDisposable
         var publicKeys = new HashSet<string>(publicNotes.Select(note => note.PublicMemoryKey), StringComparer.Ordinal);
         var profileKeys = new HashSet<string>(knowledge.SelectedProfile.Select(line => line.Key), StringComparer.Ordinal);
         var profile = knowledge.Profile;
-        bool wantsOpening = string.IsNullOrEmpty(stickerId) && ChatTopic.IsOpeningRequest(text);
-        var topic = wantsOpening ? ChatTopic.RequestedTopic(text) ?? ChooseOpeningTopic(settings.Proactive, previousRequestedTopic) : null;
         var material = webRequestId == null ? FindTopicMaterial(topic) : null;
         var continuation = wantsOpening || webRequestId != null ? null : ActiveTopicMaterial(settings);
         int current = ++generation;
@@ -1172,7 +1199,7 @@ internal sealed class ChatSession : IDisposable
                     foreach (string key in prior.ProfileMemoryKeys) profileKeys.Add(key);
             }
             var messages = ChatContext.Build(settings, authorizedHistory, text, sentAt, TimeZoneInfo.Local, memories, Stickers, stickerId, profile, Character.IdentityPrompt, topic, material, continuation,
-                summary, publicNotes.Select(note => note.Text).ToList(), publicKeys, profileKeys);
+                summary, publicNotes.Select(note => note.Text).ToList(), publicKeys, profileKeys, manualPlan);
             var streaming = model as IStreamingChatModelClient;
             Task<string> request;
             if (settings.StreamReplies && streaming != null)

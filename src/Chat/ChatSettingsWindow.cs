@@ -12,7 +12,7 @@ internal sealed class ChatSettingsWindow : Window
 {
     private readonly TextBox address, modelName, persona, rounds, hideSeconds, timeout;
     private readonly PasswordBox key;
-    private readonly ComboBox mode, availableModels;
+    private readonly ComboBox mode, availableModels, openingDepth;
     private readonly TextBlock status;
     private readonly ChatSettingsTabs tabs;
     private readonly Button fetch, test;
@@ -175,28 +175,49 @@ internal sealed class ChatSettingsWindow : Window
         NumberInputKeys.Step(quietEnd, 0, 23);
         quietStart.ToolTip = quietEnd.ToolTip = "按本地时间设置，填 0–23 时，起止相同时关闭免打扰。";
         proactiveOptions.Children.Add(frequency);
-        Divider(proactiveOptions);
+        Divider(proactiveOptions, true);
         var preferences = Columns(2, 208);
         var context = new StackPanel();
         var reminders = new StackPanel();
         preferences.Children.Add(context);
         preferences.Children.Add(reminders);
         proactiveOptions.Children.Add(preferences);
-        AddHeading(context, "个性化搭话");
+        context.Children.Add(new TextBlock { Text = "个性化搭话", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 2, 0, 3) });
         personalizedOpenings = Option(context, "参考已授权画像、记忆与反馈", proactive.PersonalizedOpenings);
         adaptiveTiming = Option(context, "按近 28 天聊天时段搭话", proactive.AdaptiveTiming);
         recentOpenings = Option(context, "参考本会话最近两轮聊天", proactive.UseRecentConversationForOpenings);
         gentlePacing = Option(context, "根据回应自动降低打扰频率", proactive.GentlePacing);
         gentlePacing.ToolTip = "接受或主动聊天后重新计时；连续稍后、忽略或拒绝时加长等待，跨角色和重启生效。";
-        AddHeading(reminders, "日程话题");
+        reminders.Children.Add(new TextBlock { Text = "日程话题", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 2, 0, 3) });
         reminderTopics = Option(reminders, "允许聊天提到临近的日程", settings.ReminderTopics);
         reminderTopics.ToolTip = "在事件临近且未确认时邀请你聊聊这件事。";
         System.Windows.Automation.AutomationProperties.SetName(reminderTopics, "允许聊天提到日程");
         historyTopics = Option(reminders, "回访昨天未确认完成的日程", settings.ReminderHistoryTopics);
         modelGreetings = Option(reminders, "为已授权日程生成 AI 问候", settings.ReminderModelGreetings);
         modelGreetings.ToolTip = "只为单独授权的日程发送标题、时段和询问类型。日程问候仅在本地回看，不随普通聊天发送。";
-        Divider(proactiveOptions);
-        AddHeading(proactiveOptions, "话题偏好");
+        Divider(proactiveOptions, true);
+        openingDepth = new ComboBox { ItemsSource = new[] { "轻松易答", "均衡（默认）", "进一步探讨" },
+            SelectedIndex = proactive.OpeningDepth, Width = 114 };
+        System.Windows.Automation.AutomationProperties.SetName(openingDepth, "主动搭话内容深度");
+        openingDepth.ToolTip = "选择话题深入程度；进一步探讨会优先机制、证据和观点比较。";
+        var depthChoice = new StackPanel { Orientation = Orientation.Horizontal };
+        depthChoice.Children.Add(new TextBlock { Text = "深度", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
+        depthChoice.Children.Add(openingDepth);
+        var previewButton = ChatUi.Button("预览搭话", delegate
+        {
+            try
+            {
+                var draft = ReadProactive();
+                draft.Validate(reminderTopics.IsChecked == true || historyTopics.IsChecked == true);
+                var plan = activeSession.PlanOpening(draft, null);
+                string preview = plan == null ? "当前会话暂停，或暂时没有适合的已选话题。" :
+                    plan.Topic.Label + " · " + (plan.Subject ?? "自然开场") + "\n依据：" + plan.Source + "\n角度：" + plan.AngleGuide;
+                DialogTheme.Message(this, "下一次普通搭话预览", preview);
+            }
+            catch (ChatException error) { status.Text = error.Message; }
+        });
+        previewButton.ToolTip = "本机预览下一次普通搭话主题，不调用模型。";
+        AddHeading(proactiveOptions, "话题偏好", depthChoice, previewButton);
         var topics = Columns(3, 140);
         foreach (var topic in ChatTopic.All)
         {
@@ -206,21 +227,11 @@ internal sealed class ChatSettingsWindow : Window
         proactiveOptions.Children.Add(topics);
         customTopic = Field("自定义话题内容", proactive.CustomTopic);
         customTopic.MaxLength = ChatTopic.CustomLimit;
-        Row(proactiveOptions, "话题内容", customTopic);
-        var openingPreview = ChatUi.Hint("");
-        proactiveOptions.Children.Add(ChatUi.Button("预览下一次普通搭话", delegate
-        {
-            try
-            {
-                var draft = ReadProactive();
-                draft.Validate(reminderTopics.IsChecked == true || historyTopics.IsChecked == true);
-                var plan = activeSession.PlanOpening(draft, null);
-                openingPreview.Text = plan == null ? "当前会话暂停，或暂时没有适合的已选话题。" :
-                    plan.Topic.Label + " · " + (plan.Subject ?? "自然开场") + "\n依据：" + plan.Source + "\n" + plan.AngleGuide;
-            }
-            catch (ChatException error) { openingPreview.Text = error.Message; }
-        }));
-        proactiveOptions.Children.Add(openingPreview);
+        var customRow = Row(proactiveOptions, "话题内容", customTopic);
+        var customChoice = proactiveTopics[ChatTopic.CustomId];
+        customRow.Visibility = customChoice.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        customChoice.Checked += delegate { customRow.Visibility = Visibility.Visible; };
+        customChoice.Unchecked += delegate { customRow.Visibility = Visibility.Collapsed; };
         Closed += delegate { closed = true; if (operation != null) operation.Cancel(); };
     }
 
@@ -245,9 +256,9 @@ internal sealed class ChatSettingsWindow : Window
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
     }
 
-    private static void Divider(Panel panel)
+    private static void Divider(Panel panel, bool compact = false)
     {
-        var line = new Border { Height = 1, Margin = new Thickness(0, 11, 0, 6) };
+        var line = new Border { Height = 1, Margin = new Thickness(0, compact ? 6 : 11, 0, compact ? 4 : 6) };
         line.SetResourceReference(Border.BackgroundProperty, "Outline");
         panel.Children.Add(line);
     }
@@ -262,7 +273,7 @@ internal sealed class ChatSettingsWindow : Window
     private static CheckBox Option(Panel parent, string label, bool value)
     {
         var option = new CheckBox { Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap },
-            IsChecked = value, FontSize = 13, Margin = new Thickness(0, 3, 4, 3) };
+            IsChecked = value, FontSize = 13, Margin = new Thickness(0, 2, 4, 2) };
         System.Windows.Automation.AutomationProperties.SetName(option, label);
         parent.Children.Add(option);
         return option;
@@ -274,7 +285,7 @@ internal sealed class ChatSettingsWindow : Window
             Margin = new Thickness(0, 0, 0, 3) }, actions);
     }
 
-    private static void Row(Panel panel, string label, FrameworkElement field, params FrameworkElement[] actions)
+    private static DockPanel Row(Panel panel, string label, FrameworkElement field, params FrameworkElement[] actions)
     {
         var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
         if (label != null) row.Children.Add(new TextBlock { Text = label, Width = 90, VerticalAlignment = VerticalAlignment.Center });
@@ -287,6 +298,7 @@ internal sealed class ChatSettingsWindow : Window
         }
         row.Children.Add(field);
         panel.Children.Add(row);
+        return row;
     }
 
     private static TextBox Field(string label, string value)
@@ -374,6 +386,7 @@ internal sealed class ChatSettingsWindow : Window
         return new ChatProactiveSettings { Enabled = proactiveEnabled.IsChecked == true, PersonalizedOpenings = personalizedOpenings.IsChecked == true, IntervalMinutes = interval, DailyLimit = limit,
             AdaptiveTiming = adaptiveTiming.IsChecked == true, UseRecentConversationForOpenings = recentOpenings.IsChecked == true,
             GentlePacing = gentlePacing.IsChecked == true,
+            OpeningDepth = openingDepth.SelectedIndex,
             QuietStartHour = start, QuietEndHour = end, CustomTopic = customTopic.Text.Trim(),
             Topics = proactiveTopics.Where(item => item.Value.IsChecked == true).Select(item => item.Key).ToArray() };
     }

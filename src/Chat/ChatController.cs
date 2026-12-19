@@ -314,7 +314,7 @@ internal sealed class ChatController : IDisposable
         EnsureBubble();
         bubble.FollowReminder = FollowAction(bubble,hint,conversation);
         bubble.DisplayOpening(text, AcceptOpening, openingMaterial,
-            hint == null ? (Action)RejectTopic : null, ExpireOpening);
+            hint == null ? (Action)RejectTopic : null, ExpireOpening, hint == null ? (Action)RejectDirection : null);
         OwnedWindowLayers.SyncChildren(pet, anchor().Topmost);
     }
 
@@ -363,6 +363,7 @@ internal sealed class ChatController : IDisposable
         if (openingHint != null && !CanShowHint(openingHint, openingConversation)) { CloseOpening(); return; }
         // 授权模型生成问候不等同于授权之后的聊天反复发送日程。后续资料由用户自行选择。
         var hint = openingHint;
+        string offerId = openingOfferId;
         if (openingHint == null)
         {
             if (session.CurrentOptions.BlockOrdinaryOpenings) { CloseOpening(); return; }
@@ -374,7 +375,7 @@ internal sealed class ChatController : IDisposable
         var material = openingMaterial;
         CloseOpening();
         ClearReminderLink();
-        session.AcceptOpening(text, hint != null, material);
+        session.AcceptOpening(text, hint != null, material, offerId);
         if (hint != null && session.History.Count > 0)
         {
             reminderTurn = session.History[session.History.Count - 1];
@@ -389,6 +390,13 @@ internal sealed class ChatController : IDisposable
         if (opening == null || openingHint != null) return;
         session.RecordTopicFeedback(previousTopic, false);
         CloseOpening("rejected");
+        DeferOpening(2);
+    }
+
+    private void RejectDirection()
+    {
+        if (opening == null || openingHint != null) return;
+        CloseOpening("direction-rejected");
         DeferOpening(2);
     }
 
