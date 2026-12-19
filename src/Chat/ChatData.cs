@@ -169,6 +169,17 @@ internal sealed class ChatStorage
     internal ChatTopicLibrary OpenTopicLibrary() { return new ChatTopicLibrary(Path.Combine(root, "topic-library")); }
     internal ChatStorage OpenCharacterStorage(ChatCharacter character) { return character.OpenStorage(root); }
 
+    internal void ObserveChatActivity(DateTimeOffset localTime)
+    {
+        Directory.CreateDirectory(root);
+        using (new FileStream(Path.Combine(root, "chat-activity.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
+        {
+            var habit = Read<ChatActivityHabit>("chat-activity.json", true) ?? new ChatActivityHabit();
+            habit.Observe(localTime);
+            Write("chat-activity.json", Json().Serialize(habit));
+        }
+    }
+
     internal FileStream OpenBackupLock()
     {
         Directory.CreateDirectory(root);

@@ -32,12 +32,12 @@
         <div class="stage-header"><span class="number">P2</span><h3>长期记忆</h3><span class="badge done">框架已验证</span></div>
         <p>让重要内容能够跨越数百至上千轮对话被重新检索。</p>
         <ul><li>候选记忆提取、用户确认、去重、更新及删除。</li><li>基于当前消息的相关性检索和上下文预算。</li><li>会话授权、重启持久化、长期历史验证。</li></ul>
-        <div class="record">基础候选、确认、忽略、修改与相关性检索已接入（Git 6f5e462）。第二轮增加模型增量语义提取、滚动摘要、用户审核、会话授权、自动分析限频及清空失效机制。聊天、时间及日程专项通过。</div>
+        <div class="record">基础候选、确认、忽略、修改与相关性检索已接入（Git 6f5e462）。第二轮增加模型增量语义提取、滚动摘要、用户审核、会话授权、自动分析限频及清空失效机制（Git 2872302）。聊天、时间及日程专项通过。</div>
       </article>
       <article class="stage" id="p3">
-        <div class="stage-header"><span class="number">P3</span><h3>用户画像与主动搭话智能</h3><span class="badge working">第二轮细化中</span></div>
+        <div class="stage-header"><span class="number">P3</span><h3>用户画像与主动搭话智能</h3><span class="badge done">二轮已验证</span></div>
         <ul><li>基础画像候选及用户编辑。</li><li>结合已授权画像、近期历史与兴趣选择话题。</li><li>话题反馈、自然语言开题、空闲时机改进。</li></ul>
-        <div class="record">已接入画像候选补充、独立的个性化搭话授权、兴趣关键词选题、接受邀请的持久反馈及更多明确开题表达。聊天与日程聊天检查通过。Git 2d575bb。长期习惯推断仍待进一步细化。</div>
+        <div class="record">画像候选、个性化授权、选题及接受反馈已接入（Git 2d575bb）。第二轮增加 28 天本机时段统计、单次有界延后、明确的「少聊此类」反馈，以及单独授权的最近两轮普通聊天参考。聊天、时间及日程检查通过。</div>
       </article>
       <article class="stage" id="p4">
         <div class="stage-header"><span class="number">P4</span><h3>记录查看与表情包</h3><span class="badge done">框架已验证</span></div>
@@ -45,7 +45,7 @@
         <div class="record">完整窗口已支持旧记录每页 100 轮、日期/关键词筛选。角色可用自己的 Q 版图或通过 chatStickers 声明表情语义映射。聊天和角色包检查通过。Git dd8603b。表情美术数量可持续扩充。</div>
       </article>
       <article class="stage" id="p5">
-        <div class="stage-header"><span class="number">P5</span><h3>外部生活素材</h3><span class="badge done">导入框架已验证</span></div>
+        <div class="stage-header"><span class="number">P5</span><h3>外部生活素材</h3><span class="badge working">订阅接入细化中</span></div>
         <ul><li>统一来源发现、导入、去重、权限及停用框架。</li><li>平台授权与实际数据接入，如 QQ 空间。</li></ul>
         <div class="record">已增加版本化 JSON 素材包、独立来源列表、手动启停；同来源稳定条目 ID 重复导入可去重。ChatCheck 通过。Git 798af78。平台采集需选择授权数据源后联调。</div>
       </article>

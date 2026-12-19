@@ -148,12 +148,12 @@ internal sealed class ChatBubbleWindow : Window
         Render(kind, focus, null, null);
     }
 
-    internal void DisplayOpening(string text, Action accept, ChatTopicReference material = null)
+    internal void DisplayOpening(string text, Action accept, ChatTopicReference material = null, Action rejectTopic = null)
     {
-        Render(ChatBubbleKind.Opening, false, text, accept, material);
+        Render(ChatBubbleKind.Opening, false, text, accept, material, rejectTopic);
     }
 
-    private void Render(ChatBubbleKind kind, bool focus, string opening, Action acceptOpening, ChatTopicReference material = null)
+    private void Render(ChatBubbleKind kind, bool focus, string opening, Action acceptOpening, ChatTopicReference material = null, Action rejectTopic = null)
     {
         if (SidebarOpen) sidebar.Visibility = Visibility.Collapsed;
         Kind = kind;
@@ -228,6 +228,7 @@ internal sealed class ChatBubbleWindow : Window
             accept.ToolTip = "接受后写入「" + session.CurrentConversation.Title + "」";
             actions.Children.Add(accept);
             actions.Children.Add(ChatUi.Button("稍后", dismiss));
+            if (rejectTopic != null) actions.Children.Add(ChatUi.Button("少聊此类", rejectTopic));
             content.Children.Add(actions);
         }
         else

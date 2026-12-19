@@ -33,6 +33,7 @@ internal sealed class ChatController : IDisposable
     private CancellationTokenSource openingRequest;
     private string opening, previousTopic;
     private int proactiveMinutes;
+    private bool habitDeferred;
     internal bool? VisibleChatMode { get { return visible && !alertActive ? useFull : (bool?)null; } }
     internal bool BackupBusy { get { return session.BackupBusy; } }
     internal bool IsPreparingOpening { get { return openingRequest != null; } }
@@ -161,6 +162,7 @@ internal sealed class ChatController : IDisposable
     private void DeferOpening(int intervals = 1)
     {
         nextOpening = session.Now.AddMinutes(session.Settings.Proactive.IntervalMinutes * intervals);
+        habitDeferred = false;
     }
 
     private void SyncMemoryTimer()
@@ -196,11 +198,18 @@ internal sealed class ChatController : IDisposable
         if (availability != ProactiveAvailability.Ready) return;
         var config = session.Settings.Proactive;
         if (session.Now < nextOpening || config.IsQuiet(session.Now.ToLocalTime().Hour)) return;
-        DeferOpening();
         var settingsNow = session.Settings;
         ReminderChatHint hint = hintProvider == null || session.CurrentOptions.BlockReminderOpenings ||
             (!settingsNow.ReminderTopics && !settingsNow.ReminderHistoryTopics) ? null :
             hintProvider(settingsNow.ReminderTopics, settingsNow.ReminderHistoryTopics);
+        int habitDelay = hint == null && !habitDeferred ? session.AdaptiveOpeningDelay() : 0;
+        if (habitDelay > 0)
+        {
+            nextOpening = session.Now.AddMinutes(habitDelay);
+            habitDeferred = true;
+            return;
+        }
+        DeferOpening();
         if (hint != null && (claimHint == null || !claimHint(hint))) return;
         var topic = hint == null ? session.ChooseOpeningTopic(config, previousTopic) : null;
         if (hint == null && topic == null) return;
@@ -235,7 +244,8 @@ internal sealed class ChatController : IDisposable
         openingConversation = conversation;
         opening = text;
         EnsureBubble();
-        bubble.DisplayOpening(text, AcceptOpening, openingMaterial);
+        bubble.DisplayOpening(text, AcceptOpening, openingMaterial,
+            hint == null && config.PersonalizedOpenings ? (Action)RejectTopic : null);
         OwnedWindowLayers.SyncChildren(pet, anchor().Topmost);
     }
 
@@ -251,11 +261,20 @@ internal sealed class ChatController : IDisposable
         if (text == null || !session.Settings.Proactive.Enabled) return;
         if (openingHint != null && !CanShowHint(openingHint, openingConversation)) { CloseOpening(); return; }
         bool localOnly = openingHint != null && !(openingHint.AllowModel && session.Settings.ReminderModelGreetings);
-        if (openingHint == null) session.RecordAcceptedTopic(previousTopic);
+        if (openingHint == null) session.RecordTopicFeedback(previousTopic, true);
+        session.RecordChatActivity(session.Now);
         var material = openingMaterial;
         CloseOpening();
         session.AcceptOpening(text, localOnly, material);
         Open();
+    }
+
+    private void RejectTopic()
+    {
+        if (opening == null || openingHint != null) return;
+        session.RecordTopicFeedback(previousTopic, false);
+        CloseOpening();
+        DeferOpening(2);
     }
 
     private void CloseOpening()

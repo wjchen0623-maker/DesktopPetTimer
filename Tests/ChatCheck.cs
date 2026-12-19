@@ -50,6 +50,7 @@ internal static class ChatCheck
             TestRetrievedMemory();
             Await(TestMemoryAnalysis());
             TestPersonalizedTopics();
+            TestAdaptiveHabits();
             TestKnowledgeTransfer();
             Await(TestGroupAndStreaming());
             Await(TestWebOutbox());
@@ -783,6 +784,21 @@ internal static class ChatCheck
             Require(second.Memory.Notes.Count == 1 && second.Memory.ForConversation("default").Count == 0, "Imported memory is not automatically authorized");
         }
         Console.WriteLine("PASS role knowledge package, profile merge, persona, idempotence and memory consent");
+    }
+
+    static void TestAdaptiveHabits()
+    {
+        var habit = new ChatActivityHabit();
+        var now = new DateTimeOffset(2026, 6, 14, 20, 0, 0, TimeSpan.FromHours(8));
+        habit.Observe(now.AddDays(-2));
+        Require(habit.SuggestedDelay(now.AddHours(-8)) == 0, "Sparse usage does not alter proactive timing");
+        habit.Observe(now.AddDays(-1)); habit.Observe(now);
+        Require(habit.SuggestedDelay(now) == 0 && habit.SuggestedDelay(now.AddHours(-8)) == 30, "Repeated activity buckets identify a low-interest period with bounded deferral");
+        var settings = Config(); settings.Proactive.Topics = new[] { "life", "gossip" };
+        Require(ChatTopic.Personalized(settings.Proactive, null, "", new Dictionary<string, int> { { "life", -3 } }).Id == "gossip", "Explicit negative feedback reduces a category's priority");
+        var prompt = ChatContext.BuildOpening(settings, ChatTopic.All[1], recent: new[] { "经授权的近期对话" });
+        Require(prompt[0].content.Contains("经授权的近期对话"), "Recent conversation context can be included explicitly");
+        Console.WriteLine("PASS bounded activity habits, explicit negative feedback and recent opening context");
     }
 
     static void TestPersonalizedTopics()

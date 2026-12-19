@@ -16,6 +16,7 @@ internal sealed class ChatSettingsWindow : Window
     private readonly ChatSettingsTabs tabs;
     private readonly Button fetch, test;
     private readonly CheckBox proactiveEnabled, defaultUseProfile, personalizedOpenings;
+    private readonly CheckBox adaptiveTiming, recentOpenings;
     private readonly CheckBox reminderTopics, historyTopics, modelGreetings;
     private readonly CheckBox streamReplies;
     private readonly Dictionary<string, CheckBox> proactiveTopics = new Dictionary<string, CheckBox>();
@@ -128,6 +129,10 @@ internal sealed class ChatSettingsWindow : Window
         proactiveOptions.Children.Add(proactiveEnabled);
         personalizedOpenings = new CheckBox { Content = "结合已授权画像、记忆及搭话反馈", IsChecked = proactive.PersonalizedOpenings };
         proactiveOptions.Children.Add(personalizedOpenings);
+        adaptiveTiming = new CheckBox { Content = "参考本机近28天的聊天时段调节空闲搭话", IsChecked = proactive.AdaptiveTiming };
+        proactiveOptions.Children.Add(adaptiveTiming);
+        recentOpenings = new CheckBox { Content = "允许搭话参考本会话最近两轮普通聊天", IsChecked = proactive.UseRecentConversationForOpenings };
+        proactiveOptions.Children.Add(recentOpenings);
         reminderTopics = new CheckBox
         {
             Content = "允许聊天提到临近的日程",
@@ -254,6 +259,7 @@ internal sealed class ChatSettingsWindow : Window
             !int.TryParse(quietStart.Text, out start) || !int.TryParse(quietEnd.Text, out end))
             throw new ChatException("请用整数填写主动搭话间隔、每日上限和免打扰时段。");
         return new ChatProactiveSettings { Enabled = proactiveEnabled.IsChecked == true, PersonalizedOpenings = personalizedOpenings.IsChecked == true, IntervalMinutes = interval, DailyLimit = limit,
+            AdaptiveTiming = adaptiveTiming.IsChecked == true, UseRecentConversationForOpenings = recentOpenings.IsChecked == true,
             QuietStartHour = start, QuietEndHour = end, CustomTopic = customTopic.Text.Trim(),
             Topics = proactiveTopics.Where(item => item.Value.IsChecked == true).Select(item => item.Key).ToArray() };
     }

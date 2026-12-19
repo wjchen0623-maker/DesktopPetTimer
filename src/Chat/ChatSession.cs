@@ -527,11 +527,12 @@ internal sealed class ChatSession : IDisposable
     {
         if (!settings.PersonalizedOpenings) return ChatTopic.Next(settings, previous);
         string interests = UsesUserProfile ? UserProfile.Interests : "";
+        if (settings.UseRecentConversationForOpenings) interests += "\n" + string.Join("\n", RecentOpeningContext());
         try { return ChatTopic.Personalized(settings, previous, interests, storage.Read<Dictionary<string, int>>("topic-feedback.json", true) ?? new Dictionary<string, int>()); }
         catch (ChatException) { return ChatTopic.Next(settings, previous); }
     }
 
-    internal void RecordAcceptedTopic(string topicId)
+    internal void RecordTopicFeedback(string topicId, bool accepted)
     {
         if (!Settings.Proactive.PersonalizedOpenings || string.IsNullOrEmpty(topicId)) return;
         try
@@ -539,12 +540,43 @@ internal sealed class ChatSession : IDisposable
             var feedback = storage.Read<Dictionary<string, int>>("topic-feedback.json", true) ?? new Dictionary<string, int>();
             int count;
             feedback.TryGetValue(topicId, out count);
-            feedback[topicId] = Math.Min(5, Math.Max(0, count) + 1);
+            feedback[topicId] = Math.Min(5, Math.Max(-5, count + (accepted ? 1 : -2)));
             storage.Write("topic-feedback.json", ChatStorage.Json().Serialize(feedback));
         }
         catch (ChatException) { }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+    }
+
+    private IList<string> RecentOpeningContext()
+    {
+        return history.Where(turn => turn.IncludedInModelHistory && !turn.IsOpening).Reverse().Take(2).Reverse()
+            .Select(turn => "用户：" + LimitContext(turn.User) + "\n角色：" + LimitContext(turn.Assistant)).ToList();
+    }
+
+    private static string LimitContext(string value)
+    {
+        value = value ?? "";
+        return value.Length > 250 ? value.Substring(0, 250) : value;
+    }
+
+    internal void RecordChatActivity(DateTimeOffset time)
+    {
+        if (!Settings.Proactive.AdaptiveTiming) return;
+        try
+        {
+            sharedStorage.ObserveChatActivity(time.ToLocalTime());
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (ChatException) { }
+    }
+
+    internal int AdaptiveOpeningDelay()
+    {
+        if (!Settings.Proactive.AdaptiveTiming) return 0;
+        try { return (sharedStorage.Read<ChatActivityHabit>("chat-activity.json", true) ?? new ChatActivityHabit()).SuggestedDelay(Now.ToLocalTime()); }
+        catch (ChatException) { return 0; }
     }
 
     private ChatTopicReference ActiveTopicMaterial(ChatSettings settings)
@@ -583,7 +615,8 @@ internal sealed class ChatSession : IDisposable
                 timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
                 var profile = hint == null && settings.Proactive.PersonalizedOpenings && UsesUserProfile ? UserProfile : null;
                 var memories = hint == null && settings.Proactive.PersonalizedOpenings ? Memory.ForRequest(CurrentConversation.Id, topic.Label + topic.Guide + (profile == null ? "" : profile.Interests)) : null;
-                var messages = hint == null ? ChatContext.BuildOpening(settings, topic, Character.IdentityPrompt, material, profile, memories) :
+                var recent = hint == null && settings.Proactive.UseRecentConversationForOpenings ? RecentOpeningContext() : null;
+                var messages = hint == null ? ChatContext.BuildOpening(settings, topic, Character.IdentityPrompt, material, profile, memories, recent) :
                     ChatContext.BuildReminderOpening(settings, hint, Character.IdentityPrompt);
                 var text = await WaitForReply(model.ReplyAsync(settings, messages, timeout.Token), timeout.Token);
                 text = (text ?? "").Trim();
@@ -695,6 +728,7 @@ internal sealed class ChatSession : IDisposable
             var turn = new ChatTurn { Id = webRequestId, User = text, Assistant = reply, UserStickerId = stickerId, AssistantStickerId = replySticker, UserTimeUtc = sentAt.ToString("o"),
                 TimeUtc = utcNow().ToUniversalTime().ToString("o"), TopicMaterial = material == null ? continuation : material.Reference };
             SaveTurn(turn);
+            if (webRequestId == null) RecordChatActivity(sentAt);
             try { Memory.CollectCandidates(CurrentConversation.Id, new[] { turn }); }
             catch (IOException) { Notice = "回复已保存，记忆候选暂未保存。"; }
             catch (UnauthorizedAccessException) { Notice = "回复已保存，记忆候选目录无法访问。"; }

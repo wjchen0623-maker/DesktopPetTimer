@@ -36,7 +36,7 @@ internal sealed class ChatTopic
         {
             int accepted;
             feedback.TryGetValue(topic.Id, out accepted);
-            return KeywordScore(topic.Id, interests) * 3 + Math.Min(5, Math.Max(0, accepted));
+            return KeywordScore(topic.Id, interests) * 3 + Math.Min(5, Math.Max(-5, accepted)) * 2;
         }).ThenByDescending(topic => topic == next).FirstOrDefault() ?? next;
     }
 
@@ -83,6 +83,8 @@ internal sealed class ChatProactiveSettings
 {
     public bool Enabled { get; set; }
     public bool PersonalizedOpenings { get; set; }
+    public bool AdaptiveTiming { get; set; }
+    public bool UseRecentConversationForOpenings { get; set; }
     public int IntervalMinutes { get; set; }
     public int DailyLimit { get; set; }
     public int QuietStartHour { get; set; }
