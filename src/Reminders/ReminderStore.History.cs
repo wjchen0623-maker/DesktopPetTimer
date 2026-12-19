@@ -45,8 +45,11 @@ internal sealed partial class ReminderStore
                 throw new IOException("日程历史格式无法识别。");
             return doc.Events;
         }
-        catch (ArgumentException e) { throw new IOException("日程历史解析失败。", e); }
-        catch (InvalidOperationException e) { throw new IOException("日程历史解析失败。", e); }
+        catch (Exception error)
+        {
+            if (!IsJsonReadError(error)) throw;
+            throw new IOException("日程历史解析失败。", error);
+        }
     }
 
     private void WriteHistory(IEnumerable<HistoryEntry> entries)

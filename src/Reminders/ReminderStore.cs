@@ -222,6 +222,15 @@ internal sealed partial class ReminderStore
         catch (UnauthorizedAccessException) { readFailed = true; }
     }
 
+    // JavaScriptSerializer 的数字转换器有时会将格式错误包装成普通 Exception。
+    private static bool IsJsonReadError(Exception error)
+    {
+        var cause = error.GetBaseException();
+        return error is ArgumentException || error is InvalidOperationException || cause is FormatException ||
+            cause is OverflowException || cause is InvalidCastException || cause is NotSupportedException ||
+            cause is ArgumentException;
+    }
+
     private static JavaScriptSerializer Json()
     {
         return new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
