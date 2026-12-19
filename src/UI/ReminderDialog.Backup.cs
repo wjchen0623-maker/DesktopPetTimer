@@ -10,6 +10,7 @@ using Microsoft.Win32;
 internal sealed partial class ReminderDialog
 {
     private ReminderStore backupStore;
+    private Button repairButton;
     private Action scheduleChanged;
     private List<ReminderStore.HistoryEntry> historyMatches;
     private const string JsonFilter = "日程备份 (*.json)|*.json";
@@ -18,6 +19,31 @@ internal sealed partial class ReminderDialog
     {
         backupStore = store;
         scheduleChanged = changed;
+        SetHistoryError(store.HistoryError);
+    }
+
+    private void RepairEvents()
+    {
+        if (backupStore == null || !backupStore.CanRepair) return;
+        string summary = events.Count == 0 ? "没有可读取的活动日程。确认后将建立空日程文件。" :
+            "将保留可读取的 " + events.Count + " 条日程，重建活动日程文件。";
+        if (!DialogTheme.Message(this, "修复日程", summary +
+            "异常原件另存为 Reminders 文件夹下的 events.json.bad-*，历史不变。缺少的日程可从「历史日程 → 备份与恢复 → 本机副本」补回。", "确认修复")) return;
+        if (!backupStore.Repair(events)) { DialogTheme.Message(this,"未能修复",backupStore.SaveError); return; }
+        scheduleChanged();
+        RefreshList();
+        DialogTheme.Message(this,"已解除只读","异常原件已保留。可在「历史日程 → 备份与恢复」中查看本机副本。");
+    }
+
+    private void PickBackup(Window window, bool local)
+    {
+        if (backupStore.ReadOnly) { DialogTheme.Message(window, "日程只读", backupStore.RecoveryNotice); return; }
+        var picker = new OpenFileDialog { Title = "选择日程备份", Filter = JsonFilter, CheckFileExists = true };
+        if (local) picker.InitialDirectory = backupStore.RecoveryDirectory;
+        if (picker.ShowDialog(window) != true) return;
+        var plan = backupStore.PreviewBackup(picker.FileName,events,DateTimeOffset.Now,TimeZoneInfo.Local);
+        if (plan == null) { DialogTheme.Message(window,"无法读取备份",backupStore.SaveError); return; }
+        if (MergeWindow(window,plan).ShowDialog() == true) window.Close();
     }
 
     private static Window TransferWindow(Window owner, string caption, Panel body)
@@ -62,13 +88,9 @@ internal sealed partial class ReminderDialog
             delegate { SaveExport(window,null); });
         backup.SetResourceReference(StyleProperty, "PrimaryButton");
         BackupAction(panel,"从备份恢复","先核对新增和跳过的数量。同一编号保留本机记录，不覆盖已有日程。","选择备份",
-            delegate {
-                var picker = new OpenFileDialog { Title = "选择日程备份", Filter = JsonFilter, CheckFileExists = true };
-                if (picker.ShowDialog(window) != true) return;
-                var plan = backupStore.PreviewBackup(picker.FileName,events,DateTimeOffset.Now,TimeZoneInfo.Local);
-                if (plan == null) { DialogTheme.Message(window,"无法读取备份",backupStore.SaveError); return; }
-                if (MergeWindow(window,plan).ShowDialog() == true) window.Close();
-            });
+            delegate { PickBackup(window,false); });
+        BackupAction(panel,"本机副本","最近三份非空普通活动日程及免打扰设置。只补缺项，不含历史和模型授权。按修改时间选择。","选择副本",
+            delegate { PickBackup(window,true); }).IsEnabled = Directory.Exists(backupStore.RecoveryDirectory);
         BackupAction(panel,"筛选结果 · CSV","导出当前匹配的全部 " + matches.Count +
             " 条历史，包含未展开的条目。可用表格软件查看。","导出列表",delegate { SaveExport(window,matches); })
             .IsEnabled = matches.Count != 0;

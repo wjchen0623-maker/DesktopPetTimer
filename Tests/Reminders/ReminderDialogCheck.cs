@@ -34,6 +34,7 @@ internal static class ReminderDialogCheck
             FoldedList();
             HistoryDetails();
             BackupInteraction();
+            RecoveryInteraction();
             app.Shutdown();
             Console.WriteLine("All reminder dialog checks passed.");
             return 0;
@@ -750,6 +751,58 @@ internal static class ReminderDialogCheck
             }));
             Click(side,"备份与恢复"); Pump(60);
             Console.WriteLine("PASS 六个角色共用历史、备份菜单、预览取消、确认合并与草稿保护");
+        }
+        finally { pet.Close(); Pump(60); }
+    }
+
+    private static void RecoveryInteraction()
+    {
+        string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"recovery-ui");
+        var seed = new ReminderStore(folder);
+        var start = DateTime.Today.AddDays(2).AddHours(11);
+        var first = new ReminderEvent { Title = "保留的日程", LocalStart = start, LocalEnd = start.AddHours(1), LocalRemindAt = start };
+        var second = new ReminderEvent { Title = "从副本找回", LocalStart = start, LocalEnd = start.AddHours(2),
+            Level = ReminderLevel.Repeat, LocalRemindAt = start, AllowModelGreeting = true };
+        for (int i = 0; i < 4; i++)
+        {
+            first.Title = "保留的日程" + i;
+            Require(seed.TrySave(new[] { first,second }),"保存本机副本");
+        }
+        var copies = Directory.GetFiles(seed.RecoveryDirectory,"*.json");
+        Require(copies.Length == 3 && copies.All(p=>!File.ReadAllText(p).Contains("\"AllowModelGreeting\":true")) &&
+            second.AllowModelGreeting,"只留三份，移除副本授权且不改变原日程");
+        string damaged = File.ReadAllText(seed.FilePath).Replace("\"Level\":2","\"Level\":\"wrong\"");
+        File.WriteAllText(seed.FilePath,damaged);
+        var pet = new PetWindow(Path.Combine(folder,"prefs.txt")) { ShowActivated = false };
+        pet.Show(); Pump(100);
+        try
+        {
+            var active = (List<ReminderEvent>)Get(pet,"reminderEvents");
+            var store = (ReminderStore)Get(pet,"reminderStore");
+            Require(active.Single().Id == first.Id && ((DispatcherTimer)Get(pet,"reminderTimer")).IsEnabled,
+                "坏记录不阻断启动");
+            Invoke(pet,"OpenReminders"); Pump(80);
+            var dialog = (ReminderDialog)Get(pet,"reminderDialog");
+            foreach (bool confirm in new[] { false,true })
+            {
+                Require(((Button)Get(dialog,"repairButton")).IsVisible,"修复入口可见");
+                Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate {
+                    var prompt = dialog.OwnedWindows.OfType<Window>().Single(w=>w.Title == "修复日程");
+                    Require(Descendants(prompt).OfType<Button>().Single(b=>b.IsDefault).Content.Equals("取消"),"默认取消");
+                    if (confirm) Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate {
+                        dialog.OwnedWindows.OfType<Window>().Single(w=>w.Title=="已解除只读").Close();
+                    }));
+                    Click(prompt,confirm ? "确认修复" : "取消");
+                }));
+                Click(dialog,"修复日程"); Pump(60);
+                Require(store.ReadOnly != confirm && (File.ReadAllText(store.FilePath)==damaged) != confirm,"确认前原件不变");
+            }
+            Require(!((Button)Get(dialog,"repairButton")).IsVisible,"修复后隐藏入口");
+            var plan = store.PreviewBackup(copies[0],active,DateTimeOffset.Now,TimeZoneInfo.Local);
+            Require(plan != null && plan.Active.Count == 1 && store.MergeBackup(plan,active,false,DateTimeOffset.Now,TimeZoneInfo.Local)
+                && active.Count == 2 && !active.Single(e=>e.Id==second.Id).AllowModelGreeting && active[0].Title==first.Title,
+                "只补缺项且模型授权关闭");
+            Console.WriteLine("PASS 异常数据不中断启动、三份副本、确认修复与补回授权隔离");
         }
         finally { pet.Close(); Pump(60); }
     }

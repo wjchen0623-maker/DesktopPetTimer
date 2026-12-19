@@ -125,6 +125,7 @@ internal sealed partial class ReminderStore
         QuietHours = document.QuietHours;
         restoredHistoryId = restoredId;
         pendingHistory = historyBatch;
+        Snapshot(document);
         try { RefreshMirrors(events); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }

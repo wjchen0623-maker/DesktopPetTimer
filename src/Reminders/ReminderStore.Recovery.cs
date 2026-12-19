@@ -87,7 +87,7 @@ internal sealed partial class ReminderStore
     {
         string path;
         using (var hash = SHA256.Create())
-            path = file + ".bad-" + BitConverter.ToString(hash.ComputeHash(original)).Replace("-", "");
+            path = file + ".bad-" + BitConverter.ToString(hash.ComputeHash(original), 0, 12).Replace("-", "");
         if (!File.Exists(path))
             using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
@@ -96,6 +96,37 @@ internal sealed partial class ReminderStore
             }
         if (!File.ReadAllBytes(path).SequenceEqual(original))
             throw new IOException("异常日程副本校验失败，未覆盖原文件。");
+    }
+
+    internal string RecoveryDirectory { get { return Path.Combine(directory, "Recovery"); } }
+
+    // Use the existing merge preview. Never restore a raw events.json over live history or grants.
+    private void Snapshot(ReminderDocument document)
+    {
+        if (readFailed) return;
+        try
+        {
+            var active = document.Events.Where(r => r.Status == (int)ReminderStatus.Pending &&
+                !r.Id.StartsWith(StudyPrefix, StringComparison.Ordinal)).ToList();
+            if (active.Count == 0) return;
+            // These are detached records. The original JSON was already committed.
+            foreach (var row in active) row.AllowModelGreeting = false;
+            var backup = new BackupDocument { Format = BackupFormat, Version = 2,
+                ExportedUtcTicks = DateTime.UtcNow.Ticks, QuietHours = document.QuietHours,
+                Active = active, History = new List<HistoryEntry>() };
+            CheckBackup(backup);
+            Directory.CreateDirectory(RecoveryDirectory);
+            string path = Path.Combine(RecoveryDirectory, "active-" + Guid.NewGuid().ToString("N") + ".json");
+            WriteAtomic(path, Json().Serialize(backup));
+            foreach (var old in Directory.GetFiles(RecoveryDirectory, "active-*.json")
+                .Where(name => name != path && System.Text.RegularExpressions.Regex.IsMatch(
+                    Path.GetFileName(name), @"\Aactive-[0-9a-f]{32}\.json\z"))
+                .OrderByDescending(File.GetLastWriteTimeUtc).Skip(2))
+                File.Delete(old);
+            RecoveryNotice = null;
+        }
+        catch (IOException) { RecoveryNotice = "日程已保存，本机恢复副本未能更新，请检查磁盘。"; }
+        catch (UnauthorizedAccessException) { RecoveryNotice = "日程已保存，请检查恢复目录的写入权限。"; }
     }
 
     internal bool Repair(IList<ReminderEvent> events)

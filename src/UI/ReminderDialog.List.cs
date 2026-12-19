@@ -25,7 +25,9 @@ internal sealed partial class ReminderDialog
 
     internal void SetHistoryError(string message)
     {
-        historyError.Text = message == null ? historyReadError : "日程历史暂未保存，将自动重试。" + message;
+        string notice = backupStore == null ? null : backupStore.RecoveryNotice;
+        repairButton.Visibility = backupStore != null && backupStore.CanRepair ? Visibility.Visible : Visibility.Collapsed;
+        historyError.Text = notice ?? (message == null ? historyReadError : "日程历史暂未保存，将自动重试。" + message);
         historyError.Visibility = string.IsNullOrEmpty(historyError.Text) ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -88,6 +90,10 @@ internal sealed partial class ReminderDialog
         historyError = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12,
             Foreground = (Brush)FindResource("Error"), Visibility = Visibility.Collapsed };
         root.Children.Add(historyError);
+        repairButton = new Button { Content = "修复日程", Visibility = Visibility.Collapsed,
+            HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0,4,0,8) };
+        repairButton.Click += delegate { RepairEvents(); };
+        root.Children.Add(repairButton);
         expiryTimer.Tick += delegate { RefreshList(); };
         Closed += delegate { expiryTimer.Stop(); };
         listPanel = new StackPanel();
