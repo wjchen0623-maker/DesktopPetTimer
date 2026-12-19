@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 
 internal sealed partial class PetWindow
 {
@@ -15,7 +16,7 @@ internal sealed partial class PetWindow
         try
         {
             if (!File.Exists(preferencesPath)) return;
-            string[] values = File.ReadAllLines(preferencesPath);
+            string[] values = ReadPreferences();
             bool parsed;
             if (values.Length > 0 && bool.TryParse(values[0], out parsed)) alwaysOnTop = parsed;
             if (values.Length > 1 && bool.TryParse(values[1], out parsed)) playSound = parsed;
@@ -39,11 +40,7 @@ internal sealed partial class PetWindow
                 defaultSeconds >= 0 && defaultSeconds <= 359999)
                 defaultDuration = TimeSpan.FromSeconds(defaultSeconds);
             if (values.Length > 7 && bool.TryParse(values[7], out parsed)) idleAnimationEnabled = parsed;
-            int minimum, maximum;
-            if (values.Length > 9 && int.TryParse(values[8], NumberStyles.Integer, CultureInfo.InvariantCulture, out minimum) &&
-                int.TryParse(values[9], NumberStyles.Integer, CultureInfo.InvariantCulture, out maximum) &&
-                PetIdleAnimator.IsValidInterval(minimum, maximum))
-            { idleMinimumMinutes = minimum; idleMaximumMinutes = maximum; }
+            ReadInterval(values);
             if (values.Length > 11) disabledIdleActions.UnionWith(values[11].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
             int visibleCount;
             if (values.Length > 13 && int.TryParse(values[13], out visibleCount) &&
@@ -89,14 +86,74 @@ internal sealed partial class PetWindow
         return false;
     }
 
-    private bool SavePreferences()
+    // An atomic replacement can complete even while another instance is loading the old file.
+    private string[] ReadPreferences()
+    {
+        var lines = new List<string>();
+        using (var stream = new FileStream(preferencesPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+        using (var reader = new StreamReader(stream))
+        {
+            string line;
+            while ((line = reader.ReadLine()) != null) lines.Add(line);
+        }
+        return lines.ToArray();
+    }
+
+    private void ReadInterval(string[] values)
+    {
+        int minimum, maximum;
+        if (values.Length <= 9 || !int.TryParse(values[8], NumberStyles.Integer, CultureInfo.InvariantCulture, out minimum) ||
+            !int.TryParse(values[9], NumberStyles.Integer, CultureInfo.InvariantCulture, out maximum) ||
+            !PetIdleAnimator.IsValidInterval(minimum, maximum) ||
+            (idleMinimumMinutes == minimum && idleMaximumMinutes == maximum)) return;
+        idleMinimumMinutes = minimum;
+        idleMaximumMinutes = maximum;
+        if (idleAnimator != null)
+        {
+            idleAnimator.Configure(idleAnimationEnabled, minimum, maximum);
+            UpdateIdleChecks();
+        }
+    }
+
+    private void RefreshIdleInterval()
+    {
+        try { if (File.Exists(preferencesPath)) ReadInterval(ReadPreferences()); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private bool SavePreferences() { return PersistPreferences(false); }
+
+    private bool PersistPreferences(bool editingInterval)
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(preferencesPath));
+            using (var gate = new Mutex(false, @"Local\DesktopPetTimer.Preferences"))
+            {
+                try { if (!gate.WaitOne(500)) return false; }
+                catch (AbandonedMutexException) { } // Ownership transferred from an interrupted writer.
+                try { WritePreferences(editingInterval); }
+                finally { gate.ReleaseMutex(); }
+            }
+            return true;
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return false;
+    }
+
+    private void WritePreferences(bool editingInterval)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(preferencesPath));
+        bool exists = File.Exists(preferencesPath);
+        // Only an explicit interval edit may replace a newer range saved by another instance.
+        if (exists && !editingInterval) ReadInterval(ReadPreferences());
+        string temp = preferencesPath + ".tmp";
+        try
+        {
             string legacy;
             selectedEffects.TryGetValue("sparxie", out legacy);
-            File.WriteAllLines(preferencesPath, new[] { alwaysOnTop.ToString(), playSound.ToString(), appearance.Id,
+            File.WriteAllLines(temp, new[] { alwaysOnTop.ToString(), playSound.ToString(), appearance.Id,
                 Math.Max(0, Array.IndexOf(legacyEffects, legacy)).ToString(CultureInfo.InvariantCulture), scalePercent.ToString(CultureInfo.InvariantCulture), wheelScalingEnabled.ToString(),
                 ((int)defaultDuration.TotalSeconds).ToString(CultureInfo.InvariantCulture), idleAnimationEnabled.ToString(),
                 idleMinimumMinutes.ToString(CultureInfo.InvariantCulture), idleMaximumMinutes.ToString(CultureInfo.InvariantCulture),
@@ -104,11 +161,10 @@ internal sealed partial class PetWindow
                 bool.FalseString, string.Join(",", disabledIdleActions.OrderBy(id => id, StringComparer.Ordinal)), startupEntrance.ToString(),
                 reminderVisibleCount.ToString(CultureInfo.InvariantCulture),
                 WriteRoleChoices(selectedEffects), WriteRoleChoices(lastLooks), alertHoldSeconds.ToString(CultureInfo.InvariantCulture) });
-            return true;
+            if (exists) File.Replace(temp, preferencesPath, null);
+            else File.Move(temp, preferencesPath);
         }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-        return false;
+        finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 
     private bool SetAlertHoldSeconds(int seconds)

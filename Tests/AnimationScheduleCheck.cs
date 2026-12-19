@@ -159,6 +159,22 @@ internal static class AnimationScheduleCheck
         Require(!(bool)Get(pet, "idleAnimationEnabled") && (int)Get(pet, "idleMinimumMinutes") == 10 &&
             (int)Get(pet, "idleMaximumMinutes") == 60 && !((DispatcherTimer)Get(Get(pet, "idleAnimator"), "timer")).IsEnabled,
             "Switch and interval survive restart"); pet.Close();
+        var older = new PetWindow(prefs);
+        var editor = new PetWindow(prefs);
+        editor.Show(); Call(editor, "OpenAppearance");
+        panel = (IdleAnimationSettingsPanel)Get(editor, "animationSettingsPanel");
+        ((TextBox)Get(panel, "minimum")).Text = "60"; ((TextBox)Get(panel, "maximum")).Text = "120";
+        Click(panel, "保存间隔");
+        Require(((TextBlock)Get(panel, "status")).Text.Contains("已保存"), "Interval save acknowledged");
+        editor.Close();
+        Call(older, "SetDefaultDuration", TimeSpan.FromMinutes(12));
+        older.Close();
+        pet = new PetWindow(prefs); pet.Show(); Call(pet, "OpenAppearance");
+        panel = (IdleAnimationSettingsPanel)Get(pet, "animationSettingsPanel");
+        Require(((TextBox)Get(panel, "minimum")).Text == "60" && ((TextBox)Get(panel, "maximum")).Text == "120" &&
+            (TimeSpan)Get(pet, "defaultDuration") == TimeSpan.FromMinutes(12), "Stale window must preserve saved range");
+        pet.Close();
+        Console.WriteLine("PASS saved 60-120 minutes survives unrelated edits from older instance and restart");
         foreach (var invalid in new[] { new[] { "90", "10" }, new[] { "0", "60" }, new[] { "10", "x" }, new[] { "10", "1441" }, new[] { "20" } })
         {
             File.WriteAllLines(prefs, legacy.Take(7).Concat(new[] { "False" }).Concat(invalid));

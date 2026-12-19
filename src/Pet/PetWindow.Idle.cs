@@ -173,7 +173,7 @@ internal sealed partial class PetWindow
         if (!PetIdleAnimator.IsValidInterval(minimum, maximum)) return false;
         int previousMin = idleMinimumMinutes, previousMax = idleMaximumMinutes;
         idleMinimumMinutes = minimum; idleMaximumMinutes = maximum;
-        if (!SavePreferences()) { idleMinimumMinutes = previousMin; idleMaximumMinutes = previousMax; return false; }
+        if (!PersistPreferences(true)) { idleMinimumMinutes = previousMin; idleMaximumMinutes = previousMax; return false; }
         if (idleAnimator != null) idleAnimator.Configure(idleAnimationEnabled, minimum, maximum);
         UpdateIdleChecks();
         return true;

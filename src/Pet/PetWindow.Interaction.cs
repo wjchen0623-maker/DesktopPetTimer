@@ -228,6 +228,7 @@ internal sealed partial class PetWindow
         {
             Owner = this, Topmost = Topmost
         };
+        RefreshIdleInterval();
         animationSettingsPanel = new IdleAnimationSettingsPanel(idleAnimationEnabled, idleMinimumMinutes, idleMaximumMinutes,
             SetIdleAnimationEnabled, SetIdleAnimationInterval);
         PopulateActionChoices();
