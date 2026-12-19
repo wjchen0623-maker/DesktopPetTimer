@@ -127,10 +127,9 @@ internal static class AnimationScheduleCheck
 
         // Accelerate only test timers; production delay selection above remains in minutes.
         timer.Interval = TimeSpan.FromMilliseconds(280);
-        Pump(80); Call(pet, "CancelIdleAnimation");
+        Call(pet, "CancelIdleAnimation");
         Require(timer.Interval.TotalMilliseconds == 280 && timer.IsEnabled, "Routine interaction preserves pending random deadline");
-        Pump(240);
-        Require(animator.IsPlaying, "Pending timer still fires after routine interaction");
+        WaitForPlayback(timer, animator, "After routine interaction");
         var previous = (PetIdleAction)Get(pet, "lastIdleAction");
         animator.Cancel();
         var waits = new HashSet<double>(); var actions = new HashSet<string>();
@@ -138,15 +137,17 @@ internal static class AnimationScheduleCheck
         {
             Require(InRange(timer.Interval, 10, 60), "Every new automatic wait stays in configured bounds");
             waits.Add(timer.Interval.TotalSeconds);
-            timer.Interval = TimeSpan.FromMilliseconds(15); Pump(45);
+            timer.Interval = TimeSpan.FromMilliseconds(15);
+            string round = "Random action " + (i + 1);
+            WaitForPlayback(timer, animator, round);
             var selected = (PetIdleAction)Get(pet, "lastIdleAction");
-            Require(animator.IsPlaying && selected != previous && PetAppearance.Find("portrait-angry").IdleActions.Contains(selected),
-                "Timer randomly selects a matching action without immediate repeat");
+            Require(angry.IdleActions.Contains(selected), round + ": action does not belong to the active pose");
+            Require(selected.Id != previous.Id, round + ": repeated " + previous.Id);
             actions.Add(selected.Id); previous = selected; animator.Cancel();
         }
         Require(waits.Count > 1 && actions.Count >= 2, "Both delay and action vary across successive schedules");
-        Call(pet, "PreviewIdleAction", PetAppearance.Find("portrait-angry").IdleActions[1]); Pump(540);
-        Require(Get(pet, "actionCue") != null, "Action and caption are active before disabling");
+        Call(pet, "PreviewIdleAction", angry.IdleActions[1]);
+        WaitUntil(() => Get(pet, "actionCue") != null, "Preview caption did not appear before disabling");
         Call(pet, "SetIdleAnimationEnabled", false);
         Require(!animator.IsPlaying && !timer.IsEnabled && Get(pet, "actionCue") == null, "Disabling immediately cancels animation, caption and future timer");
         typeof(PetIdleAnimator).GetMethod("Tick", Flags).Invoke(animator, new object[] { null, EventArgs.Empty });
@@ -180,6 +181,29 @@ internal static class AnimationScheduleCheck
             "Failed interval save does not alter the active schedule");
         ((Window)Get(pet, "appearanceDialog")).Close(); pet.Close();
         Console.WriteLine("PASS failed-save feedback and rollback without modifying countdown");
+    }
+
+    // The dispatcher may deliver a background tick later than the requested interval.
+    // Check the first callback, never wait for a later retry to hide a skipped action.
+    static void WaitForPlayback(DispatcherTimer timer, PetIdleAnimator animator, string context)
+    {
+        int ticks = 0;
+        EventHandler observed = delegate { ticks++; };
+        timer.Tick += observed;
+        try
+        {
+            WaitUntil(() => ticks != 0, context + ": timer callback missing");
+            Require(ticks == 1, context + ": unexpected callback count " + ticks);
+            Require(animator.IsPlaying && !timer.IsEnabled, context + ": callback fired without active playback");
+        }
+        finally { timer.Tick -= observed; }
+    }
+
+    static void WaitUntil(Func<bool> ready, string message)
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (!ready() && elapsed.ElapsedMilliseconds < 2000) Pump(5);
+        Require(ready(), message + " after " + elapsed.ElapsedMilliseconds + " ms");
     }
 
     static bool InRange(TimeSpan time, int minimum, int maximum) { return time.TotalMinutes >= minimum && time.TotalMinutes <= maximum; }
