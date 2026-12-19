@@ -106,19 +106,34 @@ internal sealed class ChatMemoryLibrary
 
     internal IList<string> ForConversation(string conversationId) { return ForConversation(Notes, conversationId); }
 
-    internal IList<string> ForRequest(string conversationId, string query)
+    internal IList<string> ForRequest(string conversationId, string query, bool allowBroadRecall = true)
     {
         var allowed = Notes.Where(note => note.IsEnabled(conversationId)).ToList();
         var selected = allowed.Where(note => !note.RetrieveWhenRelevant).Select(note => note.Text).ToList();
+        bool broadRecall = allowBroadRecall && IsPersonalRecall(query);
         var relevant = allowed.Where(note => note.RetrieveWhenRelevant)
             .Select(note => new { Note = note, Score = Relevance(note.Text, query) })
-            .Where(item => item.Score > 0).OrderByDescending(item => item.Score);
+            .Where(item => item.Score > 0 || broadRecall).OrderByDescending(item => item.Score);
         foreach (var item in relevant)
         {
             selected.Add(item.Note.Text);
             if (ChatStorage.Json().Serialize(selected).Length > ContextBudget) selected.RemoveAt(selected.Count - 1);
         }
         return selected;
+    }
+
+    private static bool IsPersonalRecall(string query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return false;
+        if (query.Contains("我"))
+        {
+            bool recall = new[] { "记得", "记不记得", "记没记", "回忆", "想起", "了解", "知道", "印象", "说过", "提过", "告诉过" }.Any(query.Contains);
+            bool personal = new[] { "喜好", "偏好", "兴趣", "爱好", "习惯", "个人", "关于我", "对我的", "我的信息", "我的事情", "我以前", "我之前", "我曾经", "我说过", "我提过", "我告诉", "我跟你", "我喜欢", "我不喜欢", "我叫什么", "我是谁", "我们聊过", "记得我吗", "记不记得我" }.Any(query.Contains);
+            return recall && personal;
+        }
+        string english = query.ToLowerInvariant();
+        return new[] { "remember", "recall", "know", "learned" }.Any(english.Contains) &&
+            new[] { "about me", "my preferences", "my interests", "my hobbies", "my habits", "i told you" }.Any(english.Contains);
     }
 
     private static int Relevance(string text, string query)

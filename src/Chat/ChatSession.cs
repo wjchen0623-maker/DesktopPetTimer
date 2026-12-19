@@ -695,7 +695,7 @@ internal sealed class ChatSession : IDisposable
             {
                 timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
                 var profile = hint == null && settings.Proactive.PersonalizedOpenings && UsesUserProfile ? UserProfile : null;
-                var memories = hint == null && settings.Proactive.PersonalizedOpenings ? Memory.ForRequest(CurrentConversation.Id, topic.Label + topic.Guide + (profile == null ? "" : profile.Interests)) : null;
+                var memories = hint == null && settings.Proactive.PersonalizedOpenings ? Memory.ForRequest(CurrentConversation.Id, topic.Label + topic.Guide + (profile == null ? "" : profile.Interests), false) : null;
                 var recent = hint == null && settings.Proactive.UseRecentConversationForOpenings ? RecentOpeningContext() : null;
                 var messages = hint == null ? ChatContext.BuildOpening(settings, topic, Character.IdentityPrompt, material, profile, memories, recent) :
                     ChatContext.BuildReminderOpening(settings, hint, Character.IdentityPrompt);

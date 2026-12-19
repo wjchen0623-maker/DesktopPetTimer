@@ -12,7 +12,7 @@
     <header>
       <div class="eyebrow">DesktopPetTimer / 聊天模块</div>
       <h1>桌宠对话开发进度</h1>
-      <p>六个阶段的基础框架与本轮增强均已通过专项验证。接下来可以进入实际平台和多设备环境联调。页面每 30 秒自动刷新，进度随 Git 提交更新。</p>
+      <p>六个阶段的基础框架与第二轮增强均已通过专项验证。目前聚焦本地长期记忆与主动搭话的真实模型效果，页面每 30 秒自动刷新。</p>
       <a class="secondary" href="index.html">查看聊天记录 →</a>
     </header>
     <section class="overview" aria-label="当前基础">
@@ -32,7 +32,7 @@
         <div class="stage-header"><span class="number">P2</span><h3>长期记忆</h3><span class="badge done">二轮已验证</span></div>
         <p>让重要内容能够跨越数百至上千轮对话被重新检索。</p>
         <ul><li>候选记忆提取、用户确认、去重、更新及删除。</li><li>基于当前消息的相关性检索和上下文预算。</li><li>会话授权、重启持久化、长期历史验证。</li></ul>
-        <div class="record">基础候选、确认、忽略、修改与相关性检索已接入（Git 6f5e462）。第二轮增加模型增量语义提取、滚动摘要、用户审核、会话授权、自动分析限频及清空失效机制（Git 2872302）。聊天、时间及日程专项通过。</div>
+        <div class="record">基础候选、确认、忽略、修改与相关性检索已接入（Git 6f5e462）。第二轮增加模型增量语义提取、滚动摘要、用户审核、会话授权、自动分析限频及清空失效机制（Git 2872302）。真实模型已在合成 1200 轮历史中正确提取、复述早期偏好及摘要项目代号。专项另复现了无关键词重合时的模糊回忆遗漏，已修复明确个人回忆请求的检索兜底，ChatCheck、ChatTimeCheck、ReminderChatCheck 通过。</div>
       </article>
       <article class="stage" id="p3">
         <div class="stage-header"><span class="number">P3</span><h3>用户画像与主动搭话智能</h3><span class="badge done">二轮已验证</span></div>
@@ -62,8 +62,12 @@
         <ul><li>聊天、时间和提醒专项通过，网页同步与回环模型专项通过。</li><li>正式桌宠编译后已启动，进度预览及网页聊天入口重新上线。</li></ul>
       </article>
       <article class="stage">
-        <div class="stage-header"><h3>下一轮实测</h3><span class="badge pending">待真实环境</span></div>
-        <ul><li>在 Edge 中确认共享文件夹原生写入权限，复验网页发消息和重新打开后的显示。</li><li>使用用户配置的实际模型验证语义记忆、主动搭话及网页回复效果。</li><li>连接科大 WebDAV 云盘，验证真实账号权限、版本冲突及两台物理设备的自动交换。</li><li>接入经过授权的 QQ 空间等生活素材来源，继续扩充角色表情资源。</li></ul>
+        <div class="stage-header"><h3>本地对话实测</h3><span class="badge working">验证中</span></div>
+        <ul><li>长期记忆：真实模型首轮已通过；模糊回忆检索遗漏已修复并通过专项回归，真实模型复验进行中。</li><li>主动搭话：验证实际模型的开场质量、话题轮换、免打扰、接受与反馈。</li></ul>
+      </article>
+      <article class="stage">
+        <div class="stage-header"><h3>跨端及平台联调</h3><span class="badge pending">暂缓</span></div>
+        <ul><li>Edge 网页原生写入、独立网页模型、科大 WebDAV 云盘及 QQ 空间等平台资料接入按用户安排后续联调。</li></ul>
       </article>
     </section>
     <footer>进度页文件位于项目 web/progress.html。每阶段以实际验证及 Git 提交为准。</footer>

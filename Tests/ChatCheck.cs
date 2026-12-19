@@ -937,6 +937,12 @@ internal static class ChatCheck
         Require(memory.ForRequest("default", "你认为天文学如何").Single().Contains("观测星空") && memory.ForRequest("other", "天文学").Count == 0,
             "Confirmed memory is retrieved by relevance after restart and remains scoped to its source conversation");
         Require(memory.ForRequest("default", "今天吃什么").Count == 0, "Irrelevant confirmed memories are skipped");
+        Require(memory.ForRequest("default", "你记不记得我以前的偏好？").SingleOrDefault() == "用户喜欢天文学和观测星空",
+            "Explicit personal recall works even with no matching two-character keywords");
+        Require(memory.ForRequest("other", "你记不记得我以前的偏好？").Count == 0 && memory.ForRequest("default", "你记得今天几号吗？").Count == 0,
+            "Broad recall respects conversation authorization and ignores an ordinary date question");
+        Require(memory.ForRequest("default", "你记不记得我以前的偏好？", false).Count == 0,
+            "Synthetic proactive topic selection never activates broad personal recall");
         memory.Update(memory.Notes.Single().Id, "用户喜欢天文学和行星观测");
         Require(memory.ForRequest("default", "行星观测").Single().Contains("行星观测"), "Editing replaces the retrieved text");
         Console.WriteLine("PASS local memory candidates, user confirmation, relevance, conversation scope, edit and restart");
