@@ -125,7 +125,8 @@ internal static class ReminderChatCheck
             Task fallback = controller.CheckProactiveAsync();
             CheckRunner.Until(() => fake.Calls.Count > before || fallback.IsCompleted, "普通开场请求未发出");
             Require(fake.Calls.Count == before + 1, "关闭开关后改走模型话题开场");
-            fake.Calls[before].SetResult("搭档，最近生活里有什么趣事吗？");
+            // 使用不同开场，避免与上一条完全重复而被普通搭话去重机制拦截。
+            fake.Calls[before].SetResult("搭档，今天有没有发现值得分享的小事？");
             Await(fallback);
             Pump(30);
             string text = (string)Get(controller, "opening");

@@ -84,6 +84,7 @@ internal sealed class ChatProactiveSettings
     public bool Enabled { get; set; }
     public bool PersonalizedOpenings { get; set; }
     public bool AdaptiveTiming { get; set; }
+    public bool GentlePacing { get; set; }
     public bool UseRecentConversationForOpenings { get; set; }
     public int IntervalMinutes { get; set; }
     public int DailyLimit { get; set; }
@@ -95,6 +96,7 @@ internal sealed class ChatProactiveSettings
     public ChatProactiveSettings()
     {
         IntervalMinutes = 45;
+        GentlePacing = true;
         DailyLimit = 2;
         QuietStartHour = 22;
         QuietEndHour = 8;

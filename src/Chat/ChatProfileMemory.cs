@@ -243,7 +243,7 @@ internal static class ChatProfileMemory
         return null;
     }
 
-    private static ChatUserProfile BuildProfile(IEnumerable<ChatProfileMemoryLine> lines)
+    internal static ChatUserProfile BuildProfile(IEnumerable<ChatProfileMemoryLine> lines)
     {
         var lookup = lines.ToLookup(line => line.Field, line => line.Text);
         return new ChatUserProfile { PreferredName = string.Join("\n", lookup["PreferredName"]), Interests = string.Join("\n", lookup["Interests"]),

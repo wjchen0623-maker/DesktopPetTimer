@@ -17,7 +17,7 @@ internal sealed class ChatSettingsWindow : Window
     private readonly ChatSettingsTabs tabs;
     private readonly Button fetch, test;
     private readonly CheckBox proactiveEnabled, defaultUseProfile, personalizedOpenings;
-    private readonly CheckBox adaptiveTiming, recentOpenings;
+    private readonly CheckBox adaptiveTiming, recentOpenings, gentlePacing;
     private readonly CheckBox reminderTopics, historyTopics, modelGreetings;
     private readonly CheckBox streamReplies;
     private readonly Dictionary<string, CheckBox> proactiveTopics = new Dictionary<string, CheckBox>();
@@ -186,6 +186,8 @@ internal sealed class ChatSettingsWindow : Window
         personalizedOpenings = Option(context, "参考已授权画像、记忆与反馈", proactive.PersonalizedOpenings);
         adaptiveTiming = Option(context, "按近 28 天聊天时段搭话", proactive.AdaptiveTiming);
         recentOpenings = Option(context, "参考本会话最近两轮聊天", proactive.UseRecentConversationForOpenings);
+        gentlePacing = Option(context, "根据回应自动降低打扰频率", proactive.GentlePacing);
+        gentlePacing.ToolTip = "接受或主动聊天后重新计时；连续稍后、忽略或拒绝时加长等待，跨角色和重启生效。";
         AddHeading(reminders, "日程话题");
         reminderTopics = Option(reminders, "允许聊天提到临近的日程", settings.ReminderTopics);
         reminderTopics.ToolTip = "在事件临近且未确认时邀请你聊聊这件事。";
@@ -205,6 +207,20 @@ internal sealed class ChatSettingsWindow : Window
         customTopic = Field("自定义话题内容", proactive.CustomTopic);
         customTopic.MaxLength = ChatTopic.CustomLimit;
         Row(proactiveOptions, "话题内容", customTopic);
+        var openingPreview = ChatUi.Hint("");
+        proactiveOptions.Children.Add(ChatUi.Button("预览下一次普通搭话", delegate
+        {
+            try
+            {
+                var draft = ReadProactive();
+                draft.Validate(reminderTopics.IsChecked == true || historyTopics.IsChecked == true);
+                var plan = activeSession.PlanOpening(draft, null);
+                openingPreview.Text = plan == null ? "当前会话暂停，或暂时没有适合的已选话题。" :
+                    plan.Topic.Label + " · " + (plan.Subject ?? "自然开场") + "\n依据：" + plan.Source + "\n" + plan.AngleGuide;
+            }
+            catch (ChatException error) { openingPreview.Text = error.Message; }
+        }));
+        proactiveOptions.Children.Add(openingPreview);
         Closed += delegate { closed = true; if (operation != null) operation.Cancel(); };
     }
 
@@ -357,6 +373,7 @@ internal sealed class ChatSettingsWindow : Window
             throw new ChatException("请用整数填写主动搭话间隔、每日上限和免打扰时段。");
         return new ChatProactiveSettings { Enabled = proactiveEnabled.IsChecked == true, PersonalizedOpenings = personalizedOpenings.IsChecked == true, IntervalMinutes = interval, DailyLimit = limit,
             AdaptiveTiming = adaptiveTiming.IsChecked == true, UseRecentConversationForOpenings = recentOpenings.IsChecked == true,
+            GentlePacing = gentlePacing.IsChecked == true,
             QuietStartHour = start, QuietEndHour = end, CustomTopic = customTopic.Text.Trim(),
             Topics = proactiveTopics.Where(item => item.Value.IsChecked == true).Select(item => item.Key).ToArray() };
     }

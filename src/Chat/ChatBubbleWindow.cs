@@ -27,6 +27,7 @@ internal sealed class ChatBubbleWindow : Window
     private double remaining, previousTick;
     private int thoughtRequest = -1;
     private bool pinned;
+    private Action expireOpening;
     private bool positioning, closed;
     private DispatcherOperation placement;
     internal ChatBubbleKind Kind { get; private set; }
@@ -155,8 +156,9 @@ internal sealed class ChatBubbleWindow : Window
         Render(kind, focus, null, null);
     }
 
-    internal void DisplayOpening(string text, Action accept, ChatTopicReference material = null, Action rejectTopic = null)
+    internal void DisplayOpening(string text, Action accept, ChatTopicReference material = null, Action rejectTopic = null, Action expire = null)
     {
+        expireOpening = expire;
         Render(ChatBubbleKind.Opening, false, text, accept, material, rejectTopic);
     }
 
@@ -310,7 +312,11 @@ internal sealed class ChatBubbleWindow : Window
         if (!timed || !IsEnabled || pinned || SidebarOpen || IsMouseOver ||
             (reply != null && reply.SelectionLength > 0)) return;
         remaining -= elapsed;
-        if (remaining <= 0) dismiss();
+        if (remaining <= 0)
+        {
+            if (Kind == ChatBubbleKind.Opening && expireOpening != null) expireOpening();
+            else dismiss();
+        }
     }
 
     internal void Conceal()

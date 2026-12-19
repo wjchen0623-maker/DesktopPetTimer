@@ -12,7 +12,7 @@ internal sealed class ChatConversationPanel : ScrollViewer
     private readonly ComboBox useProfile, learningMode, profileContextMode;
     private readonly List<CheckBox> profileFields = new List<CheckBox>();
     private readonly ComboBoxItem inheritProfile = new ComboBoxItem();
-    private readonly CheckBox allowReminders, usePublicMemory;
+    private readonly CheckBox allowReminders, usePublicMemory, allowOrdinaryOpenings;
     private bool refreshing;
     private readonly StackPanel profileEditor, learnedEntries;
     private readonly TextBox preferredName, interests, communication, background, habits;
@@ -71,11 +71,19 @@ internal sealed class ChatConversationPanel : ScrollViewer
             usePublicMemory.IsChecked = session.UsesPublicMemory;
         };
         body.Children.Add(usePublicMemory);
+        allowOrdinaryOpenings = new CheckBox { Content = "允许普通主动搭话进入本会话", Margin = new Thickness(0, 4, 0, 2) };
+        allowOrdinaryOpenings.Click += delegate
+        {
+            TrySave(delegate { session.SetOrdinaryOpeningsEnabled(allowOrdinaryOpenings.IsChecked == true); }, "已保存本会话的普通主动搭话设置。");
+            allowOrdinaryOpenings.IsChecked = !session.CurrentOptions.BlockOrdinaryOpenings;
+        };
+        body.Children.Add(allowOrdinaryOpenings);
         allowReminders = new CheckBox { Content = "允许日程邀请进入本会话（接受后写入）", Margin = new Thickness(0, 4, 0, 2) };
         allowReminders.Click += delegate {
             bool enabled = allowReminders.IsChecked == true;
             TrySave(delegate { session.SetReminderOpeningsEnabled(enabled); }, "已保存本会话的日程邀请设置。");
             allowReminders.IsChecked = !session.CurrentOptions.BlockReminderOpenings;
+            allowOrdinaryOpenings.IsChecked = !session.CurrentOptions.BlockOrdinaryOpenings;
         };
         body.Children.Add(allowReminders);
         body.Children.Add(ChatUi.Hint("画像内容全局共用。启用后，画像会随本会话的普通消息发给模型。"));

@@ -13,6 +13,7 @@ internal sealed class ChatSession : IDisposable
     internal const int ConversationTitleLimit = 60;
     private readonly ChatStorage storage;
     private readonly ChatStorage sharedStorage;
+    private readonly ChatOpeningJournal openingJournal;
     private readonly IChatModelClient model;
     private readonly Func<DateTimeOffset> utcNow;
     private readonly List<ChatConversation> conversations;
@@ -90,6 +91,7 @@ internal sealed class ChatSession : IDisposable
     {
         this.storage = storage;
         this.sharedStorage = sharedStorage ?? storage;
+        openingJournal = new ChatOpeningJournal(this.sharedStorage);
         SidebarOrder = new ChatRoleOrder(this.sharedStorage);
         TopicLibrary = this.sharedStorage.OpenTopicLibrary();
         this.model = model;
@@ -135,7 +137,7 @@ internal sealed class ChatSession : IDisposable
             storage.SaveConversationOptions(next.Id, new ChatConversationOptions {
                 UseUserProfile = CurrentOptions.UseUserProfile, UsePublicMemory = CurrentOptions.UsePublicMemory,
                 MemoryRetrievalLevel = CurrentOptions.MemoryRetrievalLevel, ProfileFieldMask = CurrentOptions.ProfileFieldMask,
-                ProfileContextMode = CurrentOptions.ProfileContextMode });
+                ProfileContextMode = CurrentOptions.ProfileContextMode, BlockOrdinaryOpenings = CurrentOptions.BlockOrdinaryOpenings });
             Memory.Inherit(CurrentConversation.Id, next.Id);
         }
         conversations.Add(next);
@@ -251,10 +253,12 @@ internal sealed class ChatSession : IDisposable
 
     private void SaveConversationOptions(string persona, bool? enabled, bool? blockReminderOpenings = null, bool? autoAnalysis = null,
         bool? autoMemorySave = null, int? profileLearningMode = null, int? memoryRetrievalLevel = null,
-        bool? autoOrganization = null, string lastOrganization = null, bool? publicMemory = null, int? profileFields = null, int? profileContextMode = null)
+        bool? autoOrganization = null, string lastOrganization = null, bool? publicMemory = null, int? profileFields = null, int? profileContextMode = null,
+        bool? blockOrdinaryOpenings = null)
     {
         var options = new ChatConversationOptions { Persona = persona, UseUserProfile = enabled,
             BlockReminderOpenings = blockReminderOpenings ?? CurrentOptions.BlockReminderOpenings,
+            BlockOrdinaryOpenings = blockOrdinaryOpenings ?? CurrentOptions.BlockOrdinaryOpenings,
             AutomaticMemoryAnalysis = autoAnalysis ?? CurrentOptions.AutomaticMemoryAnalysis,
             AutomaticMemorySave = autoMemorySave ?? CurrentOptions.AutomaticMemorySave, ProfileLearningMode = profileLearningMode ?? CurrentOptions.ProfileLearningMode,
             MemoryRetrievalLevel = memoryRetrievalLevel ?? CurrentOptions.MemoryRetrievalLevel,
@@ -271,6 +275,11 @@ internal sealed class ChatSession : IDisposable
     {
         SaveConversationOptions(CurrentOptions.Persona, CurrentOptions.UseUserProfile, autoAnalysis: enabled);
         if (!enabled && analysisRequest != null) analysisRequest.Cancel();
+    }
+
+    internal void SetOrdinaryOpeningsEnabled(bool enabled)
+    {
+        SaveConversationOptions(CurrentOptions.Persona, CurrentOptions.UseUserProfile, blockOrdinaryOpenings: !enabled);
     }
 
     internal int MemoryRetrievalLevel { get { return CurrentOptions.MemoryRetrievalLevel ?? ChatMemorySearch.Balanced; } }
@@ -849,11 +858,59 @@ internal sealed class ChatSession : IDisposable
 
     internal ChatTopic ChooseOpeningTopic(ChatProactiveSettings settings, string previous)
     {
-        if (!settings.PersonalizedOpenings) return ChatTopic.Next(settings, previous);
-        string interests = UsesUserProfile && (ProfileFieldMask & 2) != 0 ? EffectiveUserProfile.Interests : "";
-        if (settings.UseRecentConversationForOpenings) interests += "\n" + string.Join("\n", RecentOpeningContext(AuthorizedHistory(), new HashSet<string>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal)));
-        try { return ChatTopic.Personalized(settings, previous, interests, storage.Read<Dictionary<string, int>>("topic-feedback.json", true) ?? new Dictionary<string, int>()); }
-        catch (ChatException) { return ChatTopic.Next(settings, previous); }
+        var plan = PlanOpening(settings, previous, false);
+        return plan == null ? ChatTopic.Next(settings, previous) : plan.Topic;
+    }
+
+    internal ChatOpeningPlan PlanOpening(ChatProactiveSettings settings, string previous, bool automatic = true)
+    {
+        if (automatic && CurrentOptions.BlockOrdinaryOpenings) return null;
+        try
+        {
+            var engagement = openingJournal.Load();
+            var feedback = storage.Read<Dictionary<string, int>>("topic-feedback.json", true) ?? new Dictionary<string, int>();
+            var recent = settings.UseRecentConversationForOpenings ? AuthorizedHistory().Where(turn => turn.IncludedInModelHistory && !turn.IsOpening)
+                .Reverse().Take(2).Select(turn => LimitContext(turn.User)).ToList() : null;
+            return ChatOpeningPlanner.Choose(settings, previous, engagement, Now, feedback,
+                topic => PreviewKnowledge(ChatOpeningPlanner.SearchQuery(topic, settings), false), recent, automatic);
+        }
+        catch (ChatException) { return null; }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    internal bool CanOfferOpening()
+    {
+        if (CurrentOptions.BlockOrdinaryOpenings) return false;
+        try { return openingJournal.Load().CanOffer(Now, Settings.Proactive); }
+        catch (ChatException) { return false; }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    internal string RecordOpeningShown(ChatOpeningPlan plan, string text)
+    {
+        try { return openingJournal.MarkShown(plan, Character.Id, CurrentConversation.Id, text, Now, Settings.Proactive); }
+        catch (ChatException) { return null; }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    internal void RecordOpeningOutcome(string id, string outcome)
+    {
+        try { openingJournal.Resolve(id, outcome, Now); }
+        catch (ChatException) { }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private void ObserveOpeningInteraction(DateTimeOffset time)
+    {
+        if (!Settings.Proactive.Enabled || !Settings.Proactive.GentlePacing) return;
+        try { openingJournal.ObserveInteraction(time); }
+        catch (ChatException) { }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     internal void RecordTopicFeedback(string topicId, bool accepted)
@@ -872,9 +929,12 @@ internal sealed class ChatSession : IDisposable
         catch (UnauthorizedAccessException) { }
     }
 
-    private IList<string> RecentOpeningContext(IList<ChatTurn> authorized, ICollection<string> publicKeys, ICollection<string> profileKeys)
+    private IList<string> RecentOpeningContext(IList<ChatTurn> authorized, ICollection<string> publicKeys, ICollection<string> profileKeys, ChatOpeningPlan plan = null)
     {
         var recent = authorized.Where(turn => turn.IncludedInModelHistory && !turn.IsOpening).Reverse().Take(2).Reverse().ToList();
+        if (plan != null)
+            recent = recent.Where(turn => ChatOpeningPlanner.Relevant(plan, turn.User, focused: true) ||
+                ChatOpeningPlanner.Relevant(plan, turn.Assistant, focused: true)).ToList();
         foreach (var turn in recent.Where(turn => turn.PublicMemoryKeys != null))
             foreach (string key in turn.PublicMemoryKeys) publicKeys.Add(key);
         foreach (var turn in recent.Where(turn => turn.ProfileMemoryKeys != null))
@@ -928,35 +988,71 @@ internal sealed class ChatSession : IDisposable
     }
 
     internal async Task<string> GenerateOpeningAsync(ChatTopic topic, CancellationToken cancellation, ReminderChatHint hint = null,
-        ChatTopicSelection material = null)
+        ChatTopicSelection material = null, ChatOpeningPlan plan = null)
     {
         ChatSettings settings = ConversationSettings();
         if (disposed || Busy || BackupBusy || !settings.Proactive.Enabled || cancellation.IsCancellationRequested) return null;
-        if (hint == null ? topic == null || !settings.Proactive.Includes(topic.Id) :
+        if (hint == null ? topic == null || !settings.Proactive.Includes(topic.Id) || !CanOfferOpening() :
             CurrentOptions.BlockReminderOpenings || !settings.AllowsReminder(hint) || !settings.ReminderModelGreetings || !hint.AllowModel) return null;
         string conversation = CurrentConversation.Id;
         try
         {
+            if (hint == null && plan == null)
+            {
+                var single = settings.Proactive.Snapshot(); single.Topics = new[] { topic.Id };
+                plan = PlanOpening(single, null, false);
+                if (plan == null) return null;
+            }
             settings.Validate(true);
-            if (!sharedStorage.TryReserveProactiveRequest(topic, Now.ToLocalTime(), hint)) return null;
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
             {
                 timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
-                var knowledge = hint == null && settings.Proactive.PersonalizedOpenings ? PreviewKnowledge(topic.Label + topic.Guide, false) : null;
-                var profile = knowledge == null ? null : knowledge.Profile;
+                var knowledge = hint == null && settings.Proactive.PersonalizedOpenings ? PreviewKnowledge(plan.Query, false) : null;
+                var profileLines = knowledge == null ? new List<ChatProfileMemoryLine>() : knowledge.SelectedProfile.Where(line =>
+                    line.Field == "PreferredName" || line.Field == "Communication" || ChatOpeningPlanner.Relevant(plan, line.Text, line.Field, true))
+                    .OrderByDescending(line => line.Field == "PreferredName" || line.Field == "Communication").Take(5).ToList();
+                var profile = knowledge == null ? null : ChatProfileMemory.BuildProfile(profileLines);
                 var publicKeys = new HashSet<string>(StringComparer.Ordinal);
-                var profileKeys = new HashSet<string>(knowledge == null ? Enumerable.Empty<string>() : knowledge.SelectedProfile.Select(line => line.Key), StringComparer.Ordinal);
-                var retrieval = knowledge == null ? null : knowledge.Memory;
-                var memories = retrieval == null ? null : retrieval.SelectedNotes.Where(note => note.PublicMemoryKey == null).Select(note => note.Text).ToList();
-                var publicNotes = retrieval == null ? null : retrieval.SelectedNotes.Where(note => note.PublicMemoryKey != null).ToList();
+                var profileKeys = new HashSet<string>(profileLines.Select(line => line.Key), StringComparer.Ordinal);
+                var selected = knowledge == null ? new List<ChatMemoryNote>() : knowledge.Memory.SelectedNotes
+                    .Where(note => note.Text.Length <= 240 && ChatOpeningPlanner.Relevant(plan, note.Text, focused: true)).Take(3).ToList();
+                var memories = selected.Where(note => note.PublicMemoryKey == null).Select(note => note.Text).ToList();
+                var publicNotes = selected.Where(note => note.PublicMemoryKey != null).ToList();
                 if (publicNotes != null) foreach (var note in publicNotes) publicKeys.Add(note.PublicMemoryKey);
-                var recent = hint == null && settings.Proactive.UseRecentConversationForOpenings ? RecentOpeningContext(knowledge == null ? AuthorizedHistory() : knowledge.AuthorizedHistory, publicKeys, profileKeys) : null;
+                var recent = hint == null && settings.Proactive.UseRecentConversationForOpenings ? RecentOpeningContext(knowledge == null ? AuthorizedHistory() : knowledge.AuthorizedHistory, publicKeys, profileKeys, plan) : null;
+                if (hint == null && !string.IsNullOrWhiteSpace(plan.Subject))
+                {
+                    var authorized = profileLines.Select(line => line.Text).Concat(knowledge == null ? Enumerable.Empty<string>() :
+                        knowledge.Memory.SelectedNotes.Select(note => note.Text));
+                    if (settings.Proactive.UseRecentConversationForOpenings)
+                        authorized = authorized.Concat((knowledge == null ? AuthorizedHistory() : knowledge.AuthorizedHistory)
+                            .Where(turn => turn.IncludedInModelHistory && !turn.IsOpening).Reverse().Take(2).Select(turn => LimitContext(turn.User)));
+                    // Recheck the selected seed against the current permissions. Revocation between planning and request costs no tokens.
+                    if (!authorized.Any(value => value.IndexOf(plan.Subject, StringComparison.OrdinalIgnoreCase) >= 0)) return null;
+                }
                 var messages = hint == null ? ChatContext.BuildOpening(settings, topic, Character.IdentityPrompt, material, profile, memories, recent,
-                    publicNotes == null ? null : publicNotes.Select(note => note.Text).ToList()) :
+                    publicNotes.Select(note => note.Text).ToList(), plan) :
                     ChatContext.BuildReminderOpening(settings, hint, Character.IdentityPrompt);
+                if (timeout.IsCancellationRequested || hint == null && !CanOfferOpening() ||
+                    !sharedStorage.TryReserveProactiveRequest(topic, Now.ToLocalTime(), hint)) return null;
                 var text = await WaitForReply(model.ReplyAsync(settings, messages, timeout.Token), timeout.Token);
                 text = (text ?? "").Trim();
-                if (timeout.IsCancellationRequested || CurrentConversation.Id != conversation || text.Length == 0 || text.Length > 160) return null;
+                if (timeout.IsCancellationRequested || CurrentConversation.Id != conversation || text.Length == 0 || text.Length > (hint == null ? 80 : 160)) return null;
+                if (hint == null)
+                {
+                    if (!Settings.Proactive.Enabled || CurrentOptions.BlockOrdinaryOpenings ||
+                        settings.Proactive.PersonalizedOpenings && !Settings.Proactive.PersonalizedOpenings ||
+                        settings.Proactive.UseRecentConversationForOpenings && !Settings.Proactive.UseRecentConversationForOpenings ||
+                        openingJournal.Load().Repeats(text, Now)) return null;
+                    if (publicKeys.Count > 0 || profileKeys.Count > 0 || selected.Any(note => note.PublicMemoryKey == null))
+                    {
+                        var current = PreviewKnowledge(plan.Query, false);
+                        if (publicKeys.Any(key => !current.AllowedPublicKeys.Contains(key)) ||
+                            profileKeys.Any(key => !current.AuthorizedProfile.Any(line => line.Key == key)) ||
+                            selected.Any(note => note.PublicMemoryKey == null && !Memory.Notes.Any(item => item.Id == note.Id &&
+                                item.Text == note.Text && item.IsEnabled(conversation) && !Memory.IsSuspended(item, conversation)))) return null;
+                    }
+                }
                 publicOpeningText = text; publicOpeningConversation = conversation;
                 publicOpeningKeys = publicKeys.Count == 0 ? null : publicKeys.OrderBy(key => key).ToList();
                 profileOpeningKeys = profileKeys.Count == 0 ? null : profileKeys.OrderBy(key => key).ToList();
@@ -1040,6 +1136,7 @@ internal sealed class ChatSession : IDisposable
             Draft = text; DraftStickerId = stickerId; Notify(); return;
         }
         DateTimeOffset sentAt = utcNow().ToUniversalTime();
+        if (webRequestId == null) ObserveOpeningInteraction(sentAt);
         var knowledge = PreviewKnowledge(text);
         var authorizedHistory = knowledge.AuthorizedHistory;
         var retrieval = knowledge.Memory;

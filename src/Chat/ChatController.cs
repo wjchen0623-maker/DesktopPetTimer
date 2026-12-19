@@ -37,6 +37,7 @@ internal sealed class ChatController : IDisposable
     private DateTimeOffset nextOpening;
     private CancellationTokenSource openingRequest;
     private string opening, previousTopic;
+    private string openingOfferId;
     private int proactiveMinutes;
     private bool habitDeferred;
     internal bool? VisibleChatMode { get { return visible && !alertActive ? useFull : (bool?)null; } }
@@ -126,6 +127,7 @@ internal sealed class ChatController : IDisposable
         SyncProactiveTimer();
         SyncMemoryTimer();
         SyncKnowledgeTimer();
+        if (openingOfferId != null && session.CurrentOptions.BlockOrdinaryOpenings) CloseOpening();
         if (conversationHint != null && (reminderConversation != session.CurrentConversation.Id ||
             !session.History.Contains(reminderTurn) || !session.Settings.AllowsReminder(conversationHint) ||
             session.CurrentOptions.BlockReminderOpenings)) ClearReminderLink();
@@ -169,7 +171,7 @@ internal sealed class ChatController : IDisposable
         {
             bubble = null;
             visible = false;
-            if (opening != null) { opening = null; DeferOpening(2); }
+            if (opening != null) { CloseOpening("ignored"); DeferOpening(2); }
         };
     }
 
@@ -267,8 +269,10 @@ internal sealed class ChatController : IDisposable
         }
         DeferOpening();
         if (hint != null && (claimHint == null || !claimHint(hint))) return;
-        var topic = hint == null ? session.ChooseOpeningTopic(config, previousTopic) : null;
-        if (hint == null && topic == null) return;
+        if (hint == null && !session.CanOfferOpening()) return;
+        var plan = hint == null ? session.PlanOpening(config, previousTopic) : null;
+        var topic = plan == null ? null : plan.Topic;
+        if (hint == null && plan == null) return;
         ChatTopicSelection material = null;
         string conversation = session.CurrentConversation.Id;
         bool useModel = hint == null || (hint.AllowModel && settingsNow.ReminderModelGreetings);
@@ -286,7 +290,7 @@ internal sealed class ChatController : IDisposable
                         if (request.IsCancellationRequested || GetOpeningAvailability() != ProactiveAvailability.Ready) return;
                         material = session.FindTopicMaterial(topic);
                     }
-                    string generated = await session.GenerateOpeningAsync(topic, request.Token, hint, material);
+                    string generated = await session.GenerateOpeningAsync(topic, request.Token, hint, material, plan);
                     if (request.IsCancellationRequested || GetOpeningAvailability() != ProactiveAvailability.Ready ||
                         session.Settings.Proactive.IsQuiet(session.Now.ToLocalTime().Hour)) return;
                     if (hint == null || session.Settings.ReminderModelGreetings) text = generated ?? text;
@@ -298,7 +302,9 @@ internal sealed class ChatController : IDisposable
         if (hint != null && !CanShowHint(hint, conversation)) return;
         if (topic != null)
         {
-            if (!session.Settings.Proactive.Includes(topic.Id)) return;
+            if (!session.Settings.Proactive.Includes(topic.Id) || session.CurrentOptions.BlockOrdinaryOpenings) return;
+            openingOfferId = session.RecordOpeningShown(plan, text);
+            if (openingOfferId == null) return;
             previousTopic = topic.Id;
         }
         openingHint = hint;
@@ -308,7 +314,7 @@ internal sealed class ChatController : IDisposable
         EnsureBubble();
         bubble.FollowReminder = FollowAction(bubble,hint,conversation);
         bubble.DisplayOpening(text, AcceptOpening, openingMaterial,
-            hint == null && config.PersonalizedOpenings ? (Action)RejectTopic : null);
+            hint == null ? (Action)RejectTopic : null, ExpireOpening);
         OwnedWindowLayers.SyncChildren(pet, anchor().Topmost);
     }
 
@@ -357,7 +363,13 @@ internal sealed class ChatController : IDisposable
         if (openingHint != null && !CanShowHint(openingHint, openingConversation)) { CloseOpening(); return; }
         // 授权模型生成问候不等同于授权之后的聊天反复发送日程。后续资料由用户自行选择。
         var hint = openingHint;
-        if (openingHint == null) session.RecordTopicFeedback(previousTopic, true);
+        if (openingHint == null)
+        {
+            if (session.CurrentOptions.BlockOrdinaryOpenings) { CloseOpening(); return; }
+            session.RecordTopicFeedback(previousTopic, true);
+            session.RecordOpeningOutcome(openingOfferId, "accepted");
+            openingOfferId = null;
+        }
         session.RecordChatActivity(session.Now);
         var material = openingMaterial;
         CloseOpening();
@@ -376,13 +388,22 @@ internal sealed class ChatController : IDisposable
     {
         if (opening == null || openingHint != null) return;
         session.RecordTopicFeedback(previousTopic, false);
-        CloseOpening();
+        CloseOpening("rejected");
         DeferOpening(2);
     }
 
-    private void CloseOpening()
+    private void ExpireOpening()
     {
         if (opening == null) return;
+        CloseOpening("ignored");
+        DeferOpening(2);
+    }
+
+    private void CloseOpening(string outcome = "ignored")
+    {
+        if (opening == null) return;
+        if (openingOfferId != null) session.RecordOpeningOutcome(openingOfferId, outcome);
+        openingOfferId = null;
         opening = null;
         openingHint = null;
         openingMaterial = null;
@@ -414,7 +435,7 @@ internal sealed class ChatController : IDisposable
     private void SwitchToBubble() { useFull = false; visible = true; Present(true, true); }
     private void Dismiss()
     {
-        if (opening != null) { CloseOpening(); DeferOpening(2); return; }
+        if (opening != null) { CloseOpening("later"); DeferOpening(2); return; }
         visible = false;
         if (proactiveTimer.IsEnabled) DeferOpening();
         if (bubble != null) bubble.Conceal();

@@ -145,6 +145,7 @@ internal sealed class ChatConversationOptions
     public int? ProfileFieldMask { get; set; }
     public int? ProfileContextMode { get; set; }
     public bool BlockReminderOpenings { get; set; }
+    public bool BlockOrdinaryOpenings { get; set; }
 }
 
 internal sealed class ChatMessage
@@ -200,6 +201,12 @@ internal sealed class ChatStorage
     {
         Directory.CreateDirectory(root);
         return new FileStream(Path.Combine(root, "public-memory.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+    }
+
+    internal FileStream OpenProactiveJournalLock()
+    {
+        Directory.CreateDirectory(root);
+        return new FileStream(Path.Combine(root, "proactive-engagement.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
     }
 
     internal Stream OpenSyncScratch()

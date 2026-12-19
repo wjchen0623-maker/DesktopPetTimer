@@ -541,6 +541,7 @@ internal static class ChatCheck
         const string packPersona = "角色包预填风格";
         config.Persona = originalSparxie;
         config.Proactive.Enabled = true;
+        config.Proactive.GentlePacing = false; // This fixture calls the model directly to verify the persona.
         config.Proactive.QuietStartHour = config.Proactive.QuietEndHour = 0;
         shared.SaveSettings(config);
         var character = new ChatCharacter("future-role", "临时角色");

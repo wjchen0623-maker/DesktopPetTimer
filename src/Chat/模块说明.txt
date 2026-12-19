@@ -141,6 +141,12 @@ ChatProfileMemory 在每次模型请求前按已授权的画像字段、明确�
 新聊天记录添加 ProfileMemoryKeys（画像字段及内容派生标识）；公共条目发生部分冲突时为有效子句生成稳定派生标识。撤回字段、改变内容或产生冲突时，失效依赖的历史和摘要不再带入模型，备份保留标识，独立网页请求无法验证权限时跳过有依赖的历史。原始记录保留；既有缺少调用标识的历史仍按本会话历史处理。公共记忆和基础画像数据文件无需迁移。
 scripts/Test.ps1 -Checks ChatProfileMemoryScopeCheck -IsolatedDesktop 验证两类资料协同、1001条公共记忆和权限边界；显式执行 scripts/Test.ps1 -ProbeSource Tests/ChatProfileMemoryLiveCheck.cs -IsolatedDesktop 复验两次真实模型合成请求。
 
+主动搭话多来源选题与防打扰
+ChatOpeningPlanner 在已选话题类别内复用画像、公共与独立记忆协同检索；另按 UseRecentConversationForOpenings 许可使用本会话最近两轮普通用户消息，明确下次聊天意愿加权。优先明确的用户长期事实，筛除不适宜主动提起的敏感、临时或不相关资料，用角色反馈和近期展示记录调整类别。普通开场实际请求只传递与具体切入点相关的画像、最多三条记忆及相关近期历史，重新核对授权后才预约模型请求；输出最长80字，仅一个开场角度。
+Chat/proactive-engagement.json 保存 LastInteractionUtcTicks 和最近14天、最多128次普通搭话事件，包含角色／会话／话题标识、具体切入点和文本哈希、开场角度、展示时间及 pending／accepted／later／ignored／rejected 反馈；首次普通邀请展示或启用后的用户互动时生成。proactive-engagement.lock 保护修改。没有保存聊天原文或开场原文。跨角色和重启共用记录防止重复，具体切入点48小时避重，「少聊此类」使该类别冷却24小时，单类别轮换角度。近似开场采用本机三字片段匹配，达到相似阈值或完全重复时跳过显示，不发起重试请求。
+全局 settings.json 的 Proactive.GentlePacing 默认 true，可关闭。保留配置的日额度、间隔、免打扰、忙碌／计时器／草稿门控及独立28天时段统计。常规主动搭话在最近互动后至少等待一个设置间隔；连续两次、三次等未回应或拒绝时按2、4、8倍间隔递增（最多12小时），接受或主动聊天重置连续退避。对话 conversation-settings.json 的 BlockOrdinaryOpenings 是独立会话开关，继承记忆创建时沿用；日程邀请与模型问候保持各自授权及保护。
+设置「主动搭话」页可本机预览下一次普通搭话的主题、切入点及来源，不调用模型。scripts/Test.ps1 -Checks ChatProactivePlanningCheck -IsolatedDesktop 验证选题与反馈、跨角色、冷却、重启、重复、千条资料及权限；显式运行 scripts/Test.ps1 -ProbeSource Tests/ChatProactivePlanningLiveCheck.cs -IsolatedDesktop 进行两次合成真实模型开场，DESKTOPPET_PROACTIVE_FIRST_ONLY=1 时仅运行第一条研究复验。
+
 构建与检查
 scripts/Build.ps1 和 scripts/Test.ps1 共用 tools/Compile.Common.ps1 中的源码、引用和资源清单，不需要额外 NuGet 包。
 scripts/Test.ps1 检查资源缓存、计时、缩放、交互、本地 HTTP、会话竞态、持久化和 WPF 界面，默认自动清理产物。
