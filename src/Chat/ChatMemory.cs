@@ -16,6 +16,9 @@ internal sealed class ChatMemoryNote
     public Dictionary<string, string> ReplacedBy { get; set; }
     public Dictionary<string, string> ScopeObservedUtc { get; set; }
     public Dictionary<string, string> ScopeSourceTurns { get; set; }
+    public int? ImportanceOverride { get; set; }
+    public Dictionary<string, ChatMemoryArchive> OrganizedScopes { get; set; }
+    public List<string> OrganizationProtectedScopes { get; set; }
 
     internal bool IsEnabled(string conversationId)
     {
@@ -24,6 +27,12 @@ internal sealed class ChatMemoryNote
 
     internal bool IsRetiredEverywhere { get { return ReplacedBy != null && ReplacedBy.Count > 0 && (ConversationIds == null || ConversationIds.Count == 0); } }
 
+    internal ChatMemoryArchive ArchiveIn(string conversationId)
+    {
+        ChatMemoryArchive archive;
+        return OrganizedScopes != null && OrganizedScopes.TryGetValue(conversationId, out archive) ? archive : null;
+    }
+
     internal ChatMemoryNote Copy()
     {
         var copy = (ChatMemoryNote)MemberwiseClone();
@@ -31,6 +40,8 @@ internal sealed class ChatMemoryNote
         copy.ReplacedBy = new Dictionary<string, string>(ReplacedBy ?? new Dictionary<string, string>());
         copy.ScopeObservedUtc = new Dictionary<string, string>(ScopeObservedUtc ?? new Dictionary<string, string>());
         copy.ScopeSourceTurns = new Dictionary<string, string>(ScopeSourceTurns ?? new Dictionary<string, string>());
+        copy.OrganizedScopes = new Dictionary<string, ChatMemoryArchive>(OrganizedScopes ?? new Dictionary<string, ChatMemoryArchive>());
+        copy.OrganizationProtectedScopes = new List<string>(OrganizationProtectedScopes ?? new List<string>());
         return copy;
     }
 
@@ -107,8 +118,13 @@ internal sealed class ChatMemoryLibrary
         var note = updated[index];
         if (note.IsEnabled(conversationId) == enabled) return;
         if (enabled && note.ReplacedBy != null && note.ReplacedBy.ContainsKey(conversationId)) throw new ChatException("这是已更正的旧版本，请使用「恢复旧版」。");
+        if (enabled && note.ArchiveIn(conversationId) != null) throw new ChatException("该记忆已整理归档，请使用「恢复归档」。");
         var copy = note.Copy();
-        if (enabled) { copy.ConversationIds.Add(conversationId); copy.Observe(conversationId, DateTimeOffset.UtcNow.ToString("o"), null); }
+        if (enabled)
+        {
+            copy.ConversationIds.Add(conversationId); copy.Observe(conversationId, DateTimeOffset.UtcNow.ToString("o"), null);
+            if (!copy.OrganizationProtectedScopes.Contains(conversationId, StringComparer.OrdinalIgnoreCase)) copy.OrganizationProtectedScopes.Add(conversationId);
+        }
         else copy.ConversationIds.RemoveAll(id => string.Equals(id, conversationId, StringComparison.OrdinalIgnoreCase));
         updated[index] = copy;
         if (enabled) ValidateBudget(updated, conversationId);
@@ -120,7 +136,62 @@ internal sealed class ChatMemoryLibrary
         Save(Notes.Where(note => note.Id != noteId).ToList());
     }
 
+    internal ChatMemoryOrganization PreviewOrganization(string conversationId, DateTimeOffset now)
+    {
+        var targets = PendingTargets(conversationId);
+        return ChatMemoryQuality.Plan(Notes, conversationId, now, note => targets[note.Id].Any(target => target.Matches(note.Id, note.Text, note.ObservedIn(conversationId))));
+    }
+
+    internal ChatMemoryOrganization Organize(string conversationId, DateTimeOffset now)
+    {
+        var plan = PreviewOrganization(conversationId, now);
+        if (plan.Items.Count == 0) return plan;
+        var proposals = plan.Items.ToDictionary(item => item.Note.Id);
+        Save(Notes.Select(note => proposals.ContainsKey(note.Id) ? Archive(note, conversationId, now, proposals[note.Id].Reason, proposals[note.Id].DuplicateOf) : note).ToList());
+        return plan;
+    }
+
+    internal void ArchiveMemory(string noteId, string conversationId, DateTimeOffset now)
+    {
+        var note = Notes.FirstOrDefault(item => item.Id == noteId);
+        if (note == null || !note.IsEnabled(conversationId) || IsSuspended(note, conversationId))
+            throw new ChatException("当前记忆不可归档，请先处理待更正资料。");
+        Save(Notes.Select(item => item == note ? Archive(note, conversationId, now, "用户手动归档", null) : item).ToList());
+    }
+
+    private static ChatMemoryNote Archive(ChatMemoryNote note, string conversationId, DateTimeOffset now, string reason, string duplicateOf)
+    {
+        var copy = note.Copy();
+        copy.ConversationIds.RemoveAll(id => string.Equals(id, conversationId, StringComparison.OrdinalIgnoreCase));
+        copy.OrganizedScopes[conversationId] = new ChatMemoryArchive { ArchivedUtc = now.ToUniversalTime().ToString("o"), Reason = reason, DuplicateOf = duplicateOf };
+        return copy;
+    }
+
+    internal void RestoreOrganized(string noteId, string conversationId, DateTimeOffset now)
+    {
+        var note = Notes.FirstOrDefault(item => item.Id == noteId);
+        if (note == null || note.ArchiveIn(conversationId) == null) throw new ChatException("找不到归档记忆。");
+        var fact = ChatPersonalFact.ParseStored(note.Text);
+        if (Notes.Any(item => item.IsEnabled(conversationId) && (ActiveRevisionReplaces(item, fact) ||
+            ChatPersonalFact.Conflicts(fact, ChatPersonalFact.ParseStored(item.Text)))) ||
+            Candidates.Any(item => !item.Resolved && item.ConversationId == conversationId &&
+                (CandidateReplaces(item, fact) || ChatPersonalFact.Conflicts(fact, CandidateFact(item)))))
+            throw new ChatException("归档内容与本会话当前记忆冲突，请先核对当前状态。");
+        var copy = note.Copy(); copy.OrganizedScopes.Remove(conversationId);
+        if (!copy.IsEnabled(conversationId)) copy.ConversationIds.Add(conversationId);
+        if (!copy.OrganizationProtectedScopes.Contains(conversationId, StringComparer.OrdinalIgnoreCase)) copy.OrganizationProtectedScopes.Add(conversationId);
+        copy.Observe(conversationId, now.ToUniversalTime().ToString("o"), null);
+        var updated = Notes.Select(item => item == note ? copy : item).ToList();
+        ValidateBudget(updated, conversationId);
+        Save(updated);
+    }
+
     internal void Update(string noteId, string text)
+    {
+        Update(noteId, text, null, false);
+    }
+
+    internal void Update(string noteId, string text, int? importance, bool changeImportance = true)
     {
         text = (text ?? "").Trim();
         if (text.Length == 0 || text.Length > TextLimit) throw new ChatException("请填写有效的记忆内容。");
@@ -128,8 +199,14 @@ internal sealed class ChatMemoryLibrary
         int index = updated.FindIndex(note => note.Id == noteId);
         if (index < 0) throw new ChatException("找不到这条记忆。");
         var previous = updated[index];
-        var copy = previous.Copy(); copy.Text = text; copy.Automatic = false; copy.SourceObservedUtc = DateTimeOffset.UtcNow.ToString("o");
-        foreach (string conversation in copy.ConversationIds) copy.Observe(conversation, copy.SourceObservedUtc, null);
+        if (importance.HasValue && (importance < ChatMemoryQuality.Low || importance > ChatMemoryQuality.Important)) throw new ChatException("请选择有效的重要程度。");
+        var copy = previous.Copy();
+        if (text != previous.Text || !changeImportance)
+        {
+            copy.Text = text; copy.Automatic = false; copy.SourceObservedUtc = DateTimeOffset.UtcNow.ToString("o");
+            foreach (string conversation in copy.ConversationIds) copy.Observe(conversation, copy.SourceObservedUtc, null);
+        }
+        if (changeImportance) copy.ImportanceOverride = importance;
         updated[index] = copy;
         foreach (string conversation in previous.ConversationIds ?? new List<string>()) ValidateBudget(updated, conversation);
         Save(updated);
@@ -168,8 +245,7 @@ internal sealed class ChatMemoryLibrary
             indexedNotes = Notes;
         }
         var changes = allowBroadRecall ? ChatFactRevision.StatedFacts(query) : new List<ChatFactRevision>();
-        var targets = Candidates.Where(candidate => !candidate.Resolved && candidate.ConversationId == conversationId && candidate.RevisionTargets != null)
-            .SelectMany(candidate => candidate.RevisionTargets).Where(target => target != null && target.Id != null).ToLookup(target => target.Id);
+        var targets = PendingTargets(conversationId);
         var allowed = Notes.Where(note => note.IsEnabled(conversationId) &&
             !targets[note.Id].Any(target => target.Matches(note.Id, note.Text, note.ObservedIn(conversationId))) &&
             !changes.Any(change => change.Replaces(ChatPersonalFact.ParseStored(note.Text)))).ToList();
@@ -181,6 +257,12 @@ internal sealed class ChatMemoryLibrary
     {
         return Candidates.Any(candidate => !candidate.Resolved && candidate.ConversationId == conversationId && candidate.RevisionTargets != null &&
             candidate.RevisionTargets.Any(target => target.Matches(note.Id, note.Text, note.ObservedIn(conversationId))));
+    }
+
+    private ILookup<string, ChatRevisionTarget> PendingTargets(string conversationId)
+    {
+        return Candidates.Where(candidate => !candidate.Resolved && candidate.ConversationId == conversationId && candidate.RevisionTargets != null)
+            .SelectMany(candidate => candidate.RevisionTargets).Where(target => target != null && target.Id != null).ToLookup(target => target.Id);
     }
 
     internal bool ConflictsWithMessage(string conversationId, string message)
@@ -255,8 +337,12 @@ internal sealed class ChatMemoryLibrary
             string evidence = string.IsNullOrWhiteSpace(item.Evidence) ? null : item.Evidence.Trim();
             var revision = ChatFactRevision.Parse(evidence);
             if (revision != null && ChatPersonalFact.Sentences(turn.User).Any(sentence => ChatPersonalFact.Clean(sentence) == ChatPersonalFact.Clean(evidence))) continue;
+            if (!ChatMemoryQuality.ShouldSuggestSemantic(text, evidence)) continue;
+            var proposedFact = ChatPersonalFact.Parse(evidence) ?? ChatPersonalFact.ParseStored(text);
             if (updated.Any(candidate => candidate.ConversationId == conversationId && (candidate.Text == text ||
-                evidence != null && candidate.TurnId == (turn.Id ?? item.Key) && ChatPersonalFact.SameEvidence(candidate.Evidence, evidence))) || Notes.Any(note => note.Text == text && note.IsEnabled(conversationId))) continue;
+                ChatPersonalFact.Equivalent(proposedFact, CandidateFact(candidate)) ||
+                evidence != null && candidate.TurnId == (turn.Id ?? item.Key) && ChatPersonalFact.SameEvidence(candidate.Evidence, evidence))) ||
+                Notes.Any(note => note.IsEnabled(conversationId) && (note.Text == text || ChatPersonalFact.Equivalent(proposedFact, ChatPersonalFact.ParseStored(note.Text))))) continue;
             updated.Add(new ChatMemoryCandidate { Id = Guid.NewGuid().ToString("N"), Text = text, ConversationId = conversationId,
                 TurnId = turn.Id ?? item.Key, Evidence = evidence, ObservedUtc = ChatFactRevision.Observed(turn) });
         }
@@ -387,13 +473,14 @@ internal sealed class ChatMemoryLibrary
             }
             if (resolved.Contains(candidate.Id) || Conflicts(candidate, notes) || ConflictingPending(candidate) || ReplacedByActive(candidate, notes)) continue;
             var fact = ChatPersonalFact.Parse(candidate.Evidence ?? candidate.Text);
+            if (!ChatMemoryQuality.WorthAutomaticSave(candidate.Text, candidate.Evidence)) continue;
             var existing = notes.FirstOrDefault(note => note.Id == candidate.Id || note.Text == candidate.Text || ChatPersonalFact.Equivalent(fact, ChatPersonalFact.ParseStored(note.Text)));
             if (existing == null)
                 notes.Add(NewNote(candidate, candidate.Text, true));
             else if (!existing.IsEnabled(candidate.ConversationId))
             {
                 // A direct statement in this conversation may authorize the existing note here, not by inheritance.
-                if (ReplacedBy(existing, candidate.ConversationId) != null) continue;
+                if (ReplacedBy(existing, candidate.ConversationId) != null || existing.ArchiveIn(candidate.ConversationId) != null) continue;
                 var replacement = existing.Copy(); replacement.ConversationIds.Add(candidate.ConversationId);
                 replacement.Observe(candidate.ConversationId, candidate.ObservedUtc, candidate.TurnId);
                 int index = notes.IndexOf(existing); notes[index] = replacement;

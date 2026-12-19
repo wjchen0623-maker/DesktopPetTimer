@@ -20,7 +20,7 @@ internal sealed class ChatMemorySearch
     private sealed class Document
     {
         internal ChatMemoryNote Note;
-        internal int Order, Length;
+        internal int Order, Length, Importance;
         internal string Category, Normalized;
     }
 
@@ -70,7 +70,8 @@ internal sealed class ChatMemorySearch
         foreach (var note in notes)
         {
             var normalized = Normalize(note.Text);
-            var doc = new Document { Note = note, Order = documents.Count, Normalized = normalized, Category = Category(note.Text) };
+            var assessment = ChatMemoryQuality.Assess(note);
+            var doc = new Document { Note = note, Order = documents.Count, Normalized = normalized, Category = assessment.Category, Importance = assessment.Importance };
             var terms = Terms(normalized);
             AddTopics(normalized, terms);
             doc.Length = Math.Max(1, terms.Values.Sum());
@@ -110,7 +111,8 @@ internal sealed class ChatMemorySearch
             if (broadRecall && (!hasSubject || matches.Count == 0))
             {
                 string category = QueryCategory(primary);
-                var recalled = candidates.Where(doc => category == null || doc.Category == category).OrderByDescending(doc => Observed(doc.Note, conversationId)).ThenByDescending(doc => doc.Order).ToList();
+                var recalled = candidates.Where(doc => category == null || doc.Category == category).OrderByDescending(doc => doc.Importance)
+                    .ThenByDescending(doc => Observed(doc.Note, conversationId)).ThenByDescending(doc => doc.Order).ToList();
                 // For an unrestricted personal recall, diversify the first few slots across types.
                 ranked = category == null ? recalled.GroupBy(doc => doc.Category).Select(group => group.First()).Concat(recalled).Distinct() : recalled;
                 result.MatchedCount = recalled.Count;
@@ -159,6 +161,8 @@ internal sealed class ChatMemorySearch
         double primaryWeight = query.Values.Where(term => term.Primary && term.Direct).Sum(term => term.Weight);
         if (primaryWeight > 0)
             foreach (var match in matches.Values) match.Score *= 1 + .5 * Math.Min(1, match.PrimaryCoverage / primaryWeight);
+        foreach (var match in matches.Values)
+            match.Score *= 1 + .06 * (match.Document.Importance - ChatMemoryQuality.Normal);
         return matches.Values.OrderByDescending(match => match.Score).ThenByDescending(match => match.DirectHits)
             .ThenByDescending(match => Observed(match.Document.Note, conversationId)).ThenBy(match => match.Document.Order).ToList();
     }
@@ -261,13 +265,6 @@ internal sealed class ChatMemorySearch
     internal static bool IsFollowup(string text)
     {
         return !string.IsNullOrWhiteSpace(text) && text.Length <= 64 && new[] { "刚才", "前面", "那个", "这个", "这件", "那件", "它", "继续", "然后呢", "接着", "再说说", "具体一点", "那该", "那怎么", "那是什么", "那它", "那你", "what about", "and then", "about that" }.Any(text.Contains);
-    }
-
-    private static string Category(string text)
-    {
-        var fact = ChatPersonalFact.ParseStored(text);
-        if (fact != null) return fact.Field;
-        return QueryCategory(Normalize(text)) ?? "General";
     }
 
     private static string QueryCategory(string text)

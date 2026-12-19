@@ -135,6 +135,8 @@ internal sealed class ChatConversationOptions
     public bool AutomaticMemorySave { get; set; }
     public int ProfileLearningMode { get; set; }
     public int? MemoryRetrievalLevel { get; set; }
+    public bool AutomaticMemoryOrganization { get; set; }
+    public string LastMemoryOrganizationUtc { get; set; }
     public string Persona { get; set; }
     public bool? UseUserProfile { get; set; }
     public bool BlockReminderOpenings { get; set; }

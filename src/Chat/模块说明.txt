@@ -119,6 +119,13 @@ ChatMemorySearch 在首次检索时从角色共享记忆库 shared-memory.json �
 共享记忆面板的检索预览可输入测试话题，显示授权、匹配、实际选择及长度统计，无需调用模型。token 数是本机近似值，实际用量依据接口 tokenizer；非流式接口提供 usage.prompt_tokens 时可用于专项实测。
 常规 ChatCheck 覆盖 2007 条合成记忆、权限、话题承接、档位、长文本预算、编辑和界面；显式运行 scripts/Test.ps1 -ProbeSource Tests/ChatMemoryRetrievalLiveCheck.cs -IsolatedDesktop 可复验 1200 轮合成历史、2003 条合成记忆下的两次实际模型回复，会消耗配置模型额度。
 
+长期记忆分类、价值评估和整理
+ChatMemoryQuality 根据明确自述、用户要求记住、事实类型及短期措辞评估九类资料（称呼、兴趣喜好、交流偏好、生活习惯、背景与目标、专项事实、短期信息、日常寒暄、其他资料）及三档重要程度。手填、已确认或固定记忆默认重要，可在修改记忆时指定 ImportanceOverride；共享记忆面板支持分类和状态筛选、每页50条，重要程度在相关性评分中仅作轻量加权。
+本地自动保存需要明确可验证的长期事实，低价值内容保留原聊天记录；模型分析要求独立、简洁、逐字来源的长期候选，本机拒绝明显寒暄、非显式要求记住的临时提议，并对同会话等义候选去重。候选级别可辅助人工审核，低价值项不自动勾选批量确认。
+当前会话的 conversation-settings.json 中 AutomaticMemoryOrganization 是独立开关，默认关闭；LastMemoryOrganizationUtc 持久化上次整理时间。桌宠空闲且无请求／备份／草稿时每七天检查，用户亦可预览和立即整理。自动整理只归档可安全移出的重复自动资料，以及有明确来源时间、已超过30天的低价值短期自动记录；保留手填、固定、重要、待更正、用户显式启用或恢复的记忆。未知时间和长期有效资料不会仅凭年龄归档。
+角色 shared-memory.json 的 OrganizedScopes 保存各会话归档时间、原因及重复关联，归档移出该会话当前使用列表，原文与其他会话授权保持。OrganizationProtectedScopes 记录用户恢复或手动启用的保护；恢复核对现存及待确认冲突。已有 ReplacedBy 历史版本仍单独管理。所有本地分类、预览和整理均不额外调用模型。
+ChatCheck 覆盖 1814 条合成资料、分类、候选质量、重复和过时归档、跨会话恢复及七天调度。真实服务专项 scripts/Test.ps1 -ProbeSource Tests/ChatMemoryOrganizationLiveCheck.cs -IsolatedDesktop 使用 24 轮合成聊天分析（单次模型请求）。
+
 构建与检查
 scripts/Build.ps1 和 scripts/Test.ps1 共用 tools/Compile.Common.ps1 中的源码、引用和资源清单，不需要额外 NuGet 包。
 scripts/Test.ps1 检查资源缓存、计时、缩放、交互、本地 HTTP、会话竞态、持久化和 WPF 界面，默认自动清理产物。

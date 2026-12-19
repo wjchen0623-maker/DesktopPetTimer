@@ -223,13 +223,16 @@ internal sealed class ChatSession : IDisposable
     }
 
     private void SaveConversationOptions(string persona, bool? enabled, bool? blockReminderOpenings = null, bool? autoAnalysis = null,
-        bool? autoMemorySave = null, int? profileLearningMode = null, int? memoryRetrievalLevel = null)
+        bool? autoMemorySave = null, int? profileLearningMode = null, int? memoryRetrievalLevel = null,
+        bool? autoOrganization = null, string lastOrganization = null)
     {
         var options = new ChatConversationOptions { Persona = persona, UseUserProfile = enabled,
             BlockReminderOpenings = blockReminderOpenings ?? CurrentOptions.BlockReminderOpenings,
             AutomaticMemoryAnalysis = autoAnalysis ?? CurrentOptions.AutomaticMemoryAnalysis,
             AutomaticMemorySave = autoMemorySave ?? CurrentOptions.AutomaticMemorySave, ProfileLearningMode = profileLearningMode ?? CurrentOptions.ProfileLearningMode,
-            MemoryRetrievalLevel = memoryRetrievalLevel ?? CurrentOptions.MemoryRetrievalLevel };
+            MemoryRetrievalLevel = memoryRetrievalLevel ?? CurrentOptions.MemoryRetrievalLevel,
+            AutomaticMemoryOrganization = autoOrganization ?? CurrentOptions.AutomaticMemoryOrganization,
+            LastMemoryOrganizationUtc = lastOrganization ?? CurrentOptions.LastMemoryOrganizationUtc };
         storage.SaveConversationOptions(CurrentConversation.Id, options);
         CurrentOptions = options;
         Notify();
@@ -252,6 +255,26 @@ internal sealed class ChatSession : IDisposable
     internal ChatMemoryRetrieval PreviewMemoryRetrieval(string query)
     {
         return Memory.RetrieveForRequest(CurrentConversation.Id, query, true, MemoryRetrievalLevel, RecentRetrievalContext());
+    }
+
+    internal void SetAutomaticMemoryOrganization(bool enabled)
+    {
+        SaveConversationOptions(CurrentOptions.Persona, CurrentOptions.UseUserProfile, autoOrganization: enabled);
+    }
+
+    internal ChatMemoryOrganization OrganizeMemory(bool automatic = false)
+    {
+        if (Busy || BackupBusy) return null;
+        if (automatic)
+        {
+            DateTimeOffset last;
+            if (!CurrentOptions.AutomaticMemoryOrganization ||
+                DateTimeOffset.TryParse(CurrentOptions.LastMemoryOrganizationUtc, out last) &&
+                Now - last < ChatMemoryQuality.OrganizationInterval) return null;
+        }
+        var result = Memory.Organize(CurrentConversation.Id, Now);
+        SaveConversationOptions(CurrentOptions.Persona, CurrentOptions.UseUserProfile, lastOrganization: Now.ToUniversalTime().ToString("o"));
+        return result;
     }
 
     private IList<string> RecentRetrievalContext()

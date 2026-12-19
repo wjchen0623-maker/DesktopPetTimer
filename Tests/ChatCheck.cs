@@ -50,6 +50,7 @@ internal static class ChatCheck
             Await(TestLongHistoryMemory());
             TestRetrievedMemory();
             TestLargeMemoryRetrieval();
+            TestMemoryOrganization();
             TestAutomaticMemoryLearning();
             TestMemoryRevisions();
             Await(TestMemoryAnalysis());
@@ -1012,6 +1013,110 @@ internal static class ChatCheck
             rich.Utf8Bytes <= ChatMemorySearch.ByteLimit(ChatMemorySearch.Rich), "Long notes are reduced by content limits before count limits");
         Console.WriteLine("MEMORY SEARCH long light={0}/{1} tokens rich={2}/{3} tokens", light.RetrievedCount, light.EstimatedTokens, rich.RetrievedCount, rich.EstimatedTokens);
         Console.WriteLine("PASS 2007-note local retrieval, relevance, scope, deduplication and budgets");
+    }
+
+    static void TestMemoryOrganization()
+    {
+        var now = new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero);
+        var storage = new ChatStorage(Path.Combine(root, "memory-organization"));
+        var notes = new List<ChatMemoryNote>();
+        Action<string, string, int, bool, bool> add = (id, text, age, automatic, relevant) =>
+            notes.Add(new ChatMemoryNote { Id = id, Text = text, ConversationIds = new List<string> { "default", "other" },
+                RetrieveWhenRelevant = relevant, Automatic = automatic, SourceObservedUtc = now.AddDays(-age).ToString("o") });
+        add("coffee-old", "我喜欢咖啡", 100, true, true);
+        add("coffee-new", "我一直喜欢咖啡", 1, true, true);
+        add("stale", "今天安排火车票", 40, true, true);
+        add("recent", "今晚要买水果", 3, true, true);
+        add("stable", "我喜欢观测星空", 1000, true, true);
+        add("manual", "今天我去图书馆", 100, false, true);
+        add("pinned", "今天药品清单", 100, true, false);
+        add("protected", "今天要整理实验材料", 90, true, true);
+        notes.Last().ImportanceOverride = ChatMemoryQuality.Important;
+        add("uncertain", "今天安排会议", 90, true, true);
+        notes.Last().SourceObservedUtc = null;
+        add("suspended", "今天没有时间", 90, true, true);
+        add("name", "以后叫我星港", 200, true, true);
+        add("background", "我的研究方向是流体力学", 100, true, true);
+        add("communication", "我希望你回答时先给结论", 100, true, true);
+        add("old-version", "我以前喜欢黑咖啡", 100, true, true);
+        notes.Last().ConversationIds.Remove("default");
+        notes.Last().ReplacedBy = new Dictionary<string, string> { { "default", "coffee-new" } };
+        for (int i = 0; i < 1800; i++) add("stable-" + i, "我喜欢收藏不同的历史地图" + i, 100, true, true);
+        storage.SaveMemory(notes);
+        storage.SaveMemoryCandidates(new List<ChatMemoryCandidate> { new ChatMemoryCandidate { Id = "pending", Text = "更正", ConversationId = "default",
+            RevisionTargets = new List<ChatRevisionTarget> { new ChatRevisionTarget { Id = "suspended", Text = "今天没有时间", ObservedUtc = now.AddDays(-90).ToString("o") } } } });
+        var memory = new ChatMemoryLibrary(storage);
+        var timer = Stopwatch.StartNew();
+        var plan = memory.PreviewOrganization("default", now);
+        Require(plan.Items.Select(item => item.Note.Id).OrderBy(id => id).SequenceEqual(new[] { "coffee-old", "stale" }) &&
+            plan.HistoricalCount == 1 && plan.Categories.ContainsKey("Interests") && plan.Categories.ContainsKey("Background"),
+            "Large organization plan identifies only redundant and old temporary automatic memory");
+        Require(memory.Notes.Count == notes.Count && memory.Notes.Single(note => note.Id == "stale").IsEnabled("default"),
+            "Preview does not mutate memory");
+        memory.Organize("default", now);
+        Console.WriteLine("MEMORY ORGANIZATION notes={0} active={1} important={2} normal={3} low={4} proposed={5} elapsedMs={6}",
+            notes.Count, plan.ActiveCount, plan.ImportantCount, plan.NormalCount, plan.LowCount, plan.Items.Count, timer.ElapsedMilliseconds);
+        memory = new ChatMemoryLibrary(storage);
+        var old = memory.Notes.Single(note => note.Id == "coffee-old");
+        Require(memory.Notes.Count == notes.Count && !old.IsEnabled("default") && old.IsEnabled("other") && old.ArchiveIn("default").DuplicateOf == "coffee-new" &&
+            memory.Notes.Single(note => note.Id == "stale").ArchiveIn("default") != null && memory.PreviewOrganization("default", now).Items.Count == 0,
+            "Archive is persistent, reversible, idempotent and scoped; source text remains");
+        Require(!memory.ForRequest("default", "火车票").Any(text => text.Contains("今天安排火车票")) &&
+            memory.ForRequest("other", "火车票").Any(text => text.Contains("今天安排火车票")), "Archive is excluded only from current conversation retrieval");
+        memory.RestoreOrganized("stale", "default", now);
+        Require(memory.Notes.Single(note => note.Id == "stale").IsEnabled("default") &&
+            memory.PreviewOrganization("default", now.AddDays(60)).Items.All(item => item.Note.Id != "stale"), "Explicit restore protects memory from repeated automatic organization");
+        memory.Update("stable", "我喜欢观测星空", ChatMemoryQuality.Important);
+        Require(ChatMemoryQuality.Assess(memory.Notes.Single(note => note.Id == "stable")).Importance == ChatMemoryQuality.Important, "User importance override is honored");
+        memory.CollectCandidates("default", new[] { new ChatTurn { Id = "trivial", User = "请记住，哈哈。", Assistant = "好。" },
+            new ChatTurn { Id = "durable", User = "请记住，项目代号是雾港17。", Assistant = "好。" } }, true);
+        Require(!memory.Notes.Any(note => note.Text.Contains("哈哈")) && memory.Notes.Any(note => note.Text.Contains("雾港17")), "Low-value explicit filler is not automatically saved while durable project fact is");
+        var analysisBatch = new ChatMemoryAnalysisBatch(new[] {
+            new ChatTurn { Id = "short", User = "今天吃了苹果。", Assistant = "好。" },
+            new ChatTurn { Id = "long", User = "每周都会去博物馆看矿物标本。", Assistant = "好。" },
+            new ChatTurn { Id = "music1", User = "我喜欢古典乐。", Assistant = "好。" },
+            new ChatTurn { Id = "music2", User = "我一直喜欢古典乐。", Assistant = "好。" }
+        }, new ChatMemoryAnalysisState());
+        memory.AddAnalysisCandidates("default", analysisBatch, new ChatMemoryAnalysisReply { Candidates = new List<ChatMemoryAnalysisItem> {
+            new ChatMemoryAnalysisItem { Key = analysisBatch.Keys[0], Text = "用户今天吃了苹果", Evidence = "今天吃了苹果" },
+            new ChatMemoryAnalysisItem { Key = analysisBatch.Keys[1], Text = "用户每周去博物馆看矿物标本", Evidence = "每周都会去博物馆看矿物标本" },
+            new ChatMemoryAnalysisItem { Key = analysisBatch.Keys[2], Text = "用户喜欢古典乐", Evidence = "我喜欢古典乐" },
+            new ChatMemoryAnalysisItem { Key = analysisBatch.Keys[3], Text = "用户一直喜欢古典乐", Evidence = "我一直喜欢古典乐" }
+        } });
+        Require(memory.Candidates.All(item => !item.Text.Contains("苹果")) && memory.Candidates.Any(item => item.Text.Contains("矿物标本")) &&
+            memory.Candidates.Count(item => item.Text.Contains("古典乐")) == 1, "Semantic proposals keep durable evidence, deduplicate equivalent facts and reject transient model proposals");
+        using (var session = new ChatSession(storage, new ControlledModel(), () => now))
+        {
+            Require(session.OrganizeMemory(true) == null, "Automatic organization is off by default");
+            var panel = new ChatMemoryPanel(session);
+            panel.ShowFor(session.CurrentConversation.Id, session.Conversations);
+            var rows = (Panel)Get(panel, "entries");
+            Require(rows.Children.Count == 50 && ((Button)Get(panel, "nextNotes")).IsEnabled, "Large memory panel renders one bounded page");
+            ((Button)Get(panel, "nextNotes")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(((TextBlock)Get(panel, "notePageStatus")).Text.StartsWith("2 /"), "Next memory page is accessible");
+            ((ComboBox)Get(panel, "categoryFilter")).SelectedIndex = 1;
+            Require(rows.Children.Count == 1 && LogicalDescendants(rows).OfType<CheckBox>().Any(check =>
+                System.Windows.Automation.AutomationProperties.GetName(check) == "以后叫我星港"), "Category filters expose stored notes");
+            ((ComboBox)Get(panel, "categoryFilter")).SelectedIndex = 0;
+            ((ComboBox)Get(panel, "statusFilter")).SelectedIndex = 2;
+            Require(rows.Children.Count == 1 && LogicalDescendants(rows).OfType<Button>().Any(button => Equals(button.Content, "恢复归档")),
+                "Archived list exposes restore action");
+            session.SetAutomaticMemoryOrganization(true);
+            Require(session.OrganizeMemory(true) != null && session.OrganizeMemory(true) == null &&
+                storage.LoadConversationOptions("default").AutomaticMemoryOrganization, "Weekly schedule persists and does not repeat");
+        }
+        using (var session = new ChatSession(storage, new ControlledModel(), () => now.AddDays(8)))
+            Require(session.OrganizeMemory(true) != null, "Persisted weekly schedule runs again after restart and seven days");
+        var conflict = new ChatMemoryLibrary(new ChatStorage(Path.Combine(root, "organized-conflict")));
+        conflict.Add("我喜欢咖啡", "default");
+        string archivedId = conflict.Notes.Single().Id;
+        conflict.ArchiveMemory(archivedId, "default", now);
+        conflict.Add("我不喜欢咖啡", "default");
+        bool rejected = false;
+        try { conflict.RestoreOrganized(archivedId, "default", now); }
+        catch (ChatException) { rejected = true; }
+        Require(rejected && !conflict.Notes.Single(note => note.Id == archivedId).IsEnabled("default"), "Restoring an archive cannot reactivate a contradicted fact");
+        Console.WriteLine("PASS memory quality, large scoped organization, retention, restore, explicit importance and weekly schedule");
     }
 
     static void TestAutomaticMemoryLearning()
@@ -1988,6 +2093,14 @@ internal static class ChatCheck
             storage.LoadConversationOptions(session.CurrentConversation.Id).MemoryRetrievalLevel == ChatMemorySearch.Light,
             "Retrieval mode is independently persisted from the memory panel");
         retrievalLevel.SelectedIndex = ChatMemorySearch.Balanced;
+        var automaticOrganization = (CheckBox)Get(memory, "automaticOrganization");
+        Require(automaticOrganization.IsChecked == false, "Legacy conversation has organization off");
+        automaticOrganization.IsChecked = true;
+        automaticOrganization.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(session.CurrentOptions.AutomaticMemoryOrganization && storage.LoadConversationOptions(session.CurrentConversation.Id).AutomaticMemoryOrganization,
+            "The organization switch is independently persisted from the memory panel");
+        automaticOrganization.IsChecked = false;
+        automaticOrganization.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var automaticSave = (CheckBox)Get(memory, "automaticSave");
         automaticSave.IsChecked = true; automaticSave.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Require(session.CurrentOptions.AutomaticMemorySave, "Automatic memory saving is explicitly selectable in the memory panel");

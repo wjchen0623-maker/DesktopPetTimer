@@ -188,7 +188,7 @@ internal sealed class ChatController : IDisposable
 
     private void SyncMemoryTimer()
     {
-        if (session.CurrentOptions.AutomaticMemoryAnalysis) memoryTimer.Start();
+        if (session.CurrentOptions.AutomaticMemoryAnalysis || session.CurrentOptions.AutomaticMemoryOrganization) memoryTimer.Start();
         else memoryTimer.Stop();
     }
 
@@ -196,7 +196,11 @@ internal sealed class ChatController : IDisposable
     {
         if (disposed || !memoryTimer.IsEnabled || visible || alertActive || session.Busy || session.BackupBusy || session.HasDraft || openingRequest != null || opening != null ||
             (settings != null && settings.IsVisible) || getAvailability() != ProactiveAvailability.Ready) return;
-        try { await session.AnalyzeMemoryAsync(true); }
+        try
+        {
+            session.OrganizeMemory(true);
+            if (session.CurrentOptions.AutomaticMemoryAnalysis) await session.AnalyzeMemoryAsync(true);
+        }
         catch (ChatException) { }
         catch (OperationCanceledException) { }
         catch (System.IO.IOException) { }

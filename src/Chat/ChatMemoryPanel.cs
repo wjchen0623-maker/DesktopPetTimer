@@ -20,6 +20,14 @@ internal sealed class ChatMemoryPanel : ScrollViewer
     private readonly ComboBox retrievalLevel;
     private readonly TextBox retrievalQuery;
     private readonly TextBlock retrievalResult;
+    private readonly CheckBox automaticOrganization;
+    private readonly TextBlock organizationResult;
+    private readonly ComboBox categoryFilter, statusFilter;
+    private static readonly string[] Categories = { null, "PreferredName", "Interests", "Communication", "Habits", "Background", "MemoryOnly", "Temporary", "Routine", "General" };
+    private const int NotesPerPage = 50;
+    private int notePage;
+    private readonly TextBlock notePageStatus;
+    private readonly Button previousNotes, nextNotes;
     private bool refreshingRetrieval;
     private ChatMemoryAnalysisState displayedAnalysis;
     private string conversationId;
@@ -86,6 +94,29 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         retrievalResult = ChatUi.Hint("");
         preview.Children.Add(retrievalResult);
         body.Children.Add(new Expander { Header = "检索预览（本机，不调用模型）", Content = preview });
+        var organization = new StackPanel();
+        automaticOrganization = new CheckBox { Content = "空闲时每周自动整理（本会话）", Margin = new Thickness(0, 4, 0, 2) };
+        automaticOrganization.Click += delegate
+        {
+            if (!TryUpdate(delegate { session.SetAutomaticMemoryOrganization(automaticOrganization.IsChecked == true); }))
+                automaticOrganization.IsChecked = session.CurrentOptions.AutomaticMemoryOrganization;
+        };
+        organization.Children.Add(automaticOrganization);
+        organization.Children.Add(ChatUi.Hint("重复或超过30天的明确短期低价值自动记录可归档。手动、固定、重要资料与待更正资料受保护；归档可以恢复。"));
+        var organizeActions = new WrapPanel();
+        organizeActions.Children.Add(ChatUi.Button("预览整理", delegate { ShowOrganization(library.PreviewOrganization(conversationId, session.Now), false); }));
+        organizeActions.Children.Add(ChatUi.Button("立即整理", delegate
+        {
+            if (TryUpdate(delegate
+            {
+                var result = session.OrganizeMemory();
+                if (result == null) throw new ChatException("当前有请求正在处理，请稍后整理。");
+                ShowOrganization(result, true);
+            })) RefreshNotes();
+        }, true));
+        organization.Children.Add(organizeActions);
+        organizationResult = ChatUi.Hint(""); organization.Children.Add(organizationResult);
+        body.Children.Add(new Expander { Header = "记忆分类与定期整理", Content = organization });
         body.Children.Add(ChatUi.Button("从本会话记录提取候选", delegate
         {
             if (TryUpdate(session.CollectCurrentMemoryCandidates)) RefreshCandidates();
@@ -115,14 +146,35 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         body.Children.Add(summaryActions);
         candidates = new StackPanel();
         body.Children.Add(candidates);
+        var filters = new WrapPanel { Margin = new Thickness(0, 4, 0, 2) };
+        categoryFilter = new ComboBox { Width = 115 };
+        foreach (string category in Categories) categoryFilter.Items.Add(category == null ? "全部分类" : ChatMemoryQuality.CategoryLabel(category));
+        categoryFilter.SelectedIndex = 0;
+        System.Windows.Automation.AutomationProperties.SetName(categoryFilter, "记忆分类筛选");
+        filters.Children.Add(categoryFilter);
+        statusFilter = new ComboBox { Width = 115, Margin = new Thickness(5, 0, 0, 0) };
+        foreach (string status in new[] { "全部状态", "本会话生效", "整理归档", "历史版本", "重要记忆" }) statusFilter.Items.Add(status);
+        statusFilter.SelectedIndex = 0;
+        System.Windows.Automation.AutomationProperties.SetName(statusFilter, "记忆状态筛选");
+        filters.Children.Add(statusFilter);
+        body.Children.Add(filters);
+        var pages = new WrapPanel();
+        previousNotes = ChatUi.Button("上一页", delegate { notePage--; RefreshNotes(); });
+        nextNotes = ChatUi.Button("下一页", delegate { notePage++; RefreshNotes(); });
+        notePageStatus = ChatUi.Hint("");
+        pages.Children.Add(previousNotes); pages.Children.Add(nextNotes); pages.Children.Add(notePageStatus);
+        body.Children.Add(pages);
         entries = new StackPanel();
         body.Children.Add(entries);
-        source.SelectionChanged += delegate { RefreshNotes(); };
+        source.SelectionChanged += delegate { notePage = 0; RefreshNotes(); };
+        categoryFilter.SelectionChanged += delegate { notePage = 0; RefreshNotes(); };
+        statusFilter.SelectionChanged += delegate { notePage = 0; RefreshNotes(); };
     }
 
     internal void ShowFor(string id, IList<ChatConversation> conversations)
     {
         RefreshRetrieval();
+        automaticOrganization.IsChecked = session.CurrentOptions.AutomaticMemoryOrganization;
         if (conversationId == id && ReferenceEquals(catalog, conversations))
         {
             if (!ReferenceEquals(displayedCandidates, library.Candidates)) RefreshCandidates();
@@ -131,6 +183,8 @@ internal sealed class ChatMemoryPanel : ScrollViewer
             return;
         }
         conversationId = id;
+        organizationResult.Text = "";
+        notePage = 0;
         retrievalQuery.Clear();
         retrievalResult.Text = "";
         catalog = conversations;
@@ -141,6 +195,16 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         feedback.Visibility = Visibility.Collapsed;
         RefreshCandidates();
         RefreshAnalysis();
+    }
+
+    private void ShowOrganization(ChatMemoryOrganization result, bool applied)
+    {
+        organizationResult.Text = (applied ? "已归档 " : "建议归档 ") + result.Items.Count + " 条 · 生效 " +
+            (result.ActiveCount - (applied ? result.Items.Count : 0)) + " · 整理归档 " + (result.ArchivedCount + (applied ? result.Items.Count : 0)) +
+            " · 历史版本 " + result.HistoricalCount + "\n整理前重要 " + result.ImportantCount + " / 普通 " + result.NormalCount + " / 低价值 " + result.LowCount +
+            "\n" + string.Join(" · ", result.Categories.OrderBy(item => item.Key).Select(item => ChatMemoryQuality.CategoryLabel(item.Key) + " " + item.Value)) +
+            (result.Items.Count == 0 ? "" : "\n" + string.Join("\n", result.Items.Take(12).Select(item => item.Reason + " · " + item.Note.Text))) +
+            (result.Items.Count > 12 ? "\n另有 " + (result.Items.Count - 12) + " 条；可按状态筛选查看。" : "");
     }
 
     private void RefreshRetrieval()
@@ -191,7 +255,9 @@ internal sealed class ChatMemoryPanel : ScrollViewer
             text.MaxLength = ChatMemoryLibrary.TextLimit;
             edited.Add(candidate.Id, text);
             bool correction = ChatFactRevision.Parse(candidate.Evidence) != null || candidate.RevisionTargets != null && candidate.RevisionTargets.Count > 0;
+            var assessment = ChatMemoryQuality.Assess(candidate.Text, candidate.Evidence);
             candidates.Children.Add(ChatUi.Hint(correction ? "待确认更正 · 请核对旧值及新值" : library.HasConflict(candidate) ? "待确认记忆 · 可能与现有记忆冲突，请核对" : "待确认记忆"));
+            candidates.Children.Add(ChatUi.Hint(ChatMemoryQuality.CategoryLabel(assessment.Category) + " / " + ChatMemoryQuality.ImportanceLabel(assessment.Importance) + " · " + assessment.Reason));
             if (correction) candidates.Children.Add(ChatUi.Hint("来源时间：" + ChatFactRevision.DisplayTime(candidate.ObservedUtc)));
             if (correction && candidate.RevisionTargets != null && candidate.RevisionTargets.Count > 0)
                 candidates.Children.Add(ChatUi.Hint("暂缓使用旧资料：" + string.Join("；", candidate.RevisionTargets.Select(item => item.Text))));
@@ -200,7 +266,7 @@ internal sealed class ChatMemoryPanel : ScrollViewer
                 candidates.Children.Add(ChatUi.Hint("原话：" + candidate.Evidence));
             var actions = new WrapPanel();
             var include = new CheckBox { Content = "批量确认", Margin = new Thickness(0, 4, 7, 4),
-                IsChecked = !library.HasConflict(candidate) && ChatPersonalFact.Parse(candidate.Evidence) != null && ChatPersonalFact.Clean(candidate.Evidence) == candidate.Text };
+                IsChecked = assessment.Importance >= ChatMemoryQuality.Normal && !library.HasConflict(candidate) && ChatPersonalFact.Parse(candidate.Evidence) != null && ChatPersonalFact.Clean(candidate.Evidence) == candidate.Text };
             selected.Add(candidate.Id, include); actions.Children.Add(include);
             actions.Children.Add(ChatUi.Button(correction ? "确认更正" : "确认记忆", delegate
             {
@@ -220,12 +286,35 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         entries.Children.Clear();
         var selected = source.SelectedItem as ChatConversation;
         string from = selected == null ? null : selected.Id;
-        var notes = from == null ? library.Notes : library.Notes.Where(note => note.IsEnabled(from)).ToList();
-        if (notes.Count == 0) entries.Children.Add(ChatUi.Hint(from == null ? "添加一条希望桌宠记住的信息。" : "这个会话还没有启用记忆。"));
-        foreach (var note in notes)
+        var notes = (from == null ? library.Notes : library.Notes.Where(note => note.IsEnabled(from)).ToList())
+            .Where(note => categoryFilter.SelectedIndex <= 0 || ChatMemoryQuality.Assess(note).Category == Categories[categoryFilter.SelectedIndex])
+            .Where(note => statusFilter.SelectedIndex == 1 ? note.IsEnabled(conversationId) :
+                statusFilter.SelectedIndex == 2 ? note.ArchiveIn(conversationId) != null :
+                statusFilter.SelectedIndex == 3 ? library.ReplacedBy(note, conversationId) != null :
+                statusFilter.SelectedIndex == 4 ? ChatMemoryQuality.Assess(note).Importance == ChatMemoryQuality.Important : true).ToList();
+        int pageCount = Math.Max(1, (notes.Count + NotesPerPage - 1) / NotesPerPage);
+        notePage = Math.Max(0, Math.Min(notePage, pageCount - 1));
+        previousNotes.IsEnabled = notePage > 0;
+        nextNotes.IsEnabled = notePage + 1 < pageCount;
+        notePageStatus.Text = (notePage + 1) + " / " + pageCount + " 页 · 共 " + notes.Count + " 条";
+        if (notes.Count == 0) entries.Children.Add(ChatUi.Hint("当前筛选条件下没有记忆。"));
+        foreach (var note in notes.Skip(notePage * NotesPerPage).Take(NotesPerPage))
         {
             var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
             bool archived = library.ReplacedBy(note, conversationId) != null;
+            var organized = note.ArchiveIn(conversationId);
+            var assessment = ChatMemoryQuality.Assess(note);
+            if (organized != null)
+            {
+                var restore = ChatUi.Button("恢复归档", delegate { if (TryUpdate(delegate { library.RestoreOrganized(note.Id, conversationId, session.Now); })) RefreshNotes(); });
+                restore.ToolTip = organized.Reason;
+                DockPanel.SetDock(restore, Dock.Right); row.Children.Add(restore);
+            }
+            else if (note.IsEnabled(conversationId) && !library.IsSuspended(note, conversationId))
+            {
+                var archive = ChatUi.Button("归档", delegate { if (TryUpdate(delegate { library.ArchiveMemory(note.Id, conversationId, session.Now); })) RefreshNotes(); });
+                DockPanel.SetDock(archive, Dock.Right); row.Children.Add(archive);
+            }
             if (archived)
             {
                 var restore = ChatUi.Button("恢复旧版", delegate { if (TryUpdate(delegate { library.RestoreVersion(note.Id, conversationId); })) RefreshNotes(); });
@@ -246,9 +335,15 @@ internal sealed class ChatMemoryPanel : ScrollViewer
                 var input = ChatUi.Input(note.Text, true, 100);
                 input.MaxLength = ChatMemoryLibrary.TextLimit;
                 panel.Children.Add(input);
+                panel.Children.Add(ChatUi.Hint("重要程度"));
+                var priority = new ComboBox();
+                foreach (string label in new[] { "自动评估", "低价值", "普通", "重要" }) priority.Items.Add(label);
+                priority.SelectedIndex = note.ImportanceOverride >= 1 && note.ImportanceOverride <= 3 ? note.ImportanceOverride.Value : 0;
+                panel.Children.Add(priority);
                 panel.Children.Add(ChatUi.Button("保存修改", delegate
                 {
-                    if (TryUpdate(delegate { library.Update(note.Id, input.Text); })) { dialog.Close(); RefreshNotes(); }
+                    if (TryUpdate(delegate { library.Update(note.Id, input.Text, priority.SelectedIndex == 0 ? (int?)null : priority.SelectedIndex); }))
+                    { dialog.Close(); RefreshNotes(); }
                 }, true));
                 dialog.ShowDialog();
             });
@@ -256,10 +351,11 @@ internal sealed class ChatMemoryPanel : ScrollViewer
             row.Children.Add(edit);
             var check = new CheckBox
             {
-                Content = new TextBlock { Text = (archived ? "历史版本 · " : library.IsSuspended(note, conversationId) ? "待更正，暂缓使用 · " : note.Automatic ? "自动记录 · " : "") + note.Text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center },
+                Content = new TextBlock { Text = (archived ? "历史版本 · " : organized != null ? "整理归档 · " : library.IsSuspended(note, conversationId) ? "待更正，暂缓使用 · " : note.Automatic ? "自动记录 · " : "") +
+                    ChatMemoryQuality.CategoryLabel(assessment.Category) + " / " + ChatMemoryQuality.ImportanceLabel(assessment.Importance) + "\n" + note.Text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center },
                 IsChecked = note.IsEnabled(conversationId), VerticalAlignment = VerticalAlignment.Center
             };
-            if (archived) check.IsEnabled = false;
+            if (archived || organized != null) check.IsEnabled = false;
             if (!string.IsNullOrWhiteSpace(note.SourceEvidence)) check.ToolTip = "来源原话：" + note.SourceEvidence + "\n最近确认：" + ChatFactRevision.DisplayTime(note.ObservedIn(conversationId));
             System.Windows.Automation.AutomationProperties.SetName(check, note.Text);
             check.Click += delegate
@@ -277,7 +373,10 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         if (!TryUpdate(delegate { library.Add(editor.Text, useInConversation); })) return;
         editor.Clear();
         if (source.SelectedIndex > 0) source.SelectedIndex = 0;
-        else RefreshNotes();
+        categoryFilter.SelectedIndex = 0;
+        statusFilter.SelectedIndex = 0;
+        notePage = Math.Max(0, (library.Notes.Count - 1) / NotesPerPage);
+        RefreshNotes();
     }
 
     private void Remove(string id)
