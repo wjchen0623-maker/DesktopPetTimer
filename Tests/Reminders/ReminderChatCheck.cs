@@ -67,6 +67,7 @@ internal static class ReminderChatCheck
             Func<PetChatAnchor> anchor = delegate { return (PetChatAnchor)CallResult(pet, "ChatAnchor"); };
             var controller = new ChatController(pet, anchor, session, new ControlledModel(), delegate { return ProactiveAvailability.Ready; },
                 pet.ReminderHint, claimHint: pet.ClaimReminderHint, hintCurrent: pet.ReminderHintCurrent);
+            controller.FollowReminder = (owner,hint) => pet.OpenReminderFollowUp(owner,hint,null);
             typeof(PetWindow).GetField("chat", Flags).SetValue(pet, controller);
 
             // 1) 临近日程 → 固定句式开场，不调用模型。
@@ -82,10 +83,20 @@ internal static class ReminderChatCheck
             Require(opening != null && opening.Contains("整理实验记录") && opening.Contains(firstStart.ToString("H:mm")),
                 "邀请使用本地固定句式并带事件信息");
             Require(fake.Calls.Count == 0, "固定句式不申请模型请求");
+            Follow(bubble,dialog => {
+                Require(Get(dialog,"outcome") == null && ((TextBox)Get(dialog,"editor")).Text.Contains("整理实验记录"),
+                    "临近邀请不提前补记");
+                ClickButton(dialog,"关闭");
+            });
+            Require(session.History.Count == 0 && session.Memory.Notes.Count == 0 && !session.HasDraft &&
+                fake.Calls.Count == 0 && bubble.IsVisible,"取消不改变日程、聊天和记忆");
 
             ClickButton(bubble, "聊两句");
             Pump(40);
             Require(session.History.Count == 1 && session.History[0].IsOpening, "接受邀请后写入一条开场");
+            Follow(bubble,dialog => {
+                Require(((ComboBox)Get(dialog,"destination")).SelectedIndex == 0,"接受后可在聊天气泡跟进");
+            });
             var localTurns = storage.LoadHistory();
             Require(localTurns.Single().LocalOnlyOpening && !ChatContext.Build(settings, localTurns, "最近怎么样？", clock, TimeZoneInfo.Local)
                 .Any(m => m.content.Contains("整理实验记录")), "未授权的日程开场可回看，重读后也不随普通聊天发出");
@@ -170,6 +181,58 @@ internal static class ReminderChatCheck
             int turns = session.History.Count;
             ClickButton(bubble, "聊两句");
             Require(session.History.Count == turns + 1 && session.History.Last().Assistant == historical.Greeting, "接受才写入所选会话");
+            Require(session.History.Last().LocalOnlyOpening,"模型问候不会自动变为后续聊天授权");
+            int calls = fake.Calls.Count;
+            controller.ResumeInMode(true);
+            var full = (Window)Get(controller,"full");
+            session.Draft = "先前草稿";
+            Follow(full,dialog => {
+                var outcome = (ComboBox)Get(dialog,"outcome");
+                var editor = (TextBox)Get(dialog,"editor");
+                var destination = (ComboBox)Get(dialog,"destination");
+                outcome.SelectedIndex = 1;
+                ClickButton(dialog,"更新历史");
+                Require(editor.Text.Contains("已完成") && dialog.ResultChanged &&
+                    store.ReadHistory().Single(row => row.Event.Id == past.Id).Outcome == "已完成","回访结果写回当次");
+                destination.SelectedIndex = 1;
+                var grant = (CheckBox)Get(dialog,"authorize");
+                Require(grant.IsChecked != true,"角色记忆默认不授权");
+                editor.Text = "每周五复盘实验进度";
+                Capture(dialog,"follow-memory");
+                ClickButton(dialog,"保存角色记忆");
+                Require(session.Memory.Notes.Single().Text == editor.Text && !session.Memory.Notes.Single().IsEnabled(session.CurrentConversation.Id),
+                    "未勾选只存本角色");
+                grant.IsChecked = true;
+                ClickButton(dialog,"保存并授权");
+                Require(session.Memory.Notes.Single().IsEnabled(session.CurrentConversation.Id),"复用同一条记忆并授权");
+                destination.SelectedIndex = 2;
+                Require(editor.Text.Length == 0 && !grant.IsVisible,"画像不自动带入日程和授权");
+                editor.Text = "习惯在周五下午整理本周的实验记录";
+                Capture(dialog,"follow-profile");
+                ClickButton(dialog,"追加到全局画像");
+                Require(session.UserProfile.Habits == editor.Text,"主动补充用户画像");
+                destination.SelectedIndex = 1;
+                Require(editor.Text == "每周五复盘实验进度" && grant.IsChecked != true,"切换目标保留草稿并复位授权");
+                destination.SelectedIndex = 0;
+                Require(editor.Text.Contains("已完成"),"回到独立聊天草稿");
+                ClickButton(dialog,"加入草稿");
+            });
+            Require(session.Draft.StartsWith("先前草稿") && session.Draft.Contains(past.Title) &&
+                ((TextBox)Get(full,"input")).Text == session.Draft && fake.Calls.Count == calls &&
+                session.History.Count == turns + 1 && !((Button)Get(full,"reminderFollowUp")).IsVisible,
+                "追加草稿不自动发送，已回应的邀请移除");
+            Call(pet,"OpenReminders");
+            var reminders = (Window)Get(pet,"reminderDialog");
+            ClickButton(reminders,"历史日程");
+            var side = (Window)Get(reminders,"allWindow");
+            var expanded = LogicalDescendants(side).OfType<Expander>().First();
+            expanded.IsExpanded = true;
+            Follow(expanded,dialog => {
+                Require(((ComboBox)Get(dialog,"outcome")).SelectedIndex == 1,"手动进入已完成历史");
+            });
+            side.Close();
+            reminders.Close();
+            Console.WriteLine("PASS 真实气泡和完整聊天跟进、历史补记、记忆、画像、草稿与取消");
             var reopened = new ReminderStore(Path.GetDirectoryName(prefs));
             var reloaded = reopened.Load();
             Require(reopened.FindChatHint(reloaded, DateTimeOffset.Now, TimeZoneInfo.Local, true, true) == null,
@@ -198,6 +261,39 @@ internal static class ReminderChatCheck
             Status = ReminderStatus.Pending
         });
         return start;
+    }
+
+    private static void Follow(DependencyObject source, Action<ReminderFollowUpWindow> test)
+    {
+        Exception failure = null;
+        bool visited = false;
+        Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate {
+            Window modal = null;
+            try
+            {
+                modal = Application.Current.Windows.Cast<Window>().FirstOrDefault(w => w.IsVisible && w.Title == "日程跟进");
+                var dialog = modal as ReminderFollowUpWindow;
+                Require(dialog != null,"跟进窗口已打开");
+                visited = true;
+                test(dialog);
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { if (modal != null && modal.IsVisible) modal.Close(); }
+        }));
+        ClickButton(source,"日程跟进");
+        if (failure != null) throw failure;
+        Require(visited,"已进入跟进窗口");
+    }
+
+    private static void Capture(Window window, string name)
+    {
+        window.UpdateLayout();
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth * 2),
+            (int)Math.Ceiling(window.ActualHeight * 2),192,192,System.Windows.Media.PixelFormats.Pbgra32);
+        image.Render(window);
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+        using (var file = File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,name + ".png"))) encoder.Save(file);
     }
 
     private sealed class ControlledModel : IChatModelClient

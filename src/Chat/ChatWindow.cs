@@ -15,6 +15,8 @@ using Forms = System.Windows.Forms;
 internal sealed class ChatWindow : Window
 {
     private readonly ChatSession session;
+    private readonly Button reminderFollowUp;
+    private Action followAction;
     private readonly ChatTranscriptView messages;
     private readonly ScrollViewer scroll;
     private readonly ChatMemoryPanel memory;
@@ -59,6 +61,9 @@ internal sealed class ChatWindow : Window
             backupPanel.Visibility = backupPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
         });
         toolbar.Children.Add(backupButton);
+        reminderFollowUp = ChatUi.Button("日程跟进",delegate { if (followAction != null) followAction(); });
+        reminderFollowUp.Visibility = Visibility.Collapsed;
+        toolbar.Children.Add(reminderFollowUp);
         body.Children.Add(toolbar);
         if (characters != null && characters.Count > 1 && selectCharacter != null)
             body.Children.Add(CharacterPicker(characters, selectCharacter));
@@ -159,6 +164,13 @@ internal sealed class ChatWindow : Window
         Refresh();
     }
 
+    internal void SetReminderFollowUp(Action follow)
+    {
+        followAction = follow;
+        reminderFollowUp.Visibility = follow == null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    internal void RefreshAfterReminder() { Refresh(); }
     internal void FocusInput() { Activate(); input.Focus(); input.CaretIndex = input.Text.Length; }
     private async void Send() { await session.SendAsync(input.Text, session.DraftStickerId); }
 

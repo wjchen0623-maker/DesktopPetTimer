@@ -144,6 +144,12 @@ internal sealed class ChatBubbleWindow : Window
         else if (input != null) input.Focus();
     }
 
+    internal Action FollowReminder;
+    private void AddReminderAction(Panel actions)
+    {
+        if (FollowReminder != null) actions.Children.Add(ChatUi.Button("日程跟进",FollowReminder));
+    }
+
     internal void Display(ChatBubbleKind kind, bool focus)
     {
         Render(kind, focus, null, null);
@@ -207,6 +213,7 @@ internal sealed class ChatBubbleWindow : Window
             content.Children.Add(ChatUi.Hint(session.State == ChatState.Cancelled ? "已停止。可以修改后再发送。" : "Enter 发送 · Shift+Enter 换行"));
             var actions = new WrapPanel();
             actions.Children.Add(ChatUi.Button("发送", Send, true));
+            AddReminderAction(actions);
             actions.Children.Add(ChatUi.Button("对话列表", expand));
             if (openRoom != null) actions.Children.Add(ChatUi.Button("角色小屋", openRoom));
             content.Children.Add(actions);
@@ -229,6 +236,7 @@ internal sealed class ChatBubbleWindow : Window
             var accept = ChatUi.Button("聊两句", acceptOpening, true);
             accept.ToolTip = "接受后写入「" + session.CurrentConversation.Title + "」";
             actions.Children.Add(accept);
+            AddReminderAction(actions);
             actions.Children.Add(ChatUi.Button("稍后", dismiss));
             if (rejectTopic != null) actions.Children.Add(ChatUi.Button("少聊此类", rejectTopic));
             content.Children.Add(actions);
@@ -242,6 +250,7 @@ internal sealed class ChatBubbleWindow : Window
             actions.Children.Add(ChatUi.Button("继续聊", delegate { Display(ChatBubbleKind.Input, true); }, true));
             if (!string.IsNullOrEmpty(session.Reply)) actions.Children.Add(ChatUi.Button("复制", delegate { ChatUi.Copy(session.Reply); }));
             actions.Children.Add(ChatUi.Button("展开", expand));
+            AddReminderAction(actions);
             if (openRoom != null) actions.Children.Add(ChatUi.Button("角色小屋", openRoom));
             if (session.Settings.AutoHideSeconds > 0)
             {
@@ -297,7 +306,7 @@ internal sealed class ChatBubbleWindow : Window
         previousTick = now;
         if (Kind == ChatBubbleKind.Thinking) thought.Tick(session.WaitElapsed.TotalSeconds);
         bool timed = Kind == ChatBubbleKind.Opening || (Kind == ChatBubbleKind.Reply && session.Settings.AutoHideSeconds > 0);
-        if (!timed || pinned || SidebarOpen || IsMouseOver ||
+        if (!timed || !IsEnabled || pinned || SidebarOpen || IsMouseOver ||
             (reply != null && reply.SelectionLength > 0)) return;
         remaining -= elapsed;
         if (remaining <= 0) dismiss();

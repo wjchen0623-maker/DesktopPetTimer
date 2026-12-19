@@ -20,6 +20,7 @@ internal sealed partial class ReminderDialog
     private List<ReminderStore.HistoryEntry> historySource;
     private HashSet<string> restorableIds;
     private bool resettingFilters;
+    internal Action<Window,ReminderStore.HistoryEntry> FollowHistory;
 
     private UIElement HistoryPanel(Window side)
     {
@@ -222,6 +223,14 @@ internal sealed partial class ReminderDialog
             else if (recordResult != null && evt != null && evt.Status != ReminderStatus.Cancelled &&
                 ReminderSchedule.ToUtc(evt.LocalEnd,TimeZoneInfo.Local) <= DateTimeOffset.Now)
                 details.Children.Add(OutcomeEditor(entry));
+            if (FollowHistory != null && evt != null && evt.Status != ReminderStatus.Cancelled)
+            {
+                var follow = ChatUi.Button("日程跟进",delegate { FollowHistory(allWindow,entry); });
+                follow.HorizontalAlignment = HorizontalAlignment.Left;
+                follow.Margin = new Thickness(0,8,0,0);
+                follow.ToolTip = "加入聊天草稿、保存角色记忆或补充用户画像";
+                details.Children.Add(follow);
+            }
             row.Content = details;
         };
         row.Collapsed += delegate { expandedHistory.Remove(record.Id); };

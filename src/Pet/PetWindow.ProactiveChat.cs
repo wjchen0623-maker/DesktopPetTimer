@@ -42,6 +42,7 @@ internal sealed partial class PetWindow
         var session = new ChatSession(local, new ChatModelClient(), character: character, sharedStorage: shared);
         chat = new ChatController(this, ChatAnchor, session, new ChatModelClient(), GetProactiveAvailability,
             ReminderHint, AvailableChatCharacters, SelectChatCharacter, ClaimReminderHint, ReminderHintCurrent, OpenAppearance);
+        chat.FollowReminder = (owner,hint) => OpenReminderFollowUp(owner,hint,null);
         if (alerting) chat.SetAlertActive(true);
     }
 

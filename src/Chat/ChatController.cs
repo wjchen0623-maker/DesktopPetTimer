@@ -19,7 +19,11 @@ internal sealed class ChatController : IDisposable
     private readonly Func<IList<ChatCharacter>> characters;
     private readonly Action<string> selectCharacter;
     private readonly Action openRoom;
-    private ReminderChatHint openingHint;
+    private ReminderChatHint openingHint, conversationHint;
+    private ChatTurn reminderTurn;
+    private string reminderConversation;
+    internal Action<Window,ReminderChatHint> FollowReminder;
+    internal ChatSession ReminderSession { get { return session; } }
     private ChatTopicReference openingMaterial;
     private string openingConversation;
     private readonly DispatcherTimer proactiveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
@@ -122,6 +126,9 @@ internal sealed class ChatController : IDisposable
         SyncProactiveTimer();
         SyncMemoryTimer();
         SyncKnowledgeTimer();
+        if (conversationHint != null && (reminderConversation != session.CurrentConversation.Id ||
+            !session.History.Contains(reminderTurn) || !session.Settings.AllowsReminder(conversationHint) ||
+            session.CurrentOptions.BlockReminderOpenings)) ClearReminderLink();
         if (visible && !alertActive) Present(false, false);
     }
 
@@ -141,6 +148,7 @@ internal sealed class ChatController : IDisposable
                 if (settings != null && settings.IsVisible) settings.Owner = full;
             }
             else if (!full.IsVisible) full.Show();
+            full.SetReminderFollowUp(ConversationFollowUp(full));
             if (focus) full.FocusInput();
             return;
         }
@@ -148,6 +156,7 @@ internal sealed class ChatController : IDisposable
         EnsureBubble();
         ChatBubbleKind kind = session.Busy ? ChatBubbleKind.Thinking : compose ? ChatBubbleKind.Input :
             session.State == ChatState.Replied ? ChatBubbleKind.Reply : session.State == ChatState.Error ? ChatBubbleKind.Error : ChatBubbleKind.Input;
+        bubble.FollowReminder = ConversationFollowUp(bubble);
         bubble.Display(kind, focus);
     }
 
@@ -297,6 +306,7 @@ internal sealed class ChatController : IDisposable
         openingConversation = conversation;
         opening = text;
         EnsureBubble();
+        bubble.FollowReminder = FollowAction(bubble,hint,conversation);
         bubble.DisplayOpening(text, AcceptOpening, openingMaterial,
             hint == null && config.PersonalizedOpenings ? (Action)RejectTopic : null);
         OwnedWindowLayers.SyncChildren(pet, anchor().Topmost);
@@ -308,17 +318,57 @@ internal sealed class ChatController : IDisposable
             session.Settings.AllowsReminder(hint) && hintCurrent != null && hintCurrent(hint);
     }
 
+    private Action FollowAction(Window owner, ReminderChatHint hint, string conversation)
+    {
+        if (hint == null || FollowReminder == null) return null;
+        return delegate
+        {
+            if (CanShowHint(hint,conversation)) FollowReminder(owner,hint);
+            else if (!disposed) DialogTheme.Message(owner,"日程跟进","日程或会话已变化，请从日程列表重新查看。");
+        };
+    }
+
+    private Action ConversationFollowUp(Window owner)
+    {
+        return conversationHint == null || session.Busy ? null : FollowAction(owner,conversationHint,reminderConversation);
+    }
+
+    private void ClearReminderLink()
+    {
+        conversationHint = null;
+        reminderTurn = null;
+        reminderConversation = null;
+    }
+
+    internal void AfterReminderFollowUp(bool compose, bool changed)
+    {
+        if (disposed) return;
+        if (changed && openingHint != null && !CanShowHint(openingHint,openingConversation)) CloseOpening();
+        if (changed && conversationHint != null && !CanShowHint(conversationHint,reminderConversation)) ClearReminderLink();
+        if (full != null) full.RefreshAfterReminder();
+        if (compose) { PauseProactive(); visible = true; Present(true,true); }
+        else if (visible && !alertActive) Present(false,false);
+    }
+
     private void AcceptOpening()
     {
         var text = opening;
         if (text == null || !session.Settings.Proactive.Enabled) return;
         if (openingHint != null && !CanShowHint(openingHint, openingConversation)) { CloseOpening(); return; }
-        bool localOnly = openingHint != null && !(openingHint.AllowModel && session.Settings.ReminderModelGreetings);
+        // 授权模型生成问候不等同于授权之后的聊天反复发送日程。后续资料由用户自行选择。
+        var hint = openingHint;
         if (openingHint == null) session.RecordTopicFeedback(previousTopic, true);
         session.RecordChatActivity(session.Now);
         var material = openingMaterial;
         CloseOpening();
-        session.AcceptOpening(text, localOnly, material);
+        ClearReminderLink();
+        session.AcceptOpening(text, hint != null, material);
+        if (hint != null && session.History.Count > 0)
+        {
+            reminderTurn = session.History[session.History.Count - 1];
+            conversationHint = hint;
+            reminderConversation = session.CurrentConversation.Id;
+        }
         Open();
     }
 
