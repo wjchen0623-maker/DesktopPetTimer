@@ -1,0 +1,52 @@
+:root { font: 15px/1.6 "Microsoft YaHei UI", sans-serif; color:#302633; background:#faf8f7; }
+* { box-sizing:border-box }
+body { margin:0 }
+main { width:min(1100px,94%); margin:0 auto; padding:30px 0 }
+header,.brand,.banner,.line,summary { display:flex; align-items:center; justify-content:space-between; gap:12px }
+.brand { font-weight:700 }
+svg,button { color:#ad3058 }
+.brand span { color:#cdbbc4 }
+small,footer,aside p,details p { color:#706371; font-size:14px }
+.banner { background:linear-gradient(112deg,#302031 45%,#6a2b48); border-radius:20px; padding:30px 36px; color:white; margin:24px 0 32px }
+.banner small { color:#ffbed3; font-weight:600 }
+h1 { font-size:clamp(25px,3vw,36px); margin:6px 0 }
+p { margin:3px 0 }
+.banner p { color:#f0dfe7; max-width:600px }
+.meter { flex:none; width:185px; color:#f2d7e2; font-size:14px }
+#count { color:white; font-size:32px; font-weight:bold; margin-right:6px; font-variant-numeric:tabular-nums }
+progress { display:block; width:100%; height:8px; margin-top:8px; border-radius:8px; overflow:hidden; accent-color:#ffafc5 }
+progress::-webkit-progress-bar { background:#ffffff30 }
+progress::-webkit-progress-value { background:#ffafc5 }
+.columns { display:grid; grid-template-columns:2.1fr 1fr; gap:4% }
+h2 { font-size:20px; margin:0 }
+button { font:inherit; font-size:14px; background:none; border:none; cursor:pointer; padding:5px }
+details { border-radius:13px; background:#fff; margin-top:12px; border:1px solid #e8e0e3; --tint:#f3f0f2; --ink:#635865 }
+details[data-state="已完成"] { --tint:#e3f5ee; --ink:#16654d }
+details[data-state="处理中"],details[data-state="验证中"] { --tint:#fff0da; --ink:#915110 }
+summary { cursor:pointer; padding:19px; list-style:none }
+summary:hover strong { color:#a32b52 }
+summary:after { content:""; width:7px; height:7px; border:solid #948492; border-width:0 2px 2px 0; transform:rotate(45deg); margin:-4px 3px 0 }
+[open] summary:after { transform:rotate(225deg); margin-top:4px }
+summary span,li:before { font:600 14px monospace; color:#b03661 }
+summary strong { flex:1; font-size:16px }
+summary b { font-size:13px; font-weight:500; border-radius:20px; padding:3px 11px; background:var(--tint); color:var(--ink) }
+details p,details div { margin:0 20px 13px 48px }
+details div { font-size:14px; padding:10px 14px; background:#faf6f8; border-radius:8px; margin-bottom:18px; overflow-wrap:anywhere }
+aside { border-left:1px solid #e6dce1; padding-left:26px }
+ol { padding:0; list-style:none; counter-reset:stage 1 }
+li { counter-increment:stage; padding-left:32px; position:relative; margin:15px 0 }
+li:before { content:counter(stage,decimal-leading-zero); position:absolute; left:0; top:4px }
+aside>p,footer { border-top:1px solid #e6dce1; padding-top:15px; margin-top:20px }
+footer { font-size:13px; margin-top:30px }
+@media(max-width:780px){
+  main { padding:18px 0 }
+  header,.banner { align-items:stretch; flex-direction:column; gap:6px }
+  .brand { justify-content:flex-start }
+  .banner { padding:20px; margin:16px 0 }
+  .meter { width:100% }
+  .columns { display:block }
+  summary { gap:8px; padding:14px 10px }
+  summary strong { font-size:15px }
+  details p,details div { margin-left:15px; margin-right:15px }
+  aside { border:none; padding:0; margin-top:25px }
+}

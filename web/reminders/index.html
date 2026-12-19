@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日程提醒 · 开发进度</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="4"/><path d="M7 3v4m10-4v4M3 10h18m-13 5 3 3 5-5"/></svg>桌宠设计 <span>/</span> 日程提醒</div>
+    <small id="sync" role="status">正在读取本地进度</small>
+  </header>
+  <section class="banner">
+    <div><small>阶段 01　·　系统级修复</small><h1>日程提醒开发进度</h1><p id="note"></p></div>
+    <div class="meter"><span id="count"></span> 项已完成<progress aria-label="问题修复进度" id="bar" max="5" value="0"></progress></div>
+  </section>
+  <div class="columns">
+    <section>
+      <div class="line"><h2>问题清单</h2><button type="button" id="toggle">全部展开</button></div>
+      <div id="issues"></div>
+    </section>
+    <aside>
+      <h2>后续计划</h2>
+      <ol id="roadmap"></ol>
+      <p>所有阶段共用系统规则，内置角色和新导入角色均可接入。</p>
+    </aside>
+  </div>
+  <footer>本地进度每 15 秒自动检查一次。展开条目可查看验收说明与提交记录。页面不读取个人日程。</footer>
+  <noscript>请启用 JavaScript 以查看进度。</noscript>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const node = (tag, text) => Object.assign(document.createElement(tag), {textContent:text});
+let last = "";
+function updateButton() {
+  byId("toggle").textContent = document.querySelector("details:not([open])") ? "全部展开" : "全部收起";
+}
+byId("toggle").onclick = () => {
+  const open = !!document.querySelector("details:not([open])");
+  for (const row of document.querySelectorAll("details")) row.open = open;
+};
+window.showProgress = data => {
+  byId("sync").textContent = "更新于 " + data.updated;
+  const version = JSON.stringify(data);
+  if (last === version) return;
+  const rows = data.items.map(([title, description, state, result], i) => {
+    const row = document.createElement("details");
+    row.open = last ? byId("issues").children[i]?.open : state === "处理中";
+    row.ontoggle = updateButton;
+    row.dataset.state = state;
+    const summary = document.createElement("summary");
+    summary.append(node("span", "0"+(i+1)), node("strong", title), node("b", state));
+    row.append(summary, node("p", description), node("div", result));
+    return row;
+  });
+  byId("issues").replaceChildren(...rows);
+  byId("roadmap").replaceChildren(...data.phases.map(([title, content]) => {
+    const li = document.createElement("li");
+    li.append(node("strong", title), node("p", content));
+    return li;
+  }));
+  byId("note").textContent = data.note;
+  byId("bar").max = rows.length;
+  byId("bar").value = rows.filter(row => row.dataset.state === "已完成").length;
+  byId("count").textContent = byId("bar").value + " / " + rows.length;
+  last = version;
+  updateButton();
+};
+function refresh() {
+  const script = document.createElement("script");
+  script.src = "./progress.js?t=" + Date.now();
+  script.onerror = () => { byId("sync").textContent = "更新失败，稍后自动重试"; };
+  script.onload = () => script.remove();
+  document.head.append(script);
+}
+refresh();
+setInterval(refresh, 15000);
+</script>
+</body>
+</html>
