@@ -460,7 +460,17 @@ internal sealed partial class PetWindow
         // “仅本次”保留原日历，后续还未生成时先保存原规则的下一次。
         if (edit.Recurrence != null && edit.Recurrence.Closed)
         {
-            var next = previous.Recurrence.Next(previous);
+            ReminderEvent next = null;
+            if (previous.Recurrence.HasNext)
+            {
+                try
+                {
+                    var ids = new HashSet<string>(reminderStore.HistoryForDisplay().ConvertAll(h => h.Event.Id));
+                    next = ReminderStore.NextAvailable(previous,ids.Contains,reminderEvents);
+                }
+                catch (IOException) { return "无法核对周期历史，请稍后重试。"; }
+                catch (UnauthorizedAccessException) { return "没有权限读取周期历史。"; }
+            }
             if (next != null)
             {
                 if (reminderEvents.Count >= ReminderStore.MaxEvents) return "日程已满，请先腾出一项再单独修改本次。";

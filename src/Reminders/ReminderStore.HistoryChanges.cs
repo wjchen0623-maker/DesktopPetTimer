@@ -73,7 +73,7 @@ internal sealed partial class ReminderStore
             else
             {
                 var remaining = active.Where(item => item != queued).ToList();
-                var next = queued.Recurrence == null ? null : queued.Recurrence.Next(queued);
+                var next = NextAvailable(queued,new HashSet<string>(history.Select(h=>h.Event.Id)).Contains,remaining);
                 if (next != null) remaining.Add(next);
                 SaveHistoryBatchLocked(remaining, history);
                 active.Remove(queued);

@@ -22,7 +22,7 @@ internal sealed partial class ReminderStore
         internal BackupDocument Source;
         internal readonly List<ReminderEvent> Active = new List<ReminderEvent>();
         internal readonly List<HistoryEntry> History = new List<HistoryEntry>();
-        internal int Skipped, Expired;
+        internal int Skipped, Expired, SkippedSnoozes;
     }
 
     private const string BackupFormat = "DesktopPetTimer.Reminders";
@@ -96,7 +96,7 @@ internal sealed partial class ReminderStore
                     // 完成已写入、归档尚未执行的短暂窗口也须保留下一次。
                     if (item.Recurrence != null && item.Recurrence.HasNext)
                     {
-                        var next = item.Recurrence.Next(item);
+                        var next = NextAvailable(item, ids.Contains, active);
                         if (next != null) doc.Active.Add(ReminderRecord.FromEvent(next));
                     }
                     if (ids.Contains(item.Id)) continue;
@@ -151,6 +151,7 @@ internal sealed partial class ReminderStore
         foreach (var old in source.History)
         {
             if (!ids.Add(old.Event.Id)) { plan.Skipped++; continue; }
+            if (old.Event.Snooze > now.UtcTicks) plan.SkippedSnoozes++;
             plan.History.Add(old);
         }
         var localSeries = new HashSet<string>(active.Where(e => e.Recurrence != null && !e.Recurrence.Closed)
@@ -166,7 +167,8 @@ internal sealed partial class ReminderStore
                 if (!ids.Add(evt.Id)) { plan.Skipped++; break; }
                 if (evt.IsCurrent(now,zone)) { plan.Active.Add(evt); break; }
                 if (++plan.Expired > 10000) throw new IOException("备份需补记超过一万次过期日程，请选择较新的备份。");
-                var next = evt.Recurrence == null ? null : evt.Recurrence.Next(evt);
+                var next = NextAvailable(evt,ids.Contains,active);
+                if (evt.SnoozeUntilUtcTicks > now.UtcTicks) plan.SkippedSnoozes++;
                 if (evt.Recurrence != null) evt.Recurrence.Closed = true;
                 evt.PendingCard = null;
                 evt.SnoozeUntilUtcTicks = 0;
@@ -203,7 +205,8 @@ internal sealed partial class ReminderStore
             var history = ReadHistory();
             // 只使用用户看过的文件快照。预览期间可能有新提醒或日程到期，须重算并比对实际新增项。
             var plan = Plan(preview.Source,active,history,now,zone);
-            if (!plan.Active.Select(e=>e.Id).SequenceEqual(preview.Active.Select(e=>e.Id)) ||
+            if (plan.SkippedSnoozes != preview.SkippedSnoozes ||
+                !plan.Active.Select(e=>e.Id).SequenceEqual(preview.Active.Select(e=>e.Id)) ||
                 !plan.History.Select(e=>e.Event.Id).SequenceEqual(preview.History.Select(e=>e.Event.Id)))
             { SaveError = "预览后日程已变化，请重新选择备份核对。"; return false; }
             var merged = active.Concat(plan.Active).ToList();

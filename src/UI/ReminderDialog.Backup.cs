@@ -139,6 +139,8 @@ internal sealed partial class ReminderDialog
         }
         panel.Children.Add(counts);
         if (plan.Expired > 0) panel.Children.Add(BackupNote("其中 " + plan.Expired + " 条已过期，直接归档，不补发提醒。"));
+        if (plan.SkippedSnoozes > 0) panel.Children.Add(BackupNote("有 " + plan.SkippedSnoozes +
+            " 条已归档或过期日程仍有稍后提醒。只恢复历史记录，不会再弹出。"));
         int total = plan.Active.Count + plan.History.Count;
         var examples = plan.Active.Select(e=>e.Title).Concat(plan.History.Select(e=>e.Event.Title)).Take(3);
         if (total > 0)

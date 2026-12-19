@@ -20,6 +20,7 @@ internal static class ReminderCycleCheck
             Overlap(new ReminderStore(Path.Combine(root,"overlap")));
             AdvanceLimit(new ReminderStore(Path.Combine(root,"limit")));
             Backup(root);
+            MergeProgress(root);
         }
         finally { Directory.Delete(root,true); }
         Console.WriteLine("ReminderCycleCheck passed");
@@ -121,6 +122,41 @@ internal static class ReminderCycleCheck
         Require(store.ArchiveEnded(live,null,instant,Zone) && store.ArchiveEnded(live,null,instant,Zone) &&
             live.Count == ReminderStore.SeriesWindow && live.Last().Recurrence.Number == ReminderStore.SeriesWindow + 1,
             "release one position and refill without losing the sequence");
+    }
+
+    private static void MergeProgress(string root)
+    {
+        var source = new ReminderStore(Path.Combine(root,"newer"));
+        var target = new ReminderStore(Path.Combine(root,"older"));
+        var first = Sample(1,1,5);
+        var newer = new List<ReminderEvent> { first };
+        var older = new List<ReminderEvent> { first.Clone() };
+        string path = Path.Combine(root,"different-progress.json");
+        Require(target.TrySave(older),"existing local series");
+        ReminderSchedule.Complete(first,Now);
+        Require(source.ArchiveEnded(newer,null,Now,Zone),"complete first");
+        ReminderSchedule.Cancel(newer.Single(),Now);
+        Require(source.ArchiveEnded(newer,null,Now,Zone) && newer.Single().Recurrence.Number==3,"skip second");
+        var instant = Sample();
+        instant.Recurrence = null;
+        instant.LocalStart = instant.LocalRemindAt = instant.LocalEnd = First;
+        ReminderSchedule.Snooze(instant,Now,10);
+        newer.Add(instant);
+        Require(source.ArchiveEnded(newer,null,Now,Zone) && source.ExportBackup(path,newer,Now),"snapshot");
+        var plan = target.PreviewBackup(path,older,Now,Zone);
+        Require(plan != null && plan.SkippedSnoozes == 1 && plan.Active.Count == 0 &&
+            target.MergeBackup(plan,older,false,Now,Zone),"merge skips duplicate series, warns about snooze");
+        older = target.Load();
+        foreach (int expected in new[] { 1,3,4,5 })
+        {
+            Require(older.Single().Recurrence.Number == expected,"continue after skipped occurrence");
+            ReminderSchedule.Complete(older[0],Now);
+            Require(target.ArchiveEnded(older,null,Now,Zone),"advance merged calendar");
+            older = target.Load();
+        }
+        Require(older.Count == 0 && target.ReadHistory().Count(h => h.Outcome=="已跳过")==1,
+            "stop only at actual end, preserve skip");
+        Console.WriteLine("PASS 跨进度合并后按 1、3、4、5 续排，保留跳过记录并预告过期稍后项");
     }
 
     private static void Backup(string root)

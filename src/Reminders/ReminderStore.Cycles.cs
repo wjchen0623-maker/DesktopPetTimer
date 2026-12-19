@@ -29,6 +29,22 @@ internal sealed partial class ReminderStore
             ReminderSchedule.AskSlot(next,zone) <= now);
     }
 
+    // A merged history may already contain later occurrences. Keep the local rule and
+    // consume their ordinal numbers without resurrecting them or stopping the series.
+    internal static ReminderEvent NextAvailable(ReminderEvent item, Func<string,bool> archived,
+        IEnumerable<ReminderEvent> active)
+    {
+        var next = item.Recurrence == null ? null : item.Recurrence.Next(item);
+        while (next != null)
+        {
+            var live = active.FirstOrDefault(other => other.Id == next.Id);
+            if (live != null && live.Recurrence != null && !live.Recurrence.Closed) return null;
+            if (live == null && !archived(next.Id)) break;
+            next = next.Recurrence.Next(next);
+        }
+        return next;
+    }
+
     // 在同一批次中归档和续排。仅在提交成功后更改原对象，避免打断队列或已展示的卡片。
     private bool AdvanceLocked(List<ReminderEvent> events, List<ReminderEvent> rolling, HashSet<ReminderEvent> retired,
         List<ReminderEvent> changed, List<ReminderEvent> added, List<ReminderEvent> closed,
@@ -52,9 +68,9 @@ internal sealed partial class ReminderStore
                 live[index].Recurrence.Closed = true;
                 closed.Add(tail);
             }
-            var next = tail.Recurrence.Next(tail);
+            var next = NextAvailable(tail,history.ContainsKey,live);
             // 离线超过补发窗口的批次只记历史。分批处理极久以前的规则，避免阻塞界面。
-            while (next != null && !history.ContainsKey(next.Id) && !live.Any(item => item.Id == next.Id))
+            while (next != null)
             {
                 if (catchUp > 0 && now - ReminderSchedule.ToUtc(next.LocalEnd,zone) > ReminderSchedule.StaleAfter &&
                     (next.Level != ReminderLevel.AtTime || now - ReminderSchedule.ToUtc(next.LocalRemindAt,zone) > ReminderSchedule.StaleAfter))
@@ -62,7 +78,7 @@ internal sealed partial class ReminderStore
                     ArchiveOne(history,next,now);
                     archive = true;
                     catchUp--;
-                    next = next.Recurrence.Next(next);
+                    next = NextAvailable(next,history.ContainsKey,live);
                     continue;
                 }
                 live.Add(next);
