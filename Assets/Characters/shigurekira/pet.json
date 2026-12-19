@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "id": "shigurekira",
+  "name": "时雨绮罗",
+  "theme": {
+    "background": "#17253E",
+    "ink": "#E9F5FF",
+    "accent": "#73D3FA",
+    "button": "#245D96",
+    "trim": "#A4DBFF",
+    "pattern": "wings",
+    "caption": "糖露星霜"
+  },
+  "poses": [
+    {
+      "id": "shigurekira-standing",
+      "style": "立绘",
+      "label": "微微歪头 · 双手持表",
+      "image": "ShigureKiraStanding.png",
+      "screen": [0.36523438, 0.39908854, 0.28027344, 0.04947917],
+      "head": [0.51074219, 0.11914063],
+      "framing": [1.033, -0.015185547]
+    },
+    {
+      "id": "shigurekira-chibi-standing",
+      "style": "Q 版",
+      "label": "灿烂笑 · 双手捧表",
+      "image": "ShigureKiraChibiStanding.png",
+      "screen": [0.3203125, 0.67252604, 0.34765625, 0.04166667],
+      "head": [0.50097656, 0.35416667],
+      "framing": [0.95, 0.068457031]
+    }
+  ]
+}

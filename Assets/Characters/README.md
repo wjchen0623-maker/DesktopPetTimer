@@ -1,6 +1,8 @@
 # 角色美术目录
 
-每个角色使用一个稳定的 ID 作为目录名。当前角色有[火花](sparxie)、[青栞](archivist)、[流萤](firefly)和[花火](sparkle)。搜集参考、绘制立绘、制作动作和交付运行素材都在对应角色目录内进行。
+每个角色使用一个稳定的 ID 作为目录名。当前角色有[火花](sparxie)、[青栞](archivist)、[流萤](firefly)、[刻晴](keqing)、[时雨绮罗](shigurekira)和[花火](sparkle)。搜集参考、绘制立绘、制作动作和交付运行素材都在对应角色目录内进行。
+
+[刻晴](keqing/Previews/KeqingStandingPreview.png)和[时雨绮罗](shigurekira/Previews/ShigureKiraStandingPreview.png)各有一张常规立绘与一张 Q 版捧表站姿。首批静态稿的屏幕位置、头部锚点和绘制提示词分别见[刻晴制作记录](keqing/Sources/Prompts/双手持表母版.md)和[时雨绮罗制作记录](shigurekira/Sources/Prompts/双手持表母版.md)。
 
 | 角色目录内的位置 | 存放内容 | 现有示例 |
 |---|---|---|

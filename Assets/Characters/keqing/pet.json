@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "id": "keqing",
+  "name": "刻晴",
+  "theme": {
+    "background": "#241E3A",
+    "ink": "#EDE8F5",
+    "accent": "#B899FC",
+    "button": "#53459D",
+    "trim": "#EAD2B4",
+    "pattern": "petals",
+    "caption": "霆霓快雨"
+  },
+  "poses": [
+    {
+      "id": "keqing-standing",
+      "style": "立绘",
+      "label": "从容微笑 · 托表",
+      "image": "KeqingStanding.png",
+      "screen": [0.39160156, 0.31705729, 0.21972656, 0.05078125],
+      "head": [0.50292969, 0.10677083],
+      "framing": [1.0099, 0.003146615]
+    },
+    {
+      "id": "keqing-chibi-standing",
+      "style": "Q 版",
+      "label": "开怀笑 · 双手捧表",
+      "image": "KeqingChibiStanding.png",
+      "screen": [0.3828125, 0.6171875, 0.2734375, 0.05273438],
+      "head": [0.51074219, 0.34505208],
+      "framing": [1, 0.014973958]
+    }
+  ]
+}
