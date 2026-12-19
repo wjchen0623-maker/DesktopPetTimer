@@ -460,6 +460,14 @@ internal static class ReminderCheck
             Require(point.Validate(Local(2, 16, 0).AddSeconds(59)) == null && point.Validate(Local(2, 16, 1)) != null,
                 "只允许当前分钟的瞬时日程");
         }
+        var late = EventAt(Local(2,10,0),Local(2,11,0),ReminderLevel.AtTime);
+        late.LocalRemindAt = Local(2,13,0);
+        Require(late.Validate(Local(2,9,0)) != null && late.Validate(Local(2,9,0),late.Clone()) == null,"拒绝新建结束后定点，保留原有时刻");
+        var quiet = new ReminderQuietHours { Enabled = true };
+        Require(quiet.NextAllowed(At(2,22,5),Zone)==At(3,8,0) &&
+            quiet.NextAllowed(At(3,8,0),Zone)==At(3,8,0),"跨日免打扰改到可提醒时刻");
+        ReminderSchedule.Snooze(late,At(2,21,55),10);
+        Require(late.StatusText(At(3,8,1).LocalDateTime)!="已稍后提醒","稍后点已过不保留旧状态");
         var overnight = EventAt(Local(2, 23, 50), Local(3, 0, 20), ReminderLevel.AtTime);
         overnight.LocalRemindAt = ReminderEvent.ResolveReminderTime(overnight.LocalStart, overnight.LocalEnd, TimeSpan.FromMinutes(20));
         Require(overnight.Validate(Local(3, 0, 10)) == null && overnight.LocalRemindAt == overnight.LocalEnd, "跨日结束点属于次日");

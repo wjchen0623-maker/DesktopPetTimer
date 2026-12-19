@@ -36,6 +36,7 @@ internal static class ReminderDialogCheck
             BackupInteraction();
             RecoveryInteraction();
             GreetingScope();
+            StudyAndTimeFormat();
             app.Shutdown();
             Console.WriteLine("All reminder dialog checks passed.");
             return 0;
@@ -754,6 +755,36 @@ internal static class ReminderDialogCheck
             Console.WriteLine("PASS 六个角色共用历史、备份菜单、预览取消、确认合并与草稿保护");
         }
         finally { pet.Close(); Pump(60); }
+    }
+
+    private static void StudyAndTimeFormat()
+    {
+        var pet = new PetWindow(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"study-edit","prefs.txt"));
+        var original = Thread.CurrentThread.CurrentCulture;
+        pet.Show(); Pump(80);
+        try
+        {
+            var date = DateTime.Today.AddDays(1);
+            var store = (ReminderStore)Get(pet,"reminderStore");
+            var list = (List<ReminderEvent>)Get(pet,"reminderEvents");
+            var plan = new Dictionary<string,string> { { "日/" + date.ToString("yyyy-MM-dd"),"09:00-10:30 测试课程" } };
+            Require(store.ApplyStudy(list,plan,date),"准备学习事件");
+            var previous = list.Single();
+            var custom = (System.Globalization.CultureInfo)original.Clone();
+            custom.DateTimeFormat.TimeSeparator = ".";
+            Thread.CurrentThread.CurrentCulture = custom;
+            Invoke(pet,"OpenReminders"); Pump(60);
+            var dialog = (ReminderDialog)Get(pet,"reminderDialog");
+            Invoke(dialog,"LoadEditor",previous);
+            Require(((ReminderDateTimeInput)Get(dialog,"start")).Text=="10:30","系统点号不影响回填");
+            ((CheckBox)Get(dialog,"important")).IsChecked = true;
+            Click(dialog,"保存事件");
+            var saved = list.Single();
+            Require(saved.Important && !string.IsNullOrEmpty(saved.StudyToken) && saved.StudyToken==previous.StudyToken &&
+                saved.StudyState==previous.StudyState,"编辑保留学习关联");
+            Console.WriteLine("PASS 系统时间分隔符和学习日程编辑");
+        }
+        finally { Thread.CurrentThread.CurrentCulture = original; pet.Close(); Pump(60); }
     }
 
     private static void GreetingScope()

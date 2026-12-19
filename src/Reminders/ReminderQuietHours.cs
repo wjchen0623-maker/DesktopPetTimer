@@ -13,6 +13,15 @@ internal sealed class ReminderQuietHours
         get { return StartMinute >= 0 && StartMinute < 1440 && EndMinute >= 0 && EndMinute < 1440 && StartMinute != EndMinute; }
     }
 
+    internal DateTimeOffset NextAllowed(DateTimeOffset proposed, TimeZoneInfo zone)
+    {
+        if (!Valid || !Contains(proposed,zone)) return proposed;
+        // Walk in absolute time so a gap or a repeated hour on a DST boundary stays valid.
+        var point = proposed.AddTicks(-(proposed.Ticks % TimeSpan.TicksPerMinute));
+        while (Contains(point,zone)) point = point.AddMinutes(1);
+        return point;
+    }
+
     internal bool Contains(DateTimeOffset instant, TimeZoneInfo zone)
     {
         if (!Enabled) return false;

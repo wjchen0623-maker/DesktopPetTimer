@@ -165,6 +165,8 @@ internal sealed class ReminderEvent
         {
             if (LocalRemindAt.Kind != DateTimeKind.Unspecified)
                 LocalRemindAt = DateTime.SpecifyKind(LocalRemindAt, DateTimeKind.Unspecified);
+            if (LocalRemindAt > LocalEnd && (previous == null || !HasSameSchedule(previous)))
+                return "定点提醒不能晚于日程结束时间，请调整提醒时刻。";
             if (LocalRemindAt < minute && (previous == null || !HasSameSchedule(previous)))
                 return "提醒时刻不能早于现在。";
         }
@@ -208,7 +210,7 @@ internal sealed class ReminderEvent
     {
         if (Status == ReminderStatus.Done) return "已完成";
         if (Status == ReminderStatus.Cancelled) return "已取消";
-        if (SnoozeUntilUtcTicks > 0) return "已稍后提醒";
+        if (SnoozeUntilUtcTicks > 0 && SnoozeUntilUtcTicks > localNow.ToUniversalTime().Ticks) return "已稍后提醒";
         if (Muted) return "已收到";
         if (IsPast(localNow)) return "已结束";
         return "待提醒";

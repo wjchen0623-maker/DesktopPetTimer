@@ -120,6 +120,8 @@ internal sealed partial class ReminderDialog
         SetHistoryError(null);
         expiryTimer.Stop();
         nextEnd = upcoming.Concat(completed).Select(item => ReminderSchedule.ToUtc(item.LocalEnd, TimeZoneInfo.Local))
+            .Concat(upcoming.Where(item => item.SnoozeUntilUtcTicks > now.UtcTicks)
+                .Select(item => new DateTimeOffset(item.SnoozeUntilUtcTicks,TimeSpan.Zero)))
             .DefaultIfEmpty(DateTimeOffset.MaxValue).Min();
         if (nextEnd != DateTimeOffset.MaxValue)
         {
@@ -215,7 +217,7 @@ internal sealed partial class ReminderDialog
         });
         text.Children.Add(new TextBlock
         {
-            Text = evt.RangeText() + " · " + evt.LevelText() + " · " + evt.StatusText(DateTime.Now) +
+            Text = evt.RangeText() + " · " + evt.LevelText() + " · " + ReminderStatusLabel(evt) +
                 (evt.Recurrence == null ? "" : "\n" + evt.Recurrence.Label),
             Foreground = (Brush)FindResource("Muted"),
             FontSize = 12, TextWrapping = TextWrapping.Wrap
@@ -232,6 +234,15 @@ internal sealed partial class ReminderDialog
             Padding = new Thickness(10, 7, 10, 7),
             Child = grid
         };
+    }
+
+    private string ReminderStatusLabel(ReminderEvent evt)
+    {
+        if (!evt.Important && evt.SnoozeUntilUtcTicks > 0 && getQuiet != null &&
+            evt.SnoozeUntilUtcTicks <= DateTimeOffset.UtcNow.UtcTicks &&
+            getQuiet().Contains(new DateTimeOffset(evt.SnoozeUntilUtcTicks, TimeSpan.Zero), TimeZoneInfo.Local))
+            return "稍后提醒已因免打扰跳过";
+        return evt.StatusText(DateTime.Now);
     }
 
     private void AddEditButtons(Panel buttons, ReminderEvent evt)

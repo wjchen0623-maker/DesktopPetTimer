@@ -215,9 +215,21 @@ internal sealed partial class PetWindow
     private void CompleteReminder() { RespondToReminder(ReminderSchedule.Complete); }
     private void SnoozeReminder()
     {
+        var current = reminderOccurrence;
+        if (current == null) return;
+        var proposed = DateTimeOffset.UtcNow.AddMinutes(ReminderSchedule.DefaultSnoozeMinutes);
+        var allowed = current.Event.Important ? proposed : reminderStore.QuietHours.NextAllowed(proposed,TimeZoneInfo.Local);
+        if (allowed != proposed)
+        {
+            if (!DialogTheme.Message(reminderBubble, "稍后提醒与免打扰冲突",
+                "10 分钟后处于免打扰时段。是否改到 " + allowed.LocalDateTime.ToString("M/d HH:mm") +
+                " 提醒？" + (allowed.LocalDateTime > current.Event.LocalEnd ? "届时日程已经结束。" : ""), "改到免打扰结束")) return;
+            if (reminderOccurrence != current || allowed <= DateTimeOffset.UtcNow) return;
+        }
         RespondToReminder(delegate(ReminderEvent evt, DateTimeOffset now)
         {
             ReminderSchedule.Snooze(evt, now, ReminderSchedule.DefaultSnoozeMinutes);
+            if (allowed != proposed) evt.SnoozeUntilUtcTicks = allowed.UtcTicks;
         });
     }
 
@@ -383,6 +395,13 @@ internal sealed partial class PetWindow
         if (evt == null) { error = "事件为空。"; return false; }
         int index = reminderEvents.FindIndex(item => item.Id == evt.Id);
         ReminderEvent previous = index >= 0 ? reminderEvents[index] : null;
+        if (ReminderStore.Study(previous))
+        {
+            if (evt.Title.Trim() != previous.Title || !evt.HasSameSchedule(previous))
+            { error = "请从学习台账修改学习内容和时段。这里可调整重要性和模型授权。"; return false; }
+            evt.StudyToken = previous.StudyToken;
+            evt.StudyState = previous.StudyState;
+        }
         error = evt.Validate(DateTime.Now, previous);
         if (error != null) return false;
         evt.UpdatedUtcTicks = DateTimeOffset.UtcNow.UtcTicks;

@@ -477,11 +477,11 @@ internal sealed partial class ReminderDialog : Window
         important.IsChecked = evt.Important;
         modelGreeting.IsChecked = false;
         dateText.Text = evt.LocalStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        start.Text = evt.LocalStart.ToString("H:mm", CultureInfo.CurrentCulture);
-        end.Text = evt.LocalEnd.ToString("H:mm", CultureInfo.CurrentCulture);
+        start.Text = evt.LocalStart.ToString("H:mm", CultureInfo.InvariantCulture);
+        end.Text = evt.LocalEnd.ToString("H:mm", CultureInfo.InvariantCulture);
         followStart = evt.Level != ReminderLevel.AtTime || evt.LocalRemindAt == evt.LocalStart;
         if (followStart) CopyStartToReminder();
-        else remind.Text = evt.LocalRemindAt.ToString("H:mm", CultureInfo.CurrentCulture);
+        else remind.Text = evt.LocalRemindAt.ToString("H:mm", CultureInfo.InvariantCulture);
         level.SelectedIndex = (int)evt.Level - 1;
         SetIntervals(evt.LeadMinutes, evt.RepeatMinutes);
         LoadRecurrence(evt);
