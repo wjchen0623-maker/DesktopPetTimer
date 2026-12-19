@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 
@@ -28,6 +29,26 @@ internal static class NumberInputKeys
         foreach (var field in fields) field.PreviewKeyDown += move;
     }
 
+    internal static void SelectOnClick(TextBox field)
+    {
+        Point? down = null;
+        field.PreviewMouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
+        {
+            down = Keyboard.Modifiers == ModifierKeys.None ? e.GetPosition(field) : (Point?)null;
+        };
+        // Let TextBox finish placing its caret first. Keep native drag and Shift selections.
+        field.AddHandler(Mouse.MouseUpEvent, new MouseButtonEventHandler(delegate(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ChangedButton != MouseButton.Left || !down.HasValue) return;
+            Vector distance = e.GetPosition(field) - down.Value;
+            down = null;
+            if (field.IsKeyboardFocused && !field.IsReadOnly && Keyboard.Modifiers == ModifierKeys.None &&
+                Math.Abs(distance.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(distance.Y) < SystemParameters.MinimumVerticalDragDistance)
+                field.SelectAll();
+        }), true);
+    }
+
     internal static void Step(TextBox field, int minimum, int maximum, Action changed = null)
     {
         Step(field, () => minimum, () => maximum, changed);
@@ -48,6 +69,7 @@ internal static class NumberInputKeys
 
     internal static void Step(TextBox field, Action<int> adjust)
     {
+        SelectOnClick(field);
         int remainder = 0;
         field.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
         {

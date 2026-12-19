@@ -565,16 +565,34 @@ internal static class InteractionCheck
         Require(args.Handled, "Handled numeric key " + key);
     }
 
+    static void ClickTextBox(TextBox box, double position)
+    {
+        Mouse.Capture(Window.GetWindow(box), CaptureMode.SubTree);
+        try
+        {
+            MouseAt(box, position, 0x200);
+            MouseAt(box, position, 0x201);
+            MouseAt(box, position, 0x202);
+        }
+        finally { Mouse.Capture(null); }
+    }
+
     static void CheckNumberFields(ChatSettingsWindow window, params string[] names)
     {
         var fields = names.Select(name => (TextBox)Get(window, name)).ToArray();
-        fields[0].Focus();
+        ClickTextBox(fields[0], .65);
+        Require(fields[0].IsKeyboardFocused && fields[0].SelectedText == fields[0].Text, "Click to select " + names[0]);
         for (int i = 0; i < fields.Length; i++)
         {
             var field = fields[i];
             Require(field.IsKeyboardFocused && (i == 0 || field.SelectionLength == field.Text.Length), "Select " + names[i]);
             var original = field.Text;
-            field.Text = "11";
+            field.Text = "100";
+            field.Select(1, 0);
+            ClickTextBox(field, .28);
+            Require(field.SelectedText == "100", "Click again on focused field " + names[i]);
+            field.SelectedText = "11";
+            Require(field.Text == "11", "Replace selected number " + names[i]);
             Arrow(field, Key.Up);
             Require(field.Text == "12", "Step " + names[i]);
             Arrow(field, Key.Down);
@@ -609,6 +627,12 @@ internal static class InteractionCheck
                 double gap = button.TranslatePoint(new Point(), window).Y - note.TranslatePoint(new Point(0, note.ActualHeight), window).Y;
                 Console.WriteLine("Connection footer gap " + gap);
                 Require(gap >= 0 && gap <= 24, "Save button follows the privacy notice");
+                var address = (TextBox)Get(window, "address");
+                string original = address.Text;
+                address.Text = "12345";
+                ClickTextBox(address, .7);
+                Require(address.IsKeyboardFocused && address.SelectionLength == 0, "Ordinary text retains caret placement");
+                address.Text = original;
                 CheckNumberFields(window, "timeout");
             }
             if (id == ChatSettingsPage.Dialogue) CheckNumberFields(window, "rounds", "hideSeconds");

@@ -30,6 +30,7 @@ internal sealed class ChatHistoryWindow : Window
         body.Children.Add(keyword);
         body.Children.Add(ChatUi.Hint("本地日期（可选，YYYY-MM-DD）"));
         date = ChatUi.Input("", false, 34);
+        NumberInputKeys.SelectOnClick(date);
         body.Children.Add(date);
         var actions = new WrapPanel { Margin = new Thickness(0, 8, 0, 6) };
         actions.Children.Add(ChatUi.Button("查找", delegate { page = 0; RefreshPage(); }, true));

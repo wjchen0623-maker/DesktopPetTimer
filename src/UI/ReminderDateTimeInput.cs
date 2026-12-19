@@ -45,10 +45,6 @@ internal sealed class ReminderDateTimeInput : Border
             AutomationProperties.SetName(box, label + " · " + units[i]);
             int index = i;
             box.GotKeyboardFocus += delegate { box.SelectAll(); };
-            box.PreviewMouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
-            {
-                if (!box.IsKeyboardFocused) { box.Focus(); e.Handled = true; }
-            };
             NumberInputKeys.Step(box, amount => Adjust(index, amount));
             box.PreviewTextInput += delegate(object sender, TextCompositionEventArgs e)
             {
