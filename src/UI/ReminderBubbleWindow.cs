@@ -61,7 +61,9 @@ internal sealed partial class ReminderBubbleWindow : Window
         content.Children.Add(saveError);
         content.Children.Add(navigation);
         SetText(heading, message, detail);
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
+        var buttons = new Grid { Margin = new Thickness(0, 12, 0, 0) };
+        foreach (double weight in new[] { 0.9, 1.0, 1.28 })
+            buttons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(weight, GridUnitType.Star) });
         var accept = new Button { Content = "收到", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 6, 0), FontSize = 12 };
         accept.SetResourceReference(FrameworkElement.StyleProperty, "PrimaryButton");
         accept.Click += delegate { acknowledge(); };
@@ -73,6 +75,8 @@ internal sealed partial class ReminderBubbleWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(accept, "收到提醒");
         System.Windows.Automation.AutomationProperties.SetName(done, "标记已完成");
         System.Windows.Automation.AutomationProperties.SetName(later, "稍后提醒");
+        Grid.SetColumn(done, 1);
+        Grid.SetColumn(later, 2);
         buttons.Children.Add(accept);
         buttons.Children.Add(done);
         buttons.Children.Add(later);

@@ -108,6 +108,7 @@ internal sealed partial class PetWindow
 
     private void ShowReminder(ReminderOccurrence occurrence, DateTimeOffset now, bool resumed, bool browsing)
     {
+        bool retainFocus = browsing && reminderBubble != null && reminderBubble.IsKeyboardFocusWithin;
         CloseReminderBadge();
         if (reminderPreviewing) CloseReminderPreview();
         if (previewing) StopAlert();
@@ -150,6 +151,7 @@ internal sealed partial class PetWindow
             if (!PersistReminders()) reminderBubble.ShowSaveError(reminderStore.SaveError);
         }
         RefreshQueueView(now);
+        if (retainFocus) reminderBubble.RestoreNavigationFocus();
     }
 
     private string ReminderMessage(ReminderOccurrence occurrence)

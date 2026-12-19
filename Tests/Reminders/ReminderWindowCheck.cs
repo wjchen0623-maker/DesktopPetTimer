@@ -280,6 +280,8 @@ internal static class ReminderWindowCheck
             QueueClick(pet, "待处理列表");
             Require(Descendants(bubble).OfType<Button>().Count(item => item.Tag is ReminderEvent) == 4 &&
                 c.LastFiredUtcTicks == 0, "展开列表未触发其他日程");
+            var view = (ScrollViewer)Get(bubble, "choices");
+            Require(view.ScrollableHeight < 1, "四条以内完整显示，无残行");
             Snapshot(bubble, "queue-list.png");
             QueueClick(pet, "查看提醒 " + c.Title);
             Require(ReminderTextOf(pet).Contains("3 / 4") && !a.Muted && b.LastFiredUtcTicks == 0 &&
@@ -328,9 +330,31 @@ internal static class ReminderWindowCheck
             Require(badge != null && Get(pet, "effectsWindow") == null && events.All(evt => !evt.Muted), "超时自动收起，不代为确认");
             Require(pet.DeleteReminder(a.Id) && pet.DeleteReminder(c.Id) && Get(pet,"reminderBadge") == null,
                 "最后一张收纳卡移除后入口消失");
+            CheckLargeQueue(pet);
             Console.WriteLine("PASS 队列导航、列表直达、学习卡、收纳、重启、角色切换与逐条回应");
         }
         finally { pet.Close(); Pump(80); }
+    }
+
+    private static void CheckLargeQueue(PetWindow pet)
+    {
+        var events = (List<ReminderEvent>)Get(pet, "reminderEvents");
+        events.Clear();
+        var now = DateTime.Now;
+        for (int i = 0; i < ReminderStore.MaxEvents; ++i)
+            events.Add(new ReminderEvent { Title = "任务 " + (i+1) + " · " + new string('长', 42), LocalStart = now.AddHours(1),
+                LocalEnd = now.AddHours(2), LocalRemindAt = now.AddMinutes(-5).AddSeconds(i) });
+        Call(pet, "CheckReminders"); Pump(100);
+        QueueClick(pet, "上一条");
+        QueueClick(pet, "待处理列表");
+        var bubble = (Window)Get(pet, "reminderBubble");
+        var scroll = (ScrollViewer)Get(bubble, "choices");
+        var label = (TextBlock)Get(bubble, "counter");
+        Require(scroll.ScrollableHeight > 0 && scroll.VerticalOffset > 0 && scroll.ViewportHeight <= 185 &&
+            label.Text.Contains("200 / 200") && label.ActualWidth >= label.DesiredSize.Width - 1,
+            "200 条上限时数量完整，列表滚动定位到当前项");
+        Require(events.Count(item => item.PendingCard.HasValue) == 2, "展开长列表不会批量消费到期点");
+        Snapshot(bubble, "queue-many.png");
     }
 
     private static void PendingDoesNotBlock()

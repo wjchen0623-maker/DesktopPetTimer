@@ -13,12 +13,14 @@ internal sealed partial class ReminderBubbleWindow
     private Action<ReminderEvent> choose;
     private Action fold;
     private readonly StackPanel navigation = new StackPanel { Visibility = Visibility.Collapsed };
-    private readonly ScrollViewer choices = new ScrollViewer { MaxHeight = 152, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+    private const int RowHeight = 46;
+    private readonly ScrollViewer choices = new ScrollViewer { MaxHeight = 4 * RowHeight, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Visibility = Visibility.Collapsed };
     private readonly TextBlock counter = new TextBlock { FontWeight = FontWeights.SemiBold };
     private readonly ContentControl indicator = new ContentControl { Content = false, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock priority = new TextBlock { Text = "重要", FontWeight = FontWeights.Bold, Margin = new Thickness(6,0,0,0),
-        FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+    private readonly Border priority = new Border { CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 1, 6, 1),
+        Margin = new Thickness(7,0,0,0), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+    private readonly Button toggle = SmallButton(null);
     private readonly Button foldButton = SmallButton("收起");
     private List<ReminderOccurrence> items = new List<ReminderOccurrence>();
     private int selected;
@@ -38,7 +40,10 @@ internal sealed partial class ReminderBubbleWindow
         header.Children.Add(foldButton);
         var labels = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         labels.Children.Add(headingText);
-        priority.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+        var marker = new TextBlock { Text = "重要", FontSize = 11, FontWeight = FontWeights.SemiBold };
+        marker.SetResourceReference(TextBlock.ForegroundProperty, "ActionInk");
+        priority.SetResourceReference(Border.BackgroundProperty, "ActionFill");
+        priority.Child = marker;
         labels.Children.Add(priority);
         header.Children.Add(labels);
 
@@ -51,7 +56,6 @@ internal sealed partial class ReminderBubbleWindow
         DockPanel.SetDock(next, Dock.Right);
         row.Children.Add(previous);
         row.Children.Add(next);
-        var toggle = SmallButton(null);
         toggle.Margin = new Thickness(6,0,6,0);
         toggle.ToolTip = "展开或收起待处理列表";
         AutomationProperties.SetName(toggle, "待处理列表");
@@ -92,6 +96,11 @@ internal sealed partial class ReminderBubbleWindow
         if (changed && choices.Visibility == Visibility.Visible) ShowChoices(true);
     }
 
+    internal void RestoreNavigationFocus()
+    {
+        if (toggle.IsVisible && Activate()) toggle.Focus();
+    }
+
     private void MoveBy(int step)
     {
         if (choose == null || selected < 0 || items.Count < 2) return;
@@ -112,6 +121,7 @@ internal sealed partial class ReminderBubbleWindow
             button.Tag = evt;
             button.ToolTip = evt.Title + "\n" + evt.RangeText();
             AutomationProperties.SetName(button, "查看提醒 " + evt.Title);
+            button.Height = RowHeight - 4;
             button.Margin = new Thickness(0,4,2,0);
             var text = new StackPanel { Width = 226 };
             text.Children.Add(new TextBlock { Text = evt.Title, FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });

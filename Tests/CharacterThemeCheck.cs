@@ -97,6 +97,14 @@ internal static class CharacterThemeCheck
             LocalRemindAt = DateTime.Now, Level = ReminderLevel.AtTime };
         Require(pet.SaveReminder(second, out failure), failure);
         typeof(PetWindow).GetMethod("CheckReminders",Member).Invoke(pet,null);
+        foreach (var appearance in PetAppearance.All.GroupBy(item => item.Character.id).Select(group => group.First()))
+        {
+            switchPose.Invoke(pet, new object[] { appearance });
+            Pump();
+            Require(Visuals(card).OfType<TextBlock>().Any(t => t.Text.Contains("1 / 2")) &&
+                card.Icon == CharacterTheme.Current.Style.Portrait && second.LastFiredUtcTicks == 0 && evt.LastFiredUtcTicks == fired,
+                "实际队列跟随内置角色且保持进度 " + appearance.Character.id);
+        }
         WritePack(file,System.Drawing.Color.FromArgb(40,180,130),true);
         var sample = library.Import(file);
         switchPose.Invoke(pet,new object[]{sample.Appearances[0]});
