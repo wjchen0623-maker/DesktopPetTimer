@@ -36,6 +36,11 @@ function Get-PetCompileInputs {
             $thoughtArt = Get-Item -LiteralPath (Join-Path $role.FullName "UI/$($pack.thoughtBubble)") -ErrorAction Stop
             $files.Add("Characters.$($role.Name).$($pack.thoughtBubble)", $thoughtArt.FullName)
         }
+        $reminderPath = Join-Path $role.FullName 'Reminders.json'
+        if (Test-Path -LiteralPath $reminderPath -PathType Leaf) {
+            $null = Get-Content -LiteralPath $reminderPath -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
+            $files.Add("Characters.$($role.Name).Reminders.json", $reminderPath)
+        }
         $personaPath = Join-Path $role.FullName 'Persona.md'
         if (Test-Path -LiteralPath $personaPath -PathType Leaf) {
             [string]$persona = Get-Content -LiteralPath $personaPath -Raw -Encoding UTF8

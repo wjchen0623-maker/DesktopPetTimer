@@ -19,6 +19,8 @@ internal sealed partial class PetWindow
     private ReminderOccurrence previewOccurrence;
     private ReminderOccurrence reminderOccurrence;
     private readonly ReminderQueue reminderQueue = new ReminderQueue();
+    private readonly ReminderLinePicker reminderLines = new ReminderLinePicker();
+    private readonly ReminderLinePicker previewLines = new ReminderLinePicker();
     private bool reminderShowing;
 
     private string ReminderFolder { get { return Path.GetDirectoryName(Path.GetFullPath(preferencesPath)); } }
@@ -157,8 +159,8 @@ internal sealed partial class PetWindow
     private string ReminderMessage(ReminderOccurrence occurrence)
     {
         if (ReminderStore.Study(occurrence.Event)) return occurrence.Message;
-        var voice = appearance.Character.reminderVoice;
-        return voice == null ? occurrence.Message : voice.Message(occurrence);
+        var voice = appearance.Character.Reminders.voice;
+        return voice == null ? occurrence.Message : voice.Message(occurrence, occurrence == previewOccurrence ? previewLines : reminderLines);
     }
 
     private void RefreshReminderText()
@@ -360,8 +362,8 @@ internal sealed partial class PetWindow
     internal ReminderChatHint ReminderHint(bool upcoming, bool historical)
     {
         var hint = reminderStore == null ? null : reminderStore.FindChatHint(reminderEvents, DateTimeOffset.Now, TimeZoneInfo.Local, upcoming, historical);
-        var voice = appearance.Character.reminderVoice;
-        if (hint != null && voice != null) hint.Greeting = voice.Greeting(hint);
+        var voice = appearance.Character.Reminders.voice;
+        if (hint != null && voice != null) hint.Greeting = voice.Greeting(hint, reminderLines);
         return hint;
     }
 

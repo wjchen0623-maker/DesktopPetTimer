@@ -55,6 +55,11 @@ internal sealed class PetPackAssets
         }
         return new PetPackAssets(files);
     }
+    internal bool Contains(string name)
+    {
+        return IsEmbedded ? typeof(PetPackAssets).Assembly.GetManifestResourceInfo(name) != null : entries.ContainsKey(name);
+    }
+
     private byte[] Bytes(string name)
     {
         byte[] value;

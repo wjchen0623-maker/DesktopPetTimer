@@ -36,6 +36,7 @@ internal sealed class PetCharacterPack
     public string chatPersona { get; set; }
     public Dictionary<string, string> chatStickers { get; set; }
     public ReminderVoice reminderVoice { get; set; }
+    internal ReminderProfile Reminders { get; private set; }
     public string entrance { get; set; }
     public string alertEffects { get; set; }
     public string thoughtBubble { get; set; }
@@ -51,11 +52,11 @@ internal sealed class PetCharacterPack
         var pack = assets.Json<PetCharacterPack>(manifest);
         PetPackAssets.Require(pack.version == 1, "角色包版本不受支持，请使用 version 1。");
         CheckId(pack.id); CheckLabel(pack.name);
-        if (pack.reminderVoice != null) pack.reminderVoice.Validate();
         PetPackAssets.Require(pack.chatPersona == null || pack.chatPersona.Length <= 3000, "角色包的聊天性格最多 3000 字。");
         PetPackAssets.Require(pack.poses != null && pack.poses.Length > 0 && pack.poses.Length <= 32, "请提供 1 至 32 个姿态。");
         pack.Assets = assets;
         pack.AlertEffects = PetAlertEffect.Load(pack);
+        pack.Reminders = ReminderProfile.Load(pack);
         pack.ThoughtArt = PetThoughtArt.Load(pack);
         if (pack.entrance != null)
         {

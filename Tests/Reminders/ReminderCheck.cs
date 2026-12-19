@@ -22,6 +22,7 @@ internal static class ReminderCheck
             RepeatCadenceAndAcknowledge();
             RemainingTimeText();
             PhaseAwareMessages();
+            RotateRoleLines();
             SnoozeCreatesOneNewPoint();
             LongGapKeepsOnlyLatest();
             DoneClosesFutureReminders();
@@ -231,6 +232,41 @@ internal static class ReminderCheck
         Require(due.Kind == ReminderOccurrenceKind.Ask && due.Message.Contains("准备"), "提前询问独立跨日");
         ReminderSchedule.MarkShown(evt, due, At(2, 23, 35));
         Require(ReminderSchedule.Evaluate(new[] { evt }, At(3, 0, 10), Zone).Single().Kind == ReminderOccurrenceKind.Reminder, "提前询问保留后续定点");
+    }
+
+    private static void RotateRoleLines()
+    {
+        var picker = new ReminderLinePicker();
+        var lines = new Dictionary<string,string[]> {
+            { "advance", new[] { "甲·{title}", "乙·{title}" } },
+            { "upcoming", new[] { "问一·{title}", "问二·{title}" } }
+        };
+        var voice = new ReminderVoice { variants = lines, starting = "开始·{title}" };
+        voice.Validate();
+        var evt = EventAt(Local(4,15,0), Local(4,16,0), ReminderLevel.Repeat);
+        evt.Title = "测试{end}";
+        var a = ReminderSchedule.Evaluate(new[] {evt}, At(4,13,0), Zone).Single();
+        var b = ReminderSchedule.Evaluate(new[] {evt}, At(4,13,30), Zone).Single();
+        var c = ReminderSchedule.Evaluate(new[] {evt}, At(4,14,0), Zone).Single();
+        Require(voice.Message(a,picker) == "甲·测试{end}" && voice.Message(b,picker) == "乙·测试{end}" &&
+            voice.Message(ReminderSchedule.Refresh(a,At(4,13,1),Zone),picker) == "甲·测试{end}" &&
+            voice.Message(c,picker) == "甲·测试{end}", "轮换、重绘稳定、标题中的占位符按原文显示");
+        Require(new ReminderVoice { variants = lines }.Message(b,picker).StartsWith("甲") &&
+            voice.Message(b,new ReminderLinePicker()).StartsWith("甲"), "角色和预览分别轮换");
+        Require(voice.Message(ReminderSchedule.Refresh(a,At(4,15,0),Zone),picker).StartsWith("开始"), "缺省场景回到旧单句");
+        var hint = ReminderSchedule.BuildChatHint(evt,At(4,14,55),Zone);
+        Require(voice.Greeting(hint,picker).StartsWith("问一") && voice.Greeting(hint,picker).StartsWith("问一"), "反复检查同一邀请不换句");
+        hint.EventId = "next";
+        Require(voice.Greeting(hint,picker).StartsWith("问二"), "下一邀请换句");
+        foreach (var invalid in new[] { new string[0], new string[13], new[] { "无标题" }, new[] { "{title}{bad}" },
+            new[] { "{title}", " {title}" }, new string[] { null } })
+        {
+            bool rejected = false;
+            try { new ReminderVoice { variants = new Dictionary<string,string[]> { { "advance", invalid } } }.Validate(); }
+            catch (InvalidDataException) { rejected = true; }
+            Require(rejected, "非法候选句必须在导入时拒绝");
+        }
+        Console.WriteLine("PASS 分角色候选台词、轮换去重、同卡稳定、预览隔离与非法配置校验");
     }
 
     private static void PhaseAwareMessages()

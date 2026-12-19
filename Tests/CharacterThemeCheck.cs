@@ -124,6 +124,13 @@ internal static class CharacterThemeCheck
             .Invoke(null,new object[]{sample});
         Require(chatRole.BundledPersona == "样本性格", "同一导入角色提供模型人设");
         Require(mint.Accent.G > mint.Accent.R + 45 && mint.Caption == "桌宠计时","无主题包自动取色");
+        WritePack(file,System.Drawing.Color.FromArgb(70,130,180), false,
+            "{\"voice\":{\"variants\":{\"advance\":[\"导入一·{title}\",\"导入二·{title}\"]}}}");
+        var custom = library.Import(file);
+        switchPose.Invoke(pet,new object[]{custom.Appearances[0]});
+        Pump();
+        Require(Visuals(card).OfType<TextBlock>().Any(t => t.Text == "导入一·" + evt.Title) &&
+            evt.LastFiredUtcTicks == fired && second.LastFiredUtcTicks == 0, "独立 Reminders.json 生效且切换不影响队列");
         WritePack(file,System.Drawing.Color.FromArgb(110,110,110));
         var revision = library.Import(file);
         switchPose.Invoke(pet,new object[]{revision.Appearances[0]});
@@ -180,11 +187,13 @@ internal static class CharacterThemeCheck
         }
     }
 
-    static void WritePack(string path, System.Drawing.Color color, bool voice = false)
+    static void WritePack(string path, System.Drawing.Color color, bool voice = false, string profile = null)
     {
         using (var file = File.Create(path))
         using (var archive = new ZipArchive(file,ZipArchiveMode.Create))
         {
+            if (profile != null)
+                using (var data = new StreamWriter(archive.CreateEntry("Reminders.json").Open())) data.Write(profile);
             using (var writer = new StreamWriter(archive.CreateEntry("pet.json").Open()))
                 writer.Write("{\"version\":1,\"id\":\"sample\",\"name\":\"取色样本\",\"chatPersona\":\"样本性格\"," +
                     (voice ? "\"reminderVoice\":{\"reminder\":\"样本通知·{title}\",\"starting\":\"样本到点·{title}\",\"upcoming\":\"样本邀约·{title}\"}," : "") +

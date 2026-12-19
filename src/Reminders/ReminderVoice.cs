@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text.RegularExpressions;
 
-// pet.json 的可选文案。只渲染本地界面，时间、权限与进度均由日程系统决定。
+// 兼容 pet.json 的单句配置。Reminders.json 与旧接口共用校验及渲染规则。
 internal sealed class ReminderVoice
 {
     public string reminder { get; set; }
@@ -15,35 +17,85 @@ internal sealed class ReminderVoice
     public string snooze { get; set; }
     public string upcoming { get; set; }
     public string followUp { get; set; }
+    public Dictionary<string, string[]> variants { get; set; }
 
-    private static readonly Regex Tokens = new Regex(@"\{(title|start|end)\}", RegexOptions.CultureInvariant);
+    internal static readonly string[] Scenes = { "reminder", "advance", "starting", "ongoing", "ended",
+        "ask", "beforeStart", "snooze", "upcoming", "followUp" };
+    private static readonly Regex Tokens = new Regex(@"{(title|start|end)}", RegexOptions.CultureInvariant);
 
     internal void Validate()
     {
         foreach (string line in new[] { reminder, advance, starting, ongoing, ended, ask, beforeStart, snooze, upcoming, followUp })
+            if (line != null) ValidateLine(line);
+        if (variants == null) return;
+        foreach (var pair in variants)
         {
-            if (line == null) continue;
-            PetPackAssets.Require(line.Length <= 120 && line.Contains("{title}") &&
-                Tokens.Replace(line, "").IndexOfAny(new[] { '{', '}', '\r', '\n' }) < 0,
-                "日程台词限 120 字，须含 {title}，还可使用 {start}、{end}。");
+            PetPackAssets.Require(Scenes.Contains(pair.Key), "未知日程台词场景：" + pair.Key);
+            var lines = pair.Value;
+            PetPackAssets.Require(lines != null && lines.Length >= 1 && lines.Length <= 12, "每组日程台词须提供 1 至 12 句。");
+            foreach (string line in lines) ValidateLine(line);
+            PetPackAssets.Require(lines.Select(line => line.Trim()).Distinct(StringComparer.Ordinal).Count() == lines.Length,
+                "同一场景的候选台词不能重复：" + pair.Key);
         }
     }
 
-    internal string Message(ReminderOccurrence item)
+    private static void ValidateLine(string line)
     {
-        string template = item.Phase == ReminderPhase.Advance ? advance :
-            item.Phase == ReminderPhase.Starting ? starting : item.Phase == ReminderPhase.Ongoing ? ongoing : ended;
-        if (item.Kind == ReminderOccurrenceKind.Snooze) template = snooze ?? template;
-        else if (item.AsksPreparation) template = beforeStart;
-        else if (item.Kind == ReminderOccurrenceKind.Ask && item.Event.AskTiming != ReminderAskTiming.BeforeStart)
-            template = ask;
-        else template = template ?? reminder;
-        return Format(template, item.Event.Title, item.Event.LocalStart, item.Event.LocalEnd) ?? item.Message;
+        PetPackAssets.Require(line != null && line.Length <= 120 && line.Contains("{title}") &&
+            Tokens.Replace(line, "").IndexOfAny(new[] { '{', '}', '\r', '\n' }) < 0,
+            "日程台词限 120 字，须含 {title}，还可使用 {start}、{end}。");
     }
 
-    internal string Greeting(ReminderChatHint hint)
+    internal static string Scene(ReminderOccurrence item)
     {
-        return Format(hint.Historical ? followUp : upcoming, hint.Title, hint.LocalStart, hint.LocalEnd) ?? hint.Greeting;
+        if (item.Kind == ReminderOccurrenceKind.Snooze) return "snooze";
+        if (item.AsksPreparation) return "beforeStart";
+        if (item.Kind == ReminderOccurrenceKind.Ask && item.Event.AskTiming != ReminderAskTiming.BeforeStart) return "ask";
+        return PhaseKey(item.Phase);
+    }
+
+    private static string PhaseKey(ReminderPhase phase)
+    {
+        return phase == ReminderPhase.Advance ? "advance" : phase == ReminderPhase.Starting ? "starting" :
+            phase == ReminderPhase.Ongoing ? "ongoing" : "ended";
+    }
+
+    private string Line(string scene, string id, long ticks, ReminderLinePicker picker)
+    {
+        string[] lines;
+        if (variants != null && variants.TryGetValue(scene, out lines))
+            return picker == null ? lines[0] : picker.Pick(this, scene, id, ticks, lines);
+        switch (scene)
+        {
+            case "advance": return advance;
+            case "starting": return starting;
+            case "ongoing": return ongoing;
+            case "ended": return ended;
+            case "ask": return ask;
+            case "beforeStart": return beforeStart;
+            case "snooze": return snooze;
+            case "upcoming": return upcoming;
+            case "followUp": return followUp;
+            default: return reminder;
+        }
+    }
+
+    internal string Message(ReminderOccurrence item, ReminderLinePicker picker = null)
+    {
+        var evt = item.Event;
+        string scene = Scene(item);
+        string template = Line(scene, evt.Id, item.Due.UtcTicks, picker);
+        if (template == null && scene == "snooze")
+            template = Line(PhaseKey(item.Phase), evt.Id, item.Due.UtcTicks, picker);
+        else if (template == null && scene != "ask" && scene != "beforeStart")
+            template = Line("reminder", evt.Id, item.Due.UtcTicks, picker);
+        return Format(template, evt.Title, evt.LocalStart, evt.LocalEnd) ?? item.Message;
+    }
+
+    internal string Greeting(ReminderChatHint hint, ReminderLinePicker picker = null)
+    {
+        string line = Line(hint.Historical ? "followUp" : "upcoming", hint.EventId, hint.LocalStart.Ticks, picker);
+        return Format(line, hint.Title, hint.LocalStart, hint.LocalEnd) ?? hint.Greeting;
     }
 
     private static string Format(string template, string title, DateTime start, DateTime end)
