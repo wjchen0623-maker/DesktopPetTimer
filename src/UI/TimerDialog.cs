@@ -16,9 +16,8 @@ internal sealed class TimerDialog : Window
     private readonly TextBlock error;
     private readonly Expander advanced;
     private readonly Action refreshReminderSummary;
-    private readonly Slider sizeSlider;
     private readonly ComboBox layer = new ComboBox();
-    private readonly TextBlock effectTitle = new TextBlock { FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock effectTitle = new TextBlock { FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Text = "到时特效", Margin = new Thickness(0, 0, 12, 0) };
     private readonly AlertEffectPicker effects;
     private bool reflectingLayer;
 
@@ -31,13 +30,8 @@ internal sealed class TimerDialog : Window
 
     internal void ShowAlertEffects(PetCharacterPack character, PetAlertEffect selected)
     {
-        effectTitle.Text = "到时特效 · " + character.name;
+        effectTitle.ToolTip = "到时特效 · " + character.name + "（按角色保存）";
         effects.ShowSelection(character, selected);
-    }
-
-    internal void ShowScalePercent(int percent)
-    {
-        if (sizeSlider != null && sizeSlider.Value != percent) sizeSlider.Value = percent;
     }
 
     internal void RefreshReminderSummary()
@@ -54,9 +48,7 @@ internal sealed class TimerDialog : Window
     internal TimerDialog(TimeSpan previous, bool running, bool alwaysOnTop, bool playSound,
         Action<bool> changeLayer, Action<bool> changeSound, Action chooseAppearance = null,
         PetAlertEffect effect = null, Action<PetAlertEffect> changeEffect = null, Action previewEffect = null,
-        int scalePercent = 100, Action<int> changeScale = null,
-        bool wheelScalingEnabled = false, Action<bool> changeWheelScaling = null,
-        TimeSpan? defaultDuration = null, Func<TimeSpan, bool> saveDefaultDuration = null, FrameworkElement animationSettings = null,
+        TimeSpan? defaultDuration = null, Func<TimeSpan, bool> saveDefaultDuration = null,
         bool expandedByDefault = false, Func<bool, bool> saveExpandedDefault = null, Action openReminders = null,
         Func<string> reminderSummary = null, PetCharacterPack character = null, LoginStartup loginStartup = null)
     {
@@ -68,11 +60,6 @@ internal sealed class TimerDialog : Window
         ShowInTaskbar = false;
         var form = new StackPanel { Margin = new Thickness(16, 12, 16, 14) };
         var settings = new StackPanel();
-        var scopeHint = new TextBlock { Text = "计时、显示、提示音和动画间隔全局共用。特效与动作按角色保存。",
-            TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 2, 0, 4) };
-        scopeHint.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
-        settings.Children.Add(scopeHint);
-        if (loginStartup != null) settings.Children.Add(CreateLoginStartupOption(loginStartup));
         DialogTheme.Apply(this, form, true);
         // Presets are temporarily hidden. Define TIMER_PRESETS to restore this optional section.
 #if TIMER_PRESETS
@@ -117,18 +104,20 @@ internal sealed class TimerDialog : Window
 
         if (saveDefaultDuration != null)
         {
-            var defaults = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
-            var clear = new Button { Content = "清除默认", Padding = new Thickness(8, 5, 8, 5), FontSize = 12 };
-            var save = new Button { Content = "设为默认", Padding = new Thickness(8, 5, 8, 5), FontSize = 12, Margin = new Thickness(6, 0, 6, 0) };
+            var defaults = new DockPanel { Margin = new Thickness(0, 6, 0, 2), ToolTip = "所有角色共用默认时长" };
+            var clear = new Button { Content = "清除默认", Padding = new Thickness(6, 5, 6, 5), FontSize = 12 };
+            var save = new Button { Content = "设为默认", Padding = new Thickness(6, 5, 6, 5), FontSize = 12, Margin = new Thickness(6, 0, 6, 0) };
             clear.ToolTip = "清除后，下次空闲时打开从 0 开始填写。";
             save.ToolTip = "保存上方填写的时长；不会启动或改动当前倒计时。";
             DockPanel.SetDock(clear, Dock.Right); defaults.Children.Add(clear);
             DockPanel.SetDock(save, Dock.Right); defaults.Children.Add(save);
+            defaults.Children.Add(new TextBlock { Text = "默认时长", FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center });
             var label = new TextBlock { Foreground = (Brush)FindResource("Muted"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
             defaults.Children.Add(label);
             Action<TimeSpan> showDefault = delegate(TimeSpan value)
             {
-                label.Text = value > TimeSpan.Zero ? "默认：" + PetWindow.FormatRemaining(value) : "默认：未设置";
+                label.Text = value > TimeSpan.Zero ? PetWindow.FormatRemaining(value) : "未设置";
                 clear.IsEnabled = value > TimeSpan.Zero;
             };
             Action<TimeSpan> persistDefault = delegate(TimeSpan value)
@@ -142,54 +131,6 @@ internal sealed class TimerDialog : Window
             settings.Children.Add(defaults);
         }
 
-        if (changeScale != null)
-        {
-            var sizeHeading = new DockPanel { Margin = new Thickness(0, 12, 0, 2) };
-            var sizeLabel = new TextBlock
-            {
-                Text = PetScale.Normalize(scalePercent) + "%",
-                Foreground = (Brush)FindResource("Accent"),
-                FontWeight = FontWeights.SemiBold,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(10, 0, 0, 0)
-            };
-            DockPanel.SetDock(sizeLabel, Dock.Right);
-            sizeHeading.Children.Add(sizeLabel);
-            if (changeWheelScaling != null)
-            {
-                var wheelToggle = new ToggleButton
-                {
-                    Content = "滚轮调节",
-                    IsChecked = wheelScalingEnabled,
-                    ToolTip = "开启后，将鼠标停在人物上：向上滚动放大，向下滚动缩小。每档 10%。"
-                };
-                wheelToggle.SetResourceReference(StyleProperty, "WheelScaleToggle");
-                System.Windows.Automation.AutomationProperties.SetName(wheelToggle, "滚轮调节人物大小");
-                wheelToggle.Click += delegate { changeWheelScaling(wheelToggle.IsChecked == true); };
-                DockPanel.SetDock(wheelToggle, Dock.Right);
-                sizeHeading.Children.Add(wheelToggle);
-            }
-            sizeHeading.Children.Add(new TextBlock { Text = "人物大小", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-            settings.Children.Add(sizeHeading);
-            sizeSlider = new Slider
-            {
-                Minimum = PetScale.Minimum, Maximum = PetScale.Maximum,
-                TickFrequency = PetScale.Step, SmallChange = PetScale.Step, LargeChange = PetScale.Step,
-                IsSnapToTickEnabled = true, IsMoveToPointEnabled = true,
-                TickPlacement = TickPlacement.BottomRight,
-                Value = PetScale.Normalize(scalePercent),
-                ToolTip = "20%–240%，每档 10%。人物与特效同步缩放。"
-            };
-            System.Windows.Automation.AutomationProperties.SetName(sizeSlider, "人物大小百分比");
-            sizeSlider.ValueChanged += delegate
-            {
-                int percent = PetScale.Normalize(sizeSlider.Value);
-                sizeLabel.Text = percent + "%";
-                changeScale(percent);
-            };
-            settings.Children.Add(sizeSlider);
-        }
-
         var layerRow = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
         layerRow.Children.Add(new TextBlock { Text = "显示位置", FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
@@ -199,31 +140,29 @@ internal sealed class TimerDialog : Window
         System.Windows.Automation.AutomationProperties.SetName(layer, "桌宠显示位置");
         layer.SelectedIndex = alwaysOnTop ? 0 : 1;
         layer.SelectionChanged += delegate { if (!reflectingLayer) changeLayer(layer.SelectedIndex == 0); };
-        layerRow.Children.Add(layer);
-        var effectHeading = new DockPanel { Margin = new Thickness(0, 10, 0, 5) };
-        var sound = new CheckBox { Content = "到时播放提示音", IsChecked = playSound, VerticalAlignment = VerticalAlignment.Center };
-        sound.Click += delegate { changeSound(sound.IsChecked == true); };
-        DockPanel.SetDock(sound, Dock.Right);
-        effectHeading.Children.Add(sound);
-        effectHeading.Children.Add(effectTitle);
-        settings.Children.Add(effectHeading);
-        effects = new AlertEffectPicker(changeEffect);
-        ShowAlertEffects(character ?? PetAppearance.All[0].Character, effect);
-        settings.Children.Add(effects.WithPreview(previewEffect));
-
         if (chooseAppearance != null)
         {
-            var appearanceButton = new Button
-            {
-                Content = "角色小屋",
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(0, 12, 0, 0)
-            };
-            appearanceButton.Click += delegate { chooseAppearance(); };
-            settings.Children.Add(appearanceButton);
+            var room = new Button { Content = "角色小屋", MinWidth = 88, FontSize = 13, Padding = new Thickness(10, 5, 10, 5),
+                ToolTip = "切换角色、调整大小、管理随机动作和特效", Margin = new Thickness(8, 0, 0, 0) };
+            room.Click += delegate { chooseAppearance(); };
+            DockPanel.SetDock(room, Dock.Right);
+            layerRow.Children.Add(room);
         }
+        layerRow.Children.Add(layer);
+        effects = new AlertEffectPicker(changeEffect);
+        ShowAlertEffects(character ?? PetAppearance.All[0].Character, effect);
+        var effectRow = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
+        effectRow.Children.Add(effectTitle);
+        effectRow.Children.Add(effects.WithPreview(previewEffect));
+        settings.Children.Add(effectRow);
 
-        if (animationSettings != null) settings.Children.Add(animationSettings);
+        var switches = new UniformGrid { Columns = 2, Margin = new Thickness(0, 14, 0, 0), ToolTip = "所有角色共用这两项设置" };
+        var sound = new CheckBox { Content = "到时播放提示音", IsChecked = playSound, VerticalAlignment = VerticalAlignment.Top };
+        sound.Click += delegate { changeSound(sound.IsChecked == true); };
+        switches.Children.Add(sound);
+        if (loginStartup != null) switches.Children.Add(CreateLoginStartupOption(loginStartup));
+        settings.Children.Add(switches);
+
         var actions = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
         if (running)
         {
@@ -294,7 +233,7 @@ internal sealed class TimerDialog : Window
             };
             DockPanel.SetDock(defaultToggle, Dock.Right); advancedHeading.Children.Add(defaultToggle);
         }
-        var expandButton = new Button { ToolTip = "开机自启动、人物大小、形象、提示音、特效和动画设置" };
+        var expandButton = new Button { ToolTip = "默认时长、提示音和自启动全局共用，特效按角色保存。" };
         expandButton.SetResourceReference(StyleProperty, "SettingsExpandButton");
         System.Windows.Automation.AutomationProperties.SetName(expandButton, "展开或收起更多设置");
         Action updateExpandedLabel = delegate { expandButton.Content = advanced.IsExpanded ? "收起更多设置" : "展开更多设置"; };
@@ -310,8 +249,8 @@ internal sealed class TimerDialog : Window
 
     private static FrameworkElement CreateLoginStartupOption(LoginStartup startup)
     {
-        var panel = new StackPanel { Margin = new Thickness(0, 4, 0, 2) };
-        var option = new CheckBox { Content = "开机自启动 · 全局", ToolTip = "登录当前 Windows 账户时启动桌宠。Windows 启动应用中的禁用设置优先。" };
+        var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right };
+        var option = new CheckBox { Content = "开机自启动", ToolTip = "登录当前 Windows 账户时启动桌宠。Windows 启动应用中的禁用设置优先。" };
         System.Windows.Automation.AutomationProperties.SetName(option, "开机自启动");
         var feedback = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Visibility = Visibility.Collapsed };
         feedback.SetResourceReference(TextBlock.ForegroundProperty, "Error");

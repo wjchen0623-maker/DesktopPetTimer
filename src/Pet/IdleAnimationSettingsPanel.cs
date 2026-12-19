@@ -27,7 +27,7 @@ internal sealed class IdleAnimationSettingsPanel : StackPanel
         enabledToggle.SetResourceReference(StyleProperty, "WheelScaleToggle");
         System.Windows.Automation.AutomationProperties.SetName(enabledToggle, "启用桌宠动画");
         DockPanel.SetDock(enabledToggle, Dock.Right); heading.Children.Add(enabledToggle);
-        heading.Children.Add(new TextBlock { Text = "启用动画", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        heading.Children.Add(new TextBlock { Text = "随机动作 · 全局", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         Children.Add(heading);
         SetEnabledState(enabled);
         enabledToggle.Click += delegate
@@ -36,7 +36,7 @@ internal sealed class IdleAnimationSettingsPanel : StackPanel
             if (this.changeEnabled(requested)) { SetEnabledState(requested); status.Visibility = Visibility.Collapsed; }
             else { SetEnabledState(previous); ShowStatus("动画开关未能保存，请检查本地配置目录权限。", true); }
         };
-        var label = new TextBlock { Text = "随机间隔", ToolTip = "1–1440 分钟；每次在范围内随机等待，再播放一个适配动作。", FontSize = 12, Margin = new Thickness(0, 6, 0, 5) };
+        var label = new TextBlock { Text = "播放间隔 · 分钟", ToolTip = "1–1440 分钟；每次在范围内随机等待，再播放一个适配动作。", FontSize = 12, Margin = new Thickness(0, 6, 0, 5) };
         label.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); Children.Add(label);
         var row = new DockPanel();
         var save = new Button { Content = "保存间隔", FontSize = 12, Padding = new Thickness(9, 5, 9, 5), Margin = new Thickness(8, 0, 0, 0) };
@@ -47,7 +47,6 @@ internal sealed class IdleAnimationSettingsPanel : StackPanel
         inputs.Children.Add(minimum);
         inputs.Children.Add(new TextBlock { Text = "至", Margin = new Thickness(9, 0, 9, 0), VerticalAlignment = VerticalAlignment.Center });
         inputs.Children.Add(maximum);
-        inputs.Children.Add(new TextBlock { Text = "分钟", Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
         row.Children.Add(inputs); Children.Add(row);
         minimum.PreviewKeyDown += OnInputKeyDown; maximum.PreviewKeyDown += OnInputKeyDown;
         save.Click += delegate { SaveInterval(); };

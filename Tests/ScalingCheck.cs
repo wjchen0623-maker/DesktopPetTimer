@@ -64,11 +64,9 @@ internal static class ScalingCheck
             }
             Console.WriteLine("PASS all {0} appearances at all 23 sizes: uniform artwork/timer scaling, hit testing, anchors and active countdown", PetAppearance.All.Length);
 
-            var dialog = new TimerDialog(TimeSpan.FromHours(3), true, false, false,
-                delegate { }, delegate { }, delegate { }, PetAppearance.All[0].Character.AlertEffects[1], delegate { }, delegate { },
-                100, delegate(int size) { Call(pet, "SetScalePercent", size); });
-            dialog.Show();
-            ((Expander)Get(dialog, "advanced")).IsExpanded = true;
+            Call(pet, "SetScalePercent", 100);
+            Call(pet, "OpenAppearance");
+            var dialog = (AppearanceDialog)Get(pet, "appearanceDialog");
             Pump(30);
             Slider slider = Find<Slider>(dialog);
             Require(slider != null && slider.IsSnapToTickEnabled && slider.TickFrequency == 10, "Snapping slider");

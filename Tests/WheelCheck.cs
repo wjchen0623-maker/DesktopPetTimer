@@ -120,9 +120,8 @@ internal static class WheelCheck
             Pump(30);
             Console.WriteLine("PASS inactive pet without focus stealing; no resize outside figure or through another window");
 
-            Call(pet, "OpenSettings");
-            var dialog = (TimerDialog)Get(pet, "settingsDialog");
-            ((Expander)Get(dialog, "advanced")).IsExpanded = true;
+            Call(pet, "OpenAppearance");
+            var dialog = (AppearanceDialog)Get(pet, "appearanceDialog");
             Pump(30);
             ToggleButton toggle = FindToggle(dialog);
             Require(toggle != null && toggle.IsChecked == true, "Toggle restores preference");

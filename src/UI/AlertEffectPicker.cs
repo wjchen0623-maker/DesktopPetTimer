@@ -33,7 +33,7 @@ internal sealed class AlertEffectPicker : ComboBox
         var row = new DockPanel { ToolTip = "到时自动置顶。点击桌宠可结束提醒并恢复原来的层级。" };
         if (preview != null)
         {
-            var button = new Button { Content = "预览 5 秒", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(8, 0, 0, 0) };
+            var button = new Button { Content = "预览 5 秒", MinWidth = 88, FontSize = 13, Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(8, 0, 0, 0) };
             button.Click += delegate { preview(); };
             DockPanel.SetDock(button, Dock.Right);
             row.Children.Add(button);

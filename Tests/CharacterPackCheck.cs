@@ -192,7 +192,8 @@ internal static class CharacterPackCheck
             var roles = (ComboBox)Get(gallery, "character");
             var roomPicker = (ComboBox)Get(gallery, "effects");
             var roomPreview = ((DockPanel)roomPicker.Parent).Children.OfType<Button>().Single();
-            var randomActions = (CheckBox)Get(gallery, "randomActions");
+            ((RadioButton)Get(gallery, "playbackTab")).IsChecked = true;
+            var randomActions = (System.Windows.Controls.Primitives.ToggleButton)Get(Get(pet, "animationSettingsPanel"), "enabledToggle");
             var idleItem = (MenuItem)Get(pet, "idleItem");
             randomActions.IsChecked = !idleItem.IsChecked;
             randomActions.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -203,7 +204,7 @@ internal static class CharacterPackCheck
             foreach (var role in PetAppearance.All.Select(p => p.Character).Distinct())
             {
                 roles.SelectedItem = role;
-                Require(((TextBlock)Get(settings, "effectTitle")).Text.EndsWith(role.name) &&
+                Require(((TextBlock)Get(settings, "effectTitle")).ToolTip.ToString().Contains(role.name) &&
                     picker.Items.Cast<PetAlertEffect>().SequenceEqual(role.AlertEffects), "Live picker belongs to " + role.id);
                 if (role == sparxie) Require(((PetAlertEffect)picker.SelectedItem).id == "rabbits", "Legacy numeric option migrates to Sparxie");
                 foreach (var effect in role.AlertEffects)

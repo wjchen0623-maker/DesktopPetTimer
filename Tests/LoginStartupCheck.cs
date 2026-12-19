@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -78,9 +79,16 @@ internal static class LoginStartupCheck
 
     static CheckBox Option(TimerDialog dialog)
     {
-        var advanced = (Expander)typeof(TimerDialog).GetField("advanced", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(dialog);
-        return ((StackPanel)advanced.Content).Children.OfType<StackPanel>().SelectMany(p => p.Children.OfType<CheckBox>())
-            .Single(c => c.IsVisible && AutomationProperties.GetName(c) == "开机自启动");
+        return Options(dialog).Single(c => c.IsVisible && AutomationProperties.GetName(c) == "开机自启动");
+    }
+
+    static IEnumerable<CheckBox> Options(DependencyObject parent)
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>())
+        {
+            if (child is CheckBox) yield return (CheckBox)child;
+            else foreach (var item in Options(child)) yield return item;
+        }
     }
 
     static void Click(CheckBox option)

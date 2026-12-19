@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Controls.Primitives;
 
 internal sealed class AppearanceDialog : Window
 {
@@ -18,8 +19,9 @@ internal sealed class AppearanceDialog : Window
     private readonly Func<PetCharacterPack, PetAppearance> rememberedLook;
     private readonly TextBlock packageStatus;
     private readonly StackPanel playback = new StackPanel();
-    private readonly WrapPanel animationToggles = new WrapPanel { Margin = new Thickness(0, 3, 0, 5) };
-    private readonly CheckBox randomActions = new CheckBox { Content = "空闲时随机动作 · 全局", Margin = new Thickness(0, 0, 0, 4) };
+    private readonly StackPanel looks = new StackPanel();
+    private readonly RadioButton playbackTab = new RadioButton { Content = "动作与特效" };
+    private Slider sizeSlider;
     private AlertEffectPicker effects;
     private bool populating;
     private IEnumerable<PetAppearance> Looks { get { return library == null ? PetAppearance.All : library.Appearances; } }
@@ -32,14 +34,18 @@ internal sealed class AppearanceDialog : Window
         this.library = library;
         Title = "角色小屋";
         Width = 400;
-        SizeToContent = SizeToContent.Height;
+        Height = 600;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
-        var form = new StackPanel { Margin = new Thickness(22, 18, 22, 22) };
-        DialogTheme.Apply(this,form);
-        form.Children.Add(new TextBlock { Text = "角色" });
-        var row = new DockPanel { Margin = new Thickness(0,5,0,10) };
+
+        // Keep navigation and Done visible when the page needs to scroll.
+        var shell = new DockPanel { Margin = new Thickness(16, 12, 16, 12) };
+        DialogTheme.Apply(this, shell, true, false);
+        var form = new StackPanel();
+        DockPanel.SetDock(form, Dock.Top);
+        shell.Children.Add(form);
+        var row = new DockPanel { Margin = new Thickness(0,0,0,10) };
         if (library != null)
         {
             var import = new Button { Content = "导入角色包…", Margin = new Thickness(8,0,0,0) };
@@ -54,12 +60,41 @@ internal sealed class AppearanceDialog : Window
         character = new ComboBox { DisplayMemberPath = "name" };
         row.Children.Add(character);
         form.Children.Add(row);
-        form.Children.Add(new TextBlock { Text = "人物风格" });
-        style = new ComboBox { Margin = new Thickness(0, 5, 0, 12) };
-        form.Children.Add(style);
-        form.Children.Add(new TextBlock { Text = "表情与姿势" });
-        expression = new ComboBox { DisplayMemberPath = "DisplayLabel", Margin = new Thickness(0, 5, 0, 8) };
-        form.Children.Add(expression);
+        System.Windows.Automation.AutomationProperties.SetName(character, "角色");
+        var looksTab = new RadioButton { Content = "形象与大小", Margin = new Thickness(0, 0, 8, 0), IsChecked = true };
+        var tabs = new UniformGrid { Columns = 2, Margin = new Thickness(0, 0, 0, 10) };
+        foreach (var tab in new[] { looksTab, playbackTab })
+        {
+            tab.SetResourceReference(StyleProperty, "SettingsDefaultToggle");
+            tab.FontSize = 14;
+            tab.MinWidth = 0;
+            tabs.Children.Add(tab);
+        }
+        form.Children.Add(tabs);
+        var done = new Button { Content = "完成", Margin = new Thickness(0, 10, 0, 0) };
+        done.Click += delegate { Close(); };
+        done.SetResourceReference(StyleProperty, "PrimaryButton");
+        DockPanel.SetDock(done, Dock.Bottom);
+        shell.Children.Add(done);
+        var pages = new StackPanel();
+        var scroll = new ScrollViewer { Content = pages, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        shell.Children.Add(scroll);
+        packageStatus = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed,
+            Margin = new Thickness(0, 0, 0, 6) };
+        pages.Children.Add(packageStatus);
+        if (library != null && library.Issues.Any()) Status("有角色包未加载：" + string.Join("；",library.Issues));
+        pages.Children.Add(looks);
+        pages.Children.Add(playback);
+        playback.Visibility = Visibility.Collapsed;
+        playbackTab.Visibility = Visibility.Collapsed;
+        playbackTab.Checked += delegate { ShowPage(true, scroll); };
+        looksTab.Checked += delegate { ShowPage(false, scroll); };
+
+        style = new ComboBox();
+        expression = new ComboBox { DisplayMemberPath = "DisplayLabel" };
+        AddSelector("人物风格", style);
+        AddSelector("表情姿势", expression);
 
         var art = new Canvas { Width = 280, Height = 310 };
         preview = new Image { Stretch = Stretch.Fill };
@@ -77,41 +112,29 @@ internal sealed class AppearanceDialog : Window
         };
         screen.Children.Add(digits);
         art.Children.Add(screen);
-        form.Children.Add(new Border
+        var portrait = new Viewbox { Child = art, Height = 188, Stretch = Stretch.Uniform };
+        // Give up preview space before scrolling the size controls on a short screen.
+        scroll.SizeChanged += delegate { portrait.Height = Math.Max(96, Math.Min(188, scroll.ActualHeight - 182)); };
+        looks.Children.Add(new Border
         {
-            Child = new Viewbox { Child = art, Height = 224, Stretch = Stretch.Uniform },
+            Child = portrait,
             Background = (Brush)FindResource("Surface"),
             BorderBrush = (Brush)FindResource("Outline"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(9),
             Margin = new Thickness(0, 4, 0, 4)
         });
-        form.Children.Add(new TextBlock
-        {
-            Text = "每个角色单独记住立绘和姿势。切换时倒计时继续。",
-            FontSize = 12,
-            Foreground = (Brush)FindResource("Muted"),
-            Margin = new Thickness(0, 6, 0, 12)
-        });
-        packageStatus = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
-        if (library != null && library.Issues.Any()) Status("有角色包未加载：" + string.Join("；",library.Issues));
-        form.Children.Add(packageStatus);
+        character.ToolTip = "每个角色单独记住立绘和姿势。切换时倒计时继续。";
         if (setStartup != null)
         {
-            var entry = new CheckBox { Content = "启动入场 · 全局", ToolTip = "启动桌宠时播放当前角色的入场动作", IsChecked = startup, Margin = new Thickness(0,0,14,4) };
+            var entry = new CheckBox { Content = "启动入场 · 全局", ToolTip = "启动桌宠时播放当前角色的入场动作", IsChecked = startup, Margin = new Thickness(0,0,0,12) };
             entry.Click += delegate
             {
                 bool requested = entry.IsChecked == true;
                 if (!setStartup(requested)) { entry.IsChecked = !requested; Status("入场设置未能保存。"); }
             };
-            animationToggles.Children.Add(entry);
+            playback.Children.Add(entry);
         }
-        form.Children.Add(animationToggles);
-        form.Children.Add(playback);
-        var done = new Button { Content = "完成" };
-        done.Click += delegate { Close(); };
-        done.SetResourceReference(StyleProperty, "PrimaryButton");
-        form.Children.Add(done);
         Populate(current);
         expression.SelectionChanged += delegate { ApplySelection(); };
         character.SelectionChanged += delegate
@@ -129,25 +152,90 @@ internal sealed class AppearanceDialog : Window
         ShowPreview(current);
     }
 
-    internal void AddPlaybackSettings(bool enabled, Func<bool, bool> changeIdle, PetCharacterPack role,
+    private void AddSelector(string label, ComboBox selector)
+    {
+        var row = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+        row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
+        System.Windows.Automation.AutomationProperties.SetName(selector, label);
+        row.Children.Add(selector);
+        looks.Children.Add(row);
+    }
+
+    private void ShowPage(bool showPlayback, ScrollViewer scroll)
+    {
+        looks.Visibility = showPlayback ? Visibility.Collapsed : Visibility.Visible;
+        playback.Visibility = showPlayback ? Visibility.Visible : Visibility.Collapsed;
+        scroll.ScrollToTop();
+    }
+
+    internal void ShowScalePercent(int percent)
+    {
+        if (sizeSlider != null && sizeSlider.Value != percent) sizeSlider.Value = percent;
+    }
+
+    internal void AddScaleSettings(int scalePercent, Action<int> changeScale, bool wheelScalingEnabled, Action<bool> changeWheelScaling)
+    {
+        var sizeHeading = new DockPanel { Margin = new Thickness(0, 12, 0, 2) };
+        var sizeLabel = new TextBlock
+        {
+            Text = PetScale.Normalize(scalePercent) + "%",
+            Foreground = (Brush)FindResource("Accent"),
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(10, 0, 0, 0)
+        };
+        DockPanel.SetDock(sizeLabel, Dock.Right);
+        sizeHeading.Children.Add(sizeLabel);
+        if (changeWheelScaling != null)
+        {
+            var wheelToggle = new ToggleButton
+            {
+                Content = "滚轮调节",
+                IsChecked = wheelScalingEnabled,
+                ToolTip = "开启后，将鼠标停在人物上：向上滚动放大，向下滚动缩小。每档 10%。"
+            };
+            wheelToggle.SetResourceReference(StyleProperty, "WheelScaleToggle");
+            System.Windows.Automation.AutomationProperties.SetName(wheelToggle, "滚轮调节人物大小");
+            wheelToggle.Click += delegate { changeWheelScaling(wheelToggle.IsChecked == true); };
+            DockPanel.SetDock(wheelToggle, Dock.Right);
+            sizeHeading.Children.Add(wheelToggle);
+        }
+        sizeHeading.Children.Add(new TextBlock { Text = "人物大小 · 全局", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        looks.Children.Add(sizeHeading);
+        sizeSlider = new Slider
+        {
+            Minimum = PetScale.Minimum, Maximum = PetScale.Maximum,
+            TickFrequency = PetScale.Step, SmallChange = PetScale.Step, LargeChange = PetScale.Step,
+            IsSnapToTickEnabled = true, IsMoveToPointEnabled = true,
+            TickPlacement = TickPlacement.BottomRight,
+            Value = PetScale.Normalize(scalePercent),
+            ToolTip = "20%–240%，每档 10%。人物与特效同步缩放。"
+        };
+        System.Windows.Automation.AutomationProperties.SetName(sizeSlider, "人物大小百分比");
+        sizeSlider.ValueChanged += delegate
+        {
+            int percent = PetScale.Normalize(sizeSlider.Value);
+            sizeLabel.Text = percent + "%";
+            changeScale(percent);
+        };
+        looks.Children.Add(sizeSlider);
+    }
+
+    internal void AddPlaybackSettings(IdleAnimationSettingsPanel animation, PetCharacterPack role,
         PetAlertEffect selected, Action<PetAlertEffect> changeEffect, Action previewEffect)
     {
-        randomActions.IsChecked = enabled;
-        randomActions.Click += delegate
-        {
-            bool requested = randomActions.IsChecked == true;
-            if (!changeIdle(requested)) { randomActions.IsChecked = !requested; Status("随机动作设置未能保存。"); }
-        };
-        animationToggles.Children.Add(randomActions);
+        playbackTab.Visibility = Visibility.Visible;
         playback.Children.Add(new TextBlock { Text = "到时特效 · 当前角色", Margin = new Thickness(0, 2, 0, 4) });
         effects = new AlertEffectPicker(changeEffect);
         effects.ShowSelection(role, selected);
         var row = effects.WithPreview(previewEffect);
         row.Margin = new Thickness(0, 0, 0, 10);
         playback.Children.Add(row);
+        var line = new Border { Height = 1, Margin = new Thickness(0, 4, 0, 0) };
+        line.SetResourceReference(Border.BackgroundProperty, "Outline");
+        playback.Children.Add(line);
+        playback.Children.Add(animation);
     }
-
-    internal void ShowIdleEnabled(bool enabled) { randomActions.IsChecked = enabled; }
 
     internal void ShowAlertEffects(PetCharacterPack role, PetAlertEffect selected)
     {

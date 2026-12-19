@@ -47,6 +47,28 @@ internal static class SettingsLayoutCheck
         layer.SelectedIndex = 1; Pump();
         Require(!(bool)Get(pet, "alwaysOnTop") && deadline.Equals(Get(pet, "deadline")), "Collapsed view changes layer without touching countdown");
         Save(dialog, "settings-main.png");
+        var roomButton = Find(dialog).OfType<Button>().Single(b => Equals(b.Content, "角色小屋"));
+        Require(roomButton.IsVisible && Bounds(layer,dialog).Right <= Bounds(roomButton,dialog).Left, "Room shortcut next to layer picker stays visible");
+        Click(roomButton);
+        var room = (AppearanceDialog)Get(pet, "appearanceDialog");
+        var done = Find(room).OfType<Button>().Single(b => Equals(b.Content, "完成"));
+        var slider = Named<Slider>(room, "人物大小百分比");
+        var page = Find(room).OfType<ScrollViewer>().Single(v => v.Content is StackPanel && ((StackPanel)v.Content).Children.Contains((UIElement)Get(room,"looks")));
+        if (room.ActualHeight < 550) { page.ScrollToBottom(); Pump(); }
+        else Require(page.ScrollableHeight < 1, "Default room fits without scrolling");
+        Require(slider.IsVisible && Bounds(slider, room).Bottom <= Bounds(done, room).Top + 1,
+            "Entire scale slider is reachable above the footer");
+        Save(room, "room-looks.png");
+        Toggle((RadioButton)Get(room, "playbackTab"));
+        var animation = (IdleAnimationSettingsPanel)Get(pet, "animationSettingsPanel");
+        Require(!slider.IsVisible && animation.IsVisible && deadline.Equals(Get(pet, "deadline")), "Room tab changes keep the countdown");
+        Save(room, "room-actions.png");
+        ((Expander)Get(animation,"actionGroup")).IsExpanded = true;
+        Pump();
+        Require(Bounds(done,room).Bottom <= room.ActualHeight && done.IsVisible, "Done remains available after expanding actions");
+        Click(done);
+        Require(Get(pet, "animationSettingsPanel") == null && dialog.IsVisible, "Room lifetime is independent of timer");
+        CheckShortScreens();
 
         // A real WPF popup resolves the implicit ToolTip theme through its owner.
         var tip = new ToolTip { Content = hint.ToolTip, PlacementTarget = hint, StaysOpen = true };
@@ -58,11 +80,15 @@ internal static class SettingsLayoutCheck
         Click(expand); Require(advanced.IsExpanded && !defaults.IsChecked.Value, "Manual expansion leaves default unchanged");
         Require(Named<CheckBox>(dialog, "开机自启动").IsVisible, "Login startup is available in global settings");
         Require(expand.Content.ToString().Contains("收起"), "Expand button describes its next action");
-        var effectTitle = Find(dialog).OfType<TextBlock>().Single(t => t.Text == "到时特效 · 火花");
+        var effectTitle = Find(dialog).OfType<TextBlock>().Single(t => t.Text == "到时特效");
         var sound = Find(dialog).OfType<CheckBox>().Single(c => Equals(c.Content, "到时播放提示音"));
-        var titleBounds = Bounds(effectTitle, dialog); var soundBounds = Bounds(sound, dialog);
-        Require(titleBounds.Right <= soundBounds.Left + 1 && Math.Abs(titleBounds.Top + titleBounds.Height / 2 -
-            soundBounds.Top - soundBounds.Height / 2) < 2, "Sound toggle sits beside the effects heading");
+        var startup = Named<CheckBox>(dialog, "开机自启动");
+        Require(Bounds(effectTitle, dialog).Bottom < Bounds(sound, dialog).Top &&
+            Bounds(sound, dialog).Right <= Bounds(startup, dialog).Left &&
+            Math.Abs(Bounds(sound, dialog).Top - Bounds(startup, dialog).Top) < 2,
+            "Global toggles share a row below the role effect");
+        Require(dialog.ActualHeight <= 550 && !Find(dialog).OfType<Slider>().Any() &&
+            Get(pet,"animationSettingsPanel") == null, "Timer stays compact without constructing room controls");
         Toggle(sound);
         Require((bool)Get(pet, "playSound") && File.ReadAllLines(prefs)[1] == "True", "Inline sound toggle persists");
         Save(dialog, "settings-expanded.png");
@@ -98,6 +124,31 @@ internal static class SettingsLayoutCheck
         dialog.Close(); pet.Close();
         Require(Application.Current.Windows.Count == 0, "Dialogs and test windows clean up");
         Console.WriteLine("PASS old/invalid preference compatibility and failed-write rollback");
+    }
+    static void CheckShortScreens()
+    {
+        foreach (int height in new[] { 360, 480, 600, 720 })
+        {
+            var work = new Rect(-960, 40, 960, height);
+            var anchor = new PetChatAnchor { WorkArea = work, Head = new Point(-80, work.Bottom - 70),
+                Body = new Rect(-130, work.Bottom - 130, 120, 120) };
+            var room = new AppearanceDialog(PetAppearance.Find("portrait-angry"), delegate { });
+            room.AddScaleSettings(100, delegate { }, false, delegate { });
+            PetDialogPlacement.Place(room, anchor);
+            Require(room.Top >= work.Top && room.Top + Math.Min(room.MaxHeight,room.Height) <= work.Bottom &&
+                room.Left >= work.Left && room.Left + room.MaxWidth <= work.Right, "First placement on a short secondary screen");
+            room.Show();
+            Pump();
+            var slider = Named<Slider>(room, "人物大小百分比");
+            slider.BringIntoView();
+            Pump();
+            var done = Find(room).OfType<Button>().Single(b => Equals(b.Content, "完成"));
+            Require(room.ActualHeight <= work.Height && Bounds(done,room).Bottom <= room.ActualHeight && done.IsVisible &&
+                Bounds(slider,room).Bottom <= Bounds(done,room).Top + 1,
+                "Room footer fits at " + height + " DIP");
+            room.Close();
+        }
+        Console.WriteLine("PASS short work areas, negative monitor origin, fixed footer and tab navigation");
     }
     static void CheckLabelFits(ButtonBase button)
     {

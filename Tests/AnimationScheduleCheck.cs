@@ -35,9 +35,9 @@ internal static class AnimationScheduleCheck
         var timer = (DispatcherTimer)Get(animator, "timer");
         Require(timer.IsEnabled && InRange(timer.Interval, 10, 60), "Old preferences default to 10-60 minutes");
         Call(pet, "StartCountdown", TimeSpan.FromHours(3)); object deadline = Get(pet, "deadline");
-        Call(pet, "OpenSettings"); Pump(35);
-        var dialog = (TimerDialog)Get(pet, "settingsDialog");
-        ((Expander)Get(dialog, "advanced")).IsExpanded = true; Pump(30);
+        Call(pet, "OpenAppearance"); Pump(35);
+        var dialog = (AppearanceDialog)Get(pet, "appearanceDialog");
+        ((RadioButton)Get(dialog, "playbackTab")).IsChecked = true; Pump(30);
         var panel = (IdleAnimationSettingsPanel)Get(pet, "animationSettingsPanel");
         var toggle = (ToggleButton)Get(panel, "enabledToggle");
         var minimum = (TextBox)Get(panel, "minimum"); var maximum = (TextBox)Get(panel, "maximum");
@@ -92,7 +92,7 @@ internal static class AnimationScheduleCheck
         var enter = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(minimum), Environment.TickCount, Key.Enter)
             { RoutedEvent = Keyboard.PreviewKeyDownEvent };
         minimum.RaiseEvent(enter); Pump(10);
-        Require(enter.Handled && dialog.IsVisible && !dialog.Accepted && deadline.Equals(Get(pet, "deadline")) &&
+        Require(enter.Handled && dialog.IsVisible && deadline.Equals(Get(pet, "deadline")) &&
             (int)Get(pet, "idleMinimumMinutes") == 20, "Enter saves animation bounds without submitting countdown");
         typeof(ToggleButton).GetMethod("OnClick", Flags).Invoke(toggle, null);
         Require(timer.IsEnabled && InRange(timer.Interval, 20, 120), "Enabling samples the configured interval");
@@ -152,7 +152,8 @@ internal static class AnimationScheduleCheck
         Console.WriteLine("PASS randomized scheduling, pending-delay preservation, disabled ticks, action/cue cancellation and restart/legacy compatibility");
 
         string blocked = Path.Combine(folder, "blocked"); File.WriteAllText(blocked, "not a directory");
-        pet = new PetWindow(Path.Combine(blocked, "prefs.txt")); pet.Show(); Call(pet, "OpenSettings"); Pump(20);
+        pet = new PetWindow(Path.Combine(blocked, "prefs.txt")); pet.Show(); Call(pet, "OpenAppearance"); Pump(20);
+        ((RadioButton)Get(Get(pet, "appearanceDialog"), "playbackTab")).IsChecked = true; Pump(20);
         panel = (IdleAnimationSettingsPanel)Get(pet, "animationSettingsPanel");
         toggle = (ToggleButton)Get(panel, "enabledToggle");
         typeof(ToggleButton).GetMethod("OnClick", Flags).Invoke(toggle, null);
@@ -161,7 +162,7 @@ internal static class AnimationScheduleCheck
         ((TextBox)Get(panel, "minimum")).Text = "2"; ((TextBox)Get(panel, "maximum")).Text = "5"; Click(panel, "保存间隔");
         Require((int)Get(pet, "idleMinimumMinutes") == 10 && ((TextBlock)Get(panel, "status")).Text.Contains("未能保存"),
             "Failed interval save does not alter the active schedule");
-        ((Window)Get(pet, "settingsDialog")).Close(); pet.Close();
+        ((Window)Get(pet, "appearanceDialog")).Close(); pet.Close();
         Console.WriteLine("PASS failed-save feedback and rollback without modifying countdown");
     }
 

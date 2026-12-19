@@ -182,9 +182,8 @@ internal sealed partial class PetWindow
     private void UpdateIdleChecks()
     {
         idleItem.IsChecked = idleAnimationEnabled;
-        if (appearanceDialog != null) appearanceDialog.ShowIdleEnabled(idleAnimationEnabled);
         string range = idleMinimumMinutes == idleMaximumMinutes ? idleMinimumMinutes + " 分钟" : idleMinimumMinutes + "–" + idleMaximumMinutes + " 分钟";
-        idleItem.ToolTip = "随机等待 " + range + "，再随机播放当前立绘的动作；在设置面板中可修改间隔。";
+        idleItem.ToolTip = "随机等待 " + range + "，再随机播放当前立绘的动作；在角色小屋中可修改间隔。";
         if (animationSettingsPanel != null) animationSettingsPanel.SetEnabledState(idleAnimationEnabled);
         if (idleMenuAppearance == appearance) return;
         idleMenuAppearance = appearance;

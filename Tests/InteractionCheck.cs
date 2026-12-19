@@ -261,6 +261,9 @@ internal static class InteractionCheck
         }));
         command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(35);
         var gallery = (AppearanceDialog)Get(pet, "appearanceDialog");
+        var roomWork = ((PetChatAnchor)CallResult(pet, "ChatAnchor")).WorkArea;
+        Require(gallery != null && roomWork.Contains(new Rect(gallery.Left, gallery.Top, gallery.ActualWidth, gallery.ActualHeight)),
+            "Right-click room fits the current work area on first open");
         Require(!blocked && gallery != null && gallery.IsVisible && gallery.Owner == pet, "Gallery leaves the pet's native input enabled");
         menu.IsOpen = true; Pump(30);
         Require(menu.IsOpen && command.IsEnabled, "Pet menu reopens while the gallery stays visible");

@@ -89,13 +89,9 @@ internal sealed partial class PetWindow
             settingsDialog.Activate();
             return;
         }
-        animationSettingsPanel = new IdleAnimationSettingsPanel(idleAnimationEnabled, idleMinimumMinutes, idleMaximumMinutes,
-            SetIdleAnimationEnabled, SetIdleAnimationInterval);
-        PopulateActionChoices();
         var dialog = new TimerDialog(deadline.HasValue ? lastDuration : defaultDuration, deadline.HasValue, alwaysOnTop, playSound,
             SetLayer, delegate(bool value) { playSound = value; SavePreferences(); }, OpenAppearance,
-            CurrentAlertEffect, SetEffect, PreviewEffect, scalePercent, SetScalePercent,
-            wheelScalingEnabled, SetWheelScalingEnabled, defaultDuration, SetDefaultDuration, animationSettingsPanel,
+            CurrentAlertEffect, SetEffect, PreviewEffect, defaultDuration, SetDefaultDuration,
             settingsExpandedByDefault, SetSettingsExpandedDefault, OpenReminders, ReminderSummary, appearance.Character,
             new LoginStartup()) { Owner = this, Topmost = Topmost };
         settingsDialog = dialog;
@@ -104,7 +100,7 @@ internal sealed partial class PetWindow
         AttachSettingsClickBridge(dialog);
         dialog.Closed += delegate
         {
-            if (settingsDialog == dialog) { settingsDialog = null; animationSettingsPanel = null; }
+            if (settingsDialog == dialog) settingsDialog = null;
             CancelClickGesture();
             if (dialog.Accepted)
             {
@@ -120,7 +116,7 @@ internal sealed partial class PetWindow
             ApplyLayer();
         };
         try { dialog.ShowModeless(); }
-        catch { settingsDialog = null; animationSettingsPanel = null; CancelClickGesture(); throw; }
+        catch { settingsDialog = null; CancelClickGesture(); throw; }
     }
 
     private void AttachFollowPlacement(Window dialog)
@@ -211,18 +207,22 @@ internal sealed partial class PetWindow
         {
             Owner = this, Topmost = Topmost
         };
+        animationSettingsPanel = new IdleAnimationSettingsPanel(idleAnimationEnabled, idleMinimumMinutes, idleMaximumMinutes,
+            SetIdleAnimationEnabled, SetIdleAnimationInterval);
+        PopulateActionChoices();
+        dialog.AddScaleSettings(scalePercent, SetScalePercent, wheelScalingEnabled, SetWheelScalingEnabled);
+        dialog.AddPlaybackSettings(animationSettingsPanel, appearance.Character, CurrentAlertEffect, SetEffect, PreviewEffect);
+        // Measure the complete dialog and observe the initial layout before Show returns.
         PetDialogPlacement.Place(dialog, ChatAnchor());
+        AttachFollowPlacement(dialog);
         dialog.Closed += delegate
         {
-            if (appearanceDialog == dialog) appearanceDialog = null;
+            if (appearanceDialog == dialog) { appearanceDialog = null; animationSettingsPanel = null; }
             ApplyLayer();
         };
-        dialog.AddPlaybackSettings(idleAnimationEnabled, SetIdleAnimationEnabled, appearance.Character,
-            CurrentAlertEffect, SetEffect, PreviewEffect);
         appearanceDialog = dialog;
         try { dialog.Show(); }
-        catch { appearanceDialog = null; throw; }
-        AttachFollowPlacement(dialog);
+        catch { appearanceDialog = null; animationSettingsPanel = null; throw; }
     }
 
     private void ApplyRoomAppearance(PetAppearance look)

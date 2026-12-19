@@ -30,7 +30,8 @@ internal static class PetDialogPlacement
         }
         dialog.MaxWidth = width;
         dialog.MaxHeight = Math.Max(100, work.Height - 24);
-        double height = dialog.ActualHeight;
+        double height = double.IsNaN(dialog.Height) ? dialog.ActualHeight : dialog.Height;
+        height = Math.Min(height, dialog.MaxHeight);
         if (height <= 0)
         {
             var content = (FrameworkElement)dialog.Content;
