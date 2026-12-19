@@ -27,6 +27,7 @@ internal static class ReminderCheck
             AskAtEndSurvivesAcknowledge();
             AskAtStart();
             AskBeforeStart();
+            QueuePriorityAndExpiry();
             QuietHours();
             ClockChanges();
             RestartDoesNotRepeat();
@@ -141,6 +142,35 @@ internal static class ReminderCheck
             Require(store.QuietHours.Enabled && ReminderSchedule.Evaluate(saved, At(2, 22, 0), Zone, store.QuietHours).Count == 1, "重要日程重启后仍可提醒");
         }
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
+    private static void QueuePriorityAndExpiry()
+    {
+        var queue = new ReminderQueue();
+        var a = EventAt(Local(2, 9, 0), Local(2, 11, 0), ReminderLevel.AtTime);
+        var b = EventAt(Local(2, 9, 1), Local(2, 11, 0), ReminderLevel.AtTime);
+        b.Important = true;
+        var events = new List<ReminderEvent> { a, b };
+        var now = At(2, 9, 1);
+        bool resumed;
+        var card = queue.Select(events, null, now, Zone, null, out resumed);
+        Require(card.Event == b && a.LastFiredUtcTicks == 0, "多条同时待处理时重要事项优先，未展示的卡不消费");
+        ReminderSchedule.MarkShown(b, card, now);
+        Require(queue.Select(events, card, now.AddSeconds(59), Zone, null, out resumed) == card, "普通提醒不立即覆盖重要提醒");
+        card = queue.Select(events, card, now.AddMinutes(1), Zone, null, out resumed);
+        Require(card.Event == a && !resumed, "重要卡未回应也不会永久阻塞普通提醒");
+        ReminderSchedule.MarkShown(a, card, now.AddMinutes(1));
+        events.Remove(b);
+        Require(queue.Select(events, null, now.AddMinutes(2), Zone, null, out resumed) == null, "删除被打断的卡片后不再恢复");
+        var ask = EventAt(Local(2, 9, 0), Local(2, 10, 0), ReminderLevel.RepeatWithAsk);
+        events.Add(ask);
+        now = At(2, 10, 30);
+        card = queue.Select(events, null, now, Zone, null, out resumed);
+        Require(card.Kind == ReminderOccurrenceKind.Ask, "醒来补发结束询问");
+        ReminderSchedule.MarkShown(ask, card, now);
+        Require(queue.Select(events, card, now.AddSeconds(59), Zone, null, out resumed) == card &&
+            queue.Select(events, card, now.AddMinutes(1), Zone, null, out resumed) == null && !ask.Muted, "补发从实际展示起计时，超时不代为确认");
+        Console.WriteLine("PASS 并发优先级、挂起删除、结束询问的回应时间");
     }
 
     private static void AskBeforeStart()

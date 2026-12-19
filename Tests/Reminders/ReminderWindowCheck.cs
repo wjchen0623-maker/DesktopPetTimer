@@ -34,6 +34,7 @@ internal static class ReminderWindowCheck
             RunScenario(true);
             RestartKeepsProgress();
             EditAfterNotification();
+            PendingDoesNotBlock();
             QueueAndCountdown();
             LivePollAndUnansweredReminder();
             ReminderDuringDraftAndEditing();
@@ -227,6 +228,60 @@ internal static class ReminderWindowCheck
             invalid.Id = Guid.NewGuid().ToString("N");
             Require(!SaveEvent(pet, invalid), "新建不能沿用已过期的定点");
             Console.WriteLine("PASS 已提醒定点的编辑与进度保护");
+        }
+        finally { pet.Close(); Pump(80); }
+    }
+
+    private static void PendingDoesNotBlock()
+    {
+        var pet = OpenPet(NewFolder("unanswered"), false);
+        try
+        {
+            var events = (List<ReminderEvent>)Get(pet, "reminderEvents");
+            var now = new DateTimeOffset(DateTime.Today.AddDays(1).AddHours(9));
+            var a = new ReminderEvent { Title = "旧卡", LocalStart = now.LocalDateTime, LocalEnd = now.AddMinutes(10).LocalDateTime,
+                LocalRemindAt = now.LocalDateTime };
+            var b = new ReminderEvent { Title = "重要事项", LocalStart = now.AddMinutes(15).LocalDateTime,
+                LocalEnd = now.AddMinutes(45).LocalDateTime, LocalRemindAt = now.AddMinutes(15).LocalDateTime, Important = true };
+            events.Add(a);
+            events.Add(b);
+            Call(pet, "CheckRemindersAt", now);
+            var old = (Window)Get(pet, "reminderBubble");
+            var oldDone = Descendants(old).OfType<Button>().Single(button => (string)button.Content == "已完成");
+            Call(pet, "CheckRemindersAt", now.AddMinutes(20));
+            Require(!old.IsVisible && ReminderTextOf(pet).Contains(b.Title) && !a.Muted && b.LastFiredUtcTicks > 0,
+                "09:10 到期的旧卡未回应也不能阻塞 09:15 的重要事项");
+            oldDone.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(b.Status == ReminderStatus.Pending && !b.Muted, "旧气泡操作不会误处理新日程");
+            Call(pet, "AcknowledgeReminder");
+            var c = new ReminderEvent { Title = "普通事项", LocalStart = now.AddMinutes(20).LocalDateTime,
+                LocalEnd = now.AddMinutes(60).LocalDateTime, LocalRemindAt = now.AddMinutes(20).LocalDateTime };
+            var d = new ReminderEvent { Title = "紧急事项", LocalStart = now.AddMinutes(21).LocalDateTime,
+                LocalEnd = now.AddMinutes(60).LocalDateTime, LocalRemindAt = now.AddMinutes(21).LocalDateTime, Important = true };
+            events.Add(c);
+            events.Add(d);
+            Call(pet, "CheckRemindersAt", now.AddMinutes(20).AddSeconds(50));
+            long fired = c.LastFiredUtcTicks;
+            Call(pet, "CheckRemindersAt", now.AddMinutes(21));
+            Require(ReminderTextOf(pet).Contains(d.Title) && fired > 0 && !c.Muted, "重要日程立即打断仍在进行的普通提醒");
+            var renamed = c.Clone();
+            renamed.Title = "等待中的改名";
+            Require(SaveEvent(pet, renamed), "挂起时可以编辑");
+            Call(pet, "AcknowledgeReminder");
+            Call(pet, "CheckRemindersAt", now.AddMinutes(21));
+            Require(ReminderTextOf(pet).Contains(renamed.Title) && renamed.LastFiredUtcTicks == fired, "原卡恢复并保留改名和进度");
+            var e = new ReminderEvent { Title = "下一张普通卡", LocalStart = now.AddMinutes(22).LocalDateTime,
+                LocalEnd = now.AddMinutes(22).LocalDateTime, LocalRemindAt = now.AddMinutes(22).LocalDateTime };
+            events.Add(e);
+            Call(pet, "CheckRemindersAt", now.AddMinutes(22));
+            Require(ReminderTextOf(pet).Contains(e.Title) && !renamed.Muted, "普通卡片也有机会展示");
+            Call(pet, "CheckRemindersAt", now.AddMinutes(22).AddSeconds(20));
+            Require(ReminderTextOf(pet).Contains(e.Title), "瞬时日程保留回应时间");
+            Call(pet, "CheckRemindersAt", now.AddMinutes(23));
+            Require(ReminderTextOf(pet).Contains(renamed.Title), "瞬时日程超时后收起并恢复普通卡");
+            Call(pet, "CheckRemindersAt", now.AddMinutes(61));
+            Require(Get(pet, "reminderBubble") == null && !renamed.Muted, "过期卡片收起且不代替用户确认");
+            Console.WriteLine("PASS 未回应让位、重要优先、旧卡操作隔离、挂起编辑、恢复与到期收纳");
         }
         finally { pet.Close(); Pump(80); }
     }

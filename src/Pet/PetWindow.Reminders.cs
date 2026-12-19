@@ -18,6 +18,7 @@ internal sealed partial class PetWindow
     private bool reminderPreviewing;
     private ReminderOccurrence previewOccurrence;
     private ReminderOccurrence reminderOccurrence;
+    private readonly ReminderQueue reminderQueue = new ReminderQueue();
     private bool reminderShowing;
 
     private string ReminderFolder { get { return Path.GetDirectoryName(Path.GetFullPath(preferencesPath)); } }
@@ -61,7 +62,7 @@ internal sealed partial class PetWindow
         return IntPtr.Zero;
     }
 
-    /// <summary>到点检查：一次只展示一张卡片，其余排队，确认后再继续。</summary>
+    /// <summary>每轮检查全部日程，预览、角色和提醒效果不参与调度。</summary>
     private void CheckReminders() { CheckRemindersAt(DateTimeOffset.UtcNow); }
 
     private void CheckRemindersAt(DateTimeOffset now)
@@ -81,24 +82,36 @@ internal sealed partial class PetWindow
             reminderDialog.SetHistoryError(reminderStore.HistoryError);
         }
         if (settingsDialog != null) settingsDialog.RefreshReminderSummary();
-        if (alerting || pressPoint.HasValue) return;
-        // 等待回应时仍检查当前事件的下一次追提醒或完成询问。其他事件在回应后重新取最新到期点。
-        var candidates = reminderOccurrence == null ? reminderEvents : new List<ReminderEvent> { reminderOccurrence.Event };
-        var due = ReminderSchedule.Evaluate(candidates, now, TimeZoneInfo.Local, reminderStore.QuietHours);
-        if (due.Count == 0) return;
+        if (alerting || pressPoint.HasValue || (reminderBubble != null && reminderBubble.IsMouseCaptureWithin)) return;
+        bool resumed;
+        var occurrence = reminderQueue.Select(reminderEvents, reminderOccurrence, now, TimeZoneInfo.Local,
+            reminderStore.QuietHours, out resumed);
+        if (occurrence == reminderOccurrence) return;
+        if (occurrence == null) { EndReminder(); return; }
         if (reminderPreviewing) CloseReminderPreview();
         if (previewing) StopAlert();
-        var occurrence = due[0];
+        if (reminderOccurrence != null && reminderOccurrence.Event != occurrence.Event)
+        {
+            // 每条日程独立绑定按钮，避免旧卡的点击或学习操作落在新日程上。
+            var previous = reminderBubble;
+            reminderBubble = null;
+            if (previous != null) previous.Close();
+        }
         CancelClickGesture();
         reminderOccurrence = occurrence;
         reminderShowing = true;
         RestoreForAlert();
-        StartReminderVisuals();
+        if (resumed) StartVisuals(); else StartReminderVisuals();
         if (reminderBubble == null)
         {
-            var bubble = new ReminderBubbleWindow(occurrence.Heading, ReminderMessage(occurrence), occurrence.Detail,
-                AcknowledgeReminder, CompleteReminder, SnoozeReminder,
-                ReminderStore.Study(occurrence.Event) ? new Action<string>(BubbleStudyAction) : null) { Owner = this, Topmost = true };
+            ReminderBubbleWindow bubble = null;
+            bubble = new ReminderBubbleWindow(occurrence.Heading, ReminderMessage(occurrence), occurrence.Detail,
+                delegate { if (reminderBubble == bubble) AcknowledgeReminder(); },
+                delegate { if (reminderBubble == bubble) CompleteReminder(); },
+                delegate { if (reminderBubble == bubble) SnoozeReminder(); },
+                ReminderStore.Study(occurrence.Event) ? new Action<string>(op => {
+                    if (reminderBubble == bubble) BubbleStudyAction(op);
+                }) : null) { Owner = this, Topmost = true };
             bubble.Closed += delegate { if (reminderBubble == bubble) { reminderBubble = null; EndReminder(); } };
             bubble.SizeChanged += delegate { PositionBubbleWindow(bubble); };
             reminderBubble = bubble;
@@ -107,6 +120,7 @@ internal sealed partial class PetWindow
         }
         else RefreshReminderText();
         ApplyLayer(true);
+        if (resumed) return;
         ReminderSchedule.MarkShown(occurrence.Event, occurrence, now);
         if (!PersistReminders()) reminderBubble.ShowSaveError(reminderStore.SaveError);
     }
@@ -372,6 +386,7 @@ internal sealed partial class PetWindow
             error = "保存失败。" + reminderStore.SaveError;
             return false;
         }
+        if (previous != null) reminderQueue.OnEdit(previous, evt);
         if (reminderOccurrence != null && reminderOccurrence.Event == previous)
         {
             if (previous.HasSameSchedule(evt))
