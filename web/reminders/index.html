@@ -13,7 +13,7 @@
     <small id="sync" role="status">正在读取本地进度</small>
   </header>
   <section class="banner">
-    <div><small id="stage" data-preview data-gallery></small><h1>日程提醒开发进度</h1><p id="note"></p></div>
+    <div><small id="stage" data-preview data-gallery data-acceptance></small><h1>日程提醒开发进度</h1><p id="note"></p></div>
     <div class="meter"><span id="count"></span> 项已完成<progress aria-label="问题修复进度" id="bar" max="5" value="0"></progress></div>
   </section>
   <div class="columns">
@@ -23,7 +23,7 @@
       <div id="history"></div>
     </section>
     <aside>
-      <h2>后续计划</h2>
+      <h2 id="roadmap-title">后续计划</h2>
       <ol id="roadmap"></ol>
       <p>所有阶段共用系统规则，内置角色和新导入角色均可接入。</p>
     </aside>
@@ -49,7 +49,8 @@ window.showProgress = data => {
   const number = n => String(n).padStart(2,"0");
   const stage = data.history.length + 1;
   byId("stage").textContent = "阶段 " + number(stage) + "　·　" + data.stage;
-  byId("roadmap").style.counterReset = "stage " + stage;
+  byId("roadmap-title").textContent = data.checks ? "验收说明" : "后续计划";
+  byId("roadmap").style.counterReset = "stage " + (data.checks ? 0 : stage);
   const render = (items, phase) => items.map(([title, description, state, result, ...previews], i) => {
     const row = document.createElement("details");
     row.id = "phase-" + phase + "-item-" + i;
@@ -85,7 +86,7 @@ window.showProgress = data => {
   });
   byId("history").replaceChildren(...history.reverse());
   byId("issues").replaceChildren(...rows);
-  byId("roadmap").replaceChildren(...data.phases.map(([title, content]) => {
+  byId("roadmap").replaceChildren(...(data.checks || data.phases).map(([title, content]) => {
     const li = document.createElement("li");
     li.append(node("strong", title), node("p", content));
     return li;
