@@ -1,0 +1,9 @@
+/bin/
+/obj/
+/Assets/pets/
+/Resources/drawable-nodpi/pet_icon.png
+/dist/
+/Checks/bin/
+/Checks/obj/
+*.keystore
+*.jks
