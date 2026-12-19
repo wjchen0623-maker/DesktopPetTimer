@@ -32,20 +32,31 @@ internal static class NumberInputKeys
     internal static void SelectOnClick(TextBox field)
     {
         Point? down = null;
+        bool entering = false;
         field.PreviewMouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
         {
+            entering = !field.IsKeyboardFocused;
             down = Keyboard.Modifiers == ModifierKeys.None ? e.GetPosition(field) : (Point?)null;
         };
         // Let TextBox finish placing its caret first. Keep native drag and Shift selections.
         field.AddHandler(Mouse.MouseUpEvent, new MouseButtonEventHandler(delegate(object sender, MouseButtonEventArgs e)
         {
             if (e.ChangedButton != MouseButton.Left || !down.HasValue) return;
-            Vector distance = e.GetPosition(field) - down.Value;
+            Point up = e.GetPosition(field);
+            Vector distance = up - down.Value;
             down = null;
-            if (field.IsKeyboardFocused && !field.IsReadOnly && Keyboard.Modifiers == ModifierKeys.None &&
-                Math.Abs(distance.X) < SystemParameters.MinimumHorizontalDragDistance &&
-                Math.Abs(distance.Y) < SystemParameters.MinimumVerticalDragDistance)
-                field.SelectAll();
+            if (!field.IsKeyboardFocused || field.IsReadOnly || Keyboard.Modifiers != ModifierKeys.None ||
+                Math.Abs(distance.X) >= SystemParameters.MinimumHorizontalDragDistance ||
+                Math.Abs(distance.Y) >= SystemParameters.MinimumVerticalDragDistance) return;
+            if (entering) field.SelectAll();
+            else if (field.Text.Length != 0)
+            {
+                // Snap to the nearer digit edge, even for double-clicks and clicks in the padding.
+                int i = field.GetCharacterIndexFromPoint(up, true);
+                if (i < 0) return;
+                double middle = (field.GetRectFromCharacterIndex(i).X + field.GetRectFromCharacterIndex(i, true).X) / 2;
+                field.Select(up.X > middle ? i + 1 : i, 0);
+            }
         }), true);
     }
 
