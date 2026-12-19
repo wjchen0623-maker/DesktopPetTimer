@@ -24,6 +24,7 @@ internal sealed class ChatController : IDisposable
     private string openingConversation;
     private readonly DispatcherTimer proactiveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
     private readonly DispatcherTimer memoryTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+    private readonly DispatcherTimer knowledgeTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
     private ChatBubbleWindow bubble;
     private ChatWindow full;
     private ChatSettingsWindow settings;
@@ -58,8 +59,10 @@ internal sealed class ChatController : IDisposable
         pet.SizeChanged += OnSized;
         proactiveTimer.Tick += async delegate { await CheckProactiveAsync(); };
         memoryTimer.Tick += async delegate { await CheckMemoryAnalysisAsync(); };
+        knowledgeTimer.Tick += async delegate { await CheckKnowledgeSyncAsync(); };
         SyncProactiveTimer();
         SyncMemoryTimer();
+        SyncKnowledgeTimer();
     }
 
     internal void Open()
@@ -102,6 +105,7 @@ internal sealed class ChatController : IDisposable
         if (disposed) return;
         SyncProactiveTimer();
         SyncMemoryTimer();
+        SyncKnowledgeTimer();
         if (visible && !alertActive) Present(false, false);
     }
 
@@ -178,6 +182,28 @@ internal sealed class ChatController : IDisposable
         try { await session.AnalyzeMemoryAsync(true); }
         catch (ChatException) { }
         catch (OperationCanceledException) { }
+        catch (System.IO.IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private void SyncKnowledgeTimer()
+    {
+        try
+        {
+            if (session.LoadKnowledgeSync().Options.Automatic) { knowledgeTimer.Start(); return; }
+        }
+        catch (ChatException) { }
+        catch (System.IO.IOException) { }
+        catch (UnauthorizedAccessException) { }
+        knowledgeTimer.Stop();
+    }
+
+    internal async Task CheckKnowledgeSyncAsync()
+    {
+        if (disposed || !knowledgeTimer.IsEnabled || visible || alertActive || session.Busy || session.BackupBusy || session.HasDraft || openingRequest != null || opening != null ||
+            (settings != null && settings.IsVisible) || getAvailability() != ProactiveAvailability.Ready) return;
+        try { await session.ExchangeKnowledgeAsync(true); }
+        catch (ChatException) { }
         catch (System.IO.IOException) { }
         catch (UnauthorizedAccessException) { }
     }
@@ -372,6 +398,7 @@ internal sealed class ChatController : IDisposable
         PauseProactive();
         proactiveTimer.Stop();
         memoryTimer.Stop();
+        knowledgeTimer.Stop();
         session.Changed -= OnChanged;
         pet.Closing -= OnPetClosing;
         pet.LocationChanged -= OnMoved;

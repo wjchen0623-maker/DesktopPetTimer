@@ -25,7 +25,7 @@ internal sealed partial class PetWindow
             string active = role.LoadActiveConversation();
             System.Guid activeId;
             if (active != ChatStorage.DefaultConversationId && !System.Guid.TryParseExact(active, "N", out activeId)) active = ChatStorage.DefaultConversationId;
-            if (root.HasProactiveConsent() || role.LoadConversationOptions(active).AutomaticMemoryAnalysis)
+            if (root.HasProactiveConsent() || role.LoadConversationOptions(active).AutomaticMemoryAnalysis || ChatKnowledgeSync.Load(role).Options.Automatic)
                 EnsureChatController();
         }
         catch (ChatException) { }

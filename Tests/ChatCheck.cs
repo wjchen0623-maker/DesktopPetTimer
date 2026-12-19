@@ -53,6 +53,7 @@ internal static class ChatCheck
             TestPersonalizedTopics();
             TestAdaptiveHabits();
             TestKnowledgeTransfer();
+            Await(TestAutomaticKnowledgeExchange());
             Await(TestGroupAndStreaming());
             Await(TestWebOutbox());
             Require(ChatHistoryWindow.Matches(new ChatTurn { User = "科研项目", Assistant = "收到", TimeUtc = DateTimeOffset.Now.ToString("o") }, "科研", DateTime.Today),
@@ -812,6 +813,48 @@ internal static class ChatCheck
             Require(second.Memory.Notes.Count == 1 && second.Memory.ForConversation("default").Count == 0, "Imported memory is not automatically authorized");
         }
         Console.WriteLine("PASS role knowledge package, profile merge, persona, idempotence and memory consent");
+    }
+
+    static async Task TestAutomaticKnowledgeExchange()
+    {
+        string folder = Path.Combine(root, "knowledge-exchange"); Directory.CreateDirectory(folder);
+        var role = new ChatCharacter("test-knowledge-sync", "资料同步测试");
+        string a = Path.Combine(root, "knowledge-device-a"), b = Path.Combine(root, "knowledge-device-b");
+        var aRoot = new ChatStorage(a); var bRoot = new ChatStorage(b);
+        using (var first = new ChatSession(role.OpenStorage(a), new ControlledModel(), character: role, sharedStorage: aRoot))
+        using (var second = new ChatSession(role.OpenStorage(b), new ControlledModel(), character: role, sharedStorage: bRoot))
+        {
+            first.Memory.Add("喜欢天文", "default");
+            first.SaveUserProfile(new ChatUserProfile { PreferredName = "甲端称呼", Interests = "天文" });
+            first.SaveSettings(first.Settings, "甲端性格");
+            Require(await first.ExchangeKnowledgeAsync(true) == 0 && !Directory.Exists(Path.Combine(folder, "knowledge-sync")), "Automatic exchange is disabled by default");
+            first.SaveKnowledgeSyncOptions(new ChatKnowledgeSyncOptions { Directory = folder, Automatic = true, Memories = true, Profile = true, Persona = true });
+            second.SaveKnowledgeSyncOptions(new ChatKnowledgeSyncOptions { Directory = folder, Memories = true, Profile = true });
+            second.SaveUserProfile(new ChatUserProfile { PreferredName = "乙端称呼" });
+            await first.ExchangeKnowledgeAsync(true);
+            Require(await second.ExchangeKnowledgeAsync() == 1 && second.Memory.ForConversation("default").Count == 0,
+                "Two devices exchange confirmed memories without conversation authorization");
+            Require(second.UserProfile.PreferredName == "乙端称呼" && second.UserProfile.Interests == "天文" && second.DefaultPersona != "甲端性格",
+                "Existing fields win and unselected persona remains local");
+            string deviceA = ChatKnowledgeSync.DeviceId(aRoot), deviceB = ChatKnowledgeSync.DeviceId(bRoot);
+            string roleFolder = ChatKnowledgeSync.Folder(first.LoadKnowledgeSync().Options, role.Id);
+            Require(deviceA != deviceB && File.Exists(Path.Combine(roleFolder, deviceA + ".json")) && File.Exists(Path.Combine(roleFolder, deviceB + ".json")),
+                "Each device has its own role-scoped snapshot");
+            var saved = ChatKnowledgeTransfer.Read(Path.Combine(roleFolder, deviceB + ".json"), role.Id);
+            Require(saved.Persona == "" && saved.Memories.All(note => note.ConversationIds.Count == 0), "Unselected data and conversation permissions never leave device");
+            second.Memory.Remove(second.Memory.Notes[0].Id);
+            first.Memory.Add("新的爱好", "default");
+            Require(await first.ExchangeKnowledgeAsync(true) == 0 && ChatKnowledgeTransfer.Read(Path.Combine(roleFolder, deviceA + ".json"), role.Id).Memories.Count == 1,
+                "Automatic exchange is paced");
+            await first.ExchangeKnowledgeAsync();
+            Require(await second.ExchangeKnowledgeAsync() == 1 && second.Memory.Notes.Single().Text == "新的爱好", "An old peer snapshot cannot recreate a deleted memory when it adds another one");
+        }
+        using (var second = new ChatSession(role.OpenStorage(b), new ControlledModel(), character: role, sharedStorage: bRoot))
+        {
+            Require(await second.ExchangeKnowledgeAsync() == 0 && second.Memory.Notes.Count == 1 && second.LoadKnowledgeSync().LastSuccessUtcTicks > 0,
+                "Exchange state, deletion protection and idempotence survive restart");
+        }
+        Console.WriteLine("PASS automatic scoped device knowledge exchange, pacing, local precedence and deletion protection");
     }
 
     static void TestAdaptiveHabits()
@@ -1670,15 +1713,23 @@ internal static class ChatCheck
         var saveButton = LogicalDescendants(settings).OfType<Button>().Single(b => Equals(b.Content, "保存设置"));
         var navTop = nav.TranslatePoint(new Point(), settings);
         var footerTop = saveButton.TranslatePoint(new Point(), settings);
-        scroller.ScrollToEnd(); Pump(20);
-        Require(scroller.VerticalOffset > 0 && nav.TranslatePoint(new Point(), settings) == navTop &&
-            saveButton.TranslatePoint(new Point(), settings) == footerTop, "Scrolling a long page keeps navigation and Save in place");
+        SaveImage(settings, "chat-library-manual.png");
+        Require(editor.IsVisible && !((CheckBox)Get(settings, "proactiveEnabled")).IsVisible &&
+            scroller.ScrollableHeight == 0, "Topic editor replaces proactive settings and fits the page");
+        ClickButton(editor, "RSS / Atom 订阅"); Pump(25);
+        SaveImage(settings, "chat-library-feed.png");
+        Require(((TextBox)Get(editor,"feedUrl")).IsVisible && scroller.ScrollableHeight == 0 &&
+            nav.TranslatePoint(new Point(), settings) == navTop && saveButton.TranslatePoint(new Point(), settings) == footerTop,
+            "Subscription editor fits without shifting navigation or Save");
+        ClickButton(editor, "手动录入"); Pump(20);
         ((TextBox)Get(editor, "title")).Text = "界面手动素材";
         ((TextBox)Get(editor, "excerpt")).Text = "一段用于本机选题的摘录";
         ClickButton(editor, "保存素材"); Pump(25);
         Require(session.TopicLibrary.LoadItems(ChatTopicLibrary.ManualId).Single().Title == "界面手动素材" &&
             File.Exists(Path.Combine(chat, "topic-library", "sources", "manual", "items.json")),
             "The production settings editor saves a manual source in shared chat storage");
+        ClickButton(settings, "返回主动搭话"); Pump(20);
+        Require(!editor.IsVisible && ((CheckBox)Get(settings, "proactiveEnabled")).IsVisible, "Return to proactive options");
         ClickButton(settings, "保存设置"); Pump(25);
         Require(!settings.IsVisible && session.DefaultPersona == "流萤的本地性格" &&
             File.Exists(Path.Combine(chat, "characters", "role-firefly", "role-settings.json")),

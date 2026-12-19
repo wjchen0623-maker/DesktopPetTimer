@@ -342,22 +342,74 @@ internal sealed class ChatSession : IDisposable
     internal int ImportKnowledge(string path)
     {
         if (Busy || BackupBusy) throw new ChatException("请先等待当前操作完成。");
-        var data = ChatKnowledgeTransfer.Read(path, Character.Id);
+        int added = ApplyKnowledge(ChatKnowledgeTransfer.Read(path, Character.Id));
+        Notify();
+        return added;
+    }
+
+    private int ApplyKnowledge(ChatKnowledgePackage data)
+    {
         var profile = new ChatUserProfile {
             PreferredName = string.IsNullOrWhiteSpace(UserProfile.PreferredName) ? data.Profile.PreferredName : UserProfile.PreferredName,
             Interests = string.IsNullOrWhiteSpace(UserProfile.Interests) ? data.Profile.Interests : UserProfile.Interests,
             Communication = string.IsNullOrWhiteSpace(UserProfile.Communication) ? data.Profile.Communication : UserProfile.Communication };
         profile = profile.Normalize();
         int added = Memory.ImportConfirmed(data.Memories);
-        SaveUserProfile(profile);
+        if (profile.PreferredName != UserProfile.PreferredName || profile.Interests != UserProfile.Interests || profile.Communication != UserProfile.Communication)
+            SaveUserProfile(profile);
         if (roleSettings == null && DefaultPersona == Character.BundledPersona && !string.IsNullOrWhiteSpace(data.Persona) && data.Persona != DefaultPersona)
         {
             var updated = new ChatRoleSettings { Persona = data.Persona };
             storage.SaveRoleSettings(updated);
             roleSettings = updated;
         }
-        Notify();
         return added;
+    }
+
+    internal ChatKnowledgeSyncState LoadKnowledgeSync() { return ChatKnowledgeSync.Load(storage); }
+
+    internal void SaveKnowledgeSyncOptions(ChatKnowledgeSyncOptions options)
+    {
+        if (Busy || BackupBusy) throw new ChatException("请等待当前操作完成。");
+        if (options.HasScope || options.Automatic) ChatKnowledgeSync.Folder(options, Character.Id);
+        var state = LoadKnowledgeSync();
+        state.Options = options;
+        state.LastAttemptUtcTicks = 0;
+        ChatKnowledgeSync.Save(storage, state);
+        Notify();
+    }
+
+    internal async Task<int> ExchangeKnowledgeAsync(bool automatic = false)
+    {
+        var state = LoadKnowledgeSync();
+        if (automatic && (!state.Options.Automatic || Now.UtcTicks - state.LastAttemptUtcTicks < TimeSpan.FromMinutes(5).Ticks)) return 0;
+        BeginBackup(false);
+        try
+        {
+            state.LastAttemptUtcTicks = Now.UtcTicks;
+            ChatKnowledgeSync.Save(storage, state);
+            string folder = ChatKnowledgeSync.Folder(state.Options, Character.Id);
+            string device = ChatKnowledgeSync.DeviceId(sharedStorage);
+            var peers = await Task.Run(() => ChatKnowledgeSync.ReadPeers(folder, Character.Id, device));
+            if (disposed) return 0;
+            var seen = new HashSet<string>(state.Seen);
+            var local = ChatKnowledgeSync.Scoped(Character.Id, state.Options, UserProfile, DefaultPersona, Memory.Notes);
+            ChatKnowledgeSync.Unseen(local, seen);
+            var incoming = peers.Select(peer => ChatKnowledgeSync.Unseen(ChatKnowledgeSync.Scoped(Character.Id, state.Options,
+                peer.Profile, peer.Persona, peer.Memories), seen)).ToList();
+            if (seen.Count > 50000) throw new ChatException("资料同步索引已达到上限。");
+            int added = 0;
+            foreach (var package in incoming) added += ApplyKnowledge(package);
+            state.Seen = seen.OrderBy(id => id, StringComparer.Ordinal).ToList();
+            ChatKnowledgeSync.Save(storage, state);
+            local = ChatKnowledgeSync.Scoped(Character.Id, state.Options, UserProfile, DefaultPersona, Memory.Notes);
+            await Task.Run(() => ChatKnowledgeTransfer.Export(Path.Combine(folder, device + ".json"), Character.Id,
+                local.Profile, local.Persona, local.Memories));
+            state.LastSuccessUtcTicks = Now.UtcTicks;
+            ChatKnowledgeSync.Save(storage, state);
+            return added;
+        }
+        finally { EndBackup(); }
     }
 
     internal async Task<ChatBackupResult> RestoreBackupAsync(string path)

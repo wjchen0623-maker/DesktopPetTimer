@@ -73,11 +73,14 @@ internal sealed class ChatWindow : Window
         transfer.Children.Add(ChatUi.Button("同步到文件夹", SyncFolder));
         transfer.Children.Add(ChatUi.Button("处理网页消息", ProcessWebMessage));
         var webDav = new ChatWebDavPanel(session);
-        transfer.Children.Add(ChatUi.Button("WebDAV 同步", webDav.Toggle));
+        var knowledgeSync = new ChatKnowledgeSyncPanel(session, ChooseKnowledgeFolder);
+        transfer.Children.Add(ChatUi.Button("资料自动交换", delegate { webDav.Visibility = Visibility.Collapsed; knowledgeSync.Toggle(); }));
+        transfer.Children.Add(ChatUi.Button("WebDAV 同步", delegate { knowledgeSync.Visibility = Visibility.Collapsed; webDav.Toggle(); }));
         backupPanel.Children.Add(transfer);
         backupFeedback = ChatUi.Hint("");
         backupPanel.Children.Add(backupFeedback);
         backupPanel.Children.Add(webDav);
+        backupPanel.Children.Add(knowledgeSync);
         body.Children.Add(backupPanel);
         var conversationRow = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
         var rename = ChatUi.Button("重命名", EditConversationTitle);
@@ -268,6 +271,15 @@ internal sealed class ChatWindow : Window
             var result = await session.SyncFolderAsync(directory);
             return "同步完成。本机更新了 " + result.UpdatedConversations + " 个对话，共有 " + result.ConflictCopies + " 条冲突副本。";
         }, "正在校验并同步…", "中转目录中的同步包无法读取。");
+    }
+
+    private string ChooseKnowledgeFolder(string previous)
+    {
+        using (var picker = new Forms.FolderBrowserDialog { Description = "选择允许交换记忆与画像的共享文件夹", ShowNewFolderButton = true })
+        {
+            if (Directory.Exists(previous)) picker.SelectedPath = previous;
+            return picker.ShowDialog(new FormsOwner(this)) == Forms.DialogResult.OK ? picker.SelectedPath : null;
+        }
     }
 
     private async void ProcessWebMessage()
