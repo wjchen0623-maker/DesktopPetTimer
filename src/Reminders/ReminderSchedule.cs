@@ -251,6 +251,8 @@ internal static class ReminderSchedule
             occurrence.Heading = "休息结束";
             occurrence.Detail = "准备继续？本节仍在 "+startClock+" 收尾。";
         }
+        if (evt.Recurrence != null)
+            occurrence.Detail = evt.Recurrence.Label + (string.IsNullOrEmpty(occurrence.Detail) ? "" : " · " + occurrence.Detail);
         return occurrence;
     }
 

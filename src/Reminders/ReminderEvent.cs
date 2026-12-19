@@ -63,6 +63,7 @@ internal sealed class ReminderEvent
     internal const int MaxDurationDays = 1;
 
     internal string StudyToken, StudyState;
+    internal ReminderRecurrence Recurrence;
     public string Id { get; set; }
     public string Title { get; set; }
     /// <summary>事件开始（本地墙上时钟）。</summary>
@@ -130,7 +131,9 @@ internal sealed class ReminderEvent
 
     internal ReminderEvent Clone()
     {
-        return (ReminderEvent)MemberwiseClone();
+        var copy = (ReminderEvent)MemberwiseClone();
+        if (Recurrence != null) copy.Recurrence = Recurrence.Copy();
+        return copy;
     }
 
     /// <summary>事件是否已经整体过去（用于界面上区分“待处理”和“已过期”）。</summary>
@@ -148,6 +151,8 @@ internal sealed class ReminderEvent
         if (LocalStart.Kind != DateTimeKind.Unspecified) LocalStart = DateTime.SpecifyKind(LocalStart, DateTimeKind.Unspecified);
         if (LocalEnd.Kind != DateTimeKind.Unspecified) LocalEnd = DateTime.SpecifyKind(LocalEnd, DateTimeKind.Unspecified);
         if (LocalEnd < LocalStart) return "结束时间不能早于开始时间。";
+        if (Recurrence != null && (!Recurrence.Valid || ReminderStore.Study(this))) return "日程重复规则无效。";
+        if (Recurrence != null && Recurrence.HasNext && Recurrence.Next(this) == null) return "下一次日程超出日历范围。";
         if (LocalEnd - LocalStart > TimeSpan.FromDays(MaxDurationDays))
             return string.Format("单个事件的时间长度最多 {0} 天。", MaxDurationDays);
         // 表单精确到分钟，允许当前分钟的瞬时事项。普通时段在结束边界即过期。

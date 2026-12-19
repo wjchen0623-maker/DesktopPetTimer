@@ -193,6 +193,11 @@ internal sealed partial class ReminderStore
 
     internal static string LevelDetail(ReminderEvent evt)
     {
+        return AlertDetail(evt) + (evt.Recurrence == null ? "" : " · " + evt.Recurrence.Label);
+    }
+
+    private static string AlertDetail(ReminderEvent evt)
+    {
         if (evt.Level == ReminderLevel.AtTime)
             return "第一档（定点提醒 " + (evt.LocalRemindAt.Date > evt.LocalStart.Date ? "次日 " : "") +
                 evt.LocalRemindAt.ToString("H:mm", CultureInfo.CurrentCulture) + "）";
@@ -250,6 +255,7 @@ internal sealed partial class ReminderStore
     {
         public string Id { get; set; }
         public string StudyState { get; set; }
+        public ReminderRecurrence Recurrence { get; set; }
         public string Title { get; set; }
         public string Start { get; set; }
         public string End { get; set; }
@@ -276,6 +282,7 @@ internal sealed partial class ReminderStore
             return new ReminderRecord
             {
                 StudyState = evt.StudyState,
+                Recurrence = evt.Recurrence == null ? null : evt.Recurrence.Copy(),
                 Id = evt.Id,
                 Title = evt.Title,
                 Start = evt.LocalStart.ToString(TimeFormat, CultureInfo.InvariantCulture),
@@ -308,6 +315,7 @@ internal sealed partial class ReminderStore
                 !DateTime.TryParseExact(RemindAt, TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out remindAt))
                 return null;
             if (string.IsNullOrWhiteSpace(Id)) return null;
+            if (Recurrence != null && (!Recurrence.Valid || Id.StartsWith(StudyPrefix,StringComparison.Ordinal))) return null;
             if (string.IsNullOrWhiteSpace(Title) || end < start || (end - start).TotalDays > ReminderEvent.MaxDurationDays ||
                 Lead < 0 || Lead > ReminderEvent.MaxLeadMinutes || Repeat < 0 ||
                 (Repeat > ReminderEvent.MaxRepeatMinutes && !ReminderEvent.IsDayInterval(Repeat)) ||
@@ -316,6 +324,7 @@ internal sealed partial class ReminderStore
             var evt = new ReminderEvent
             {
                 StudyState = StudyState,
+                Recurrence = Recurrence == null ? null : Recurrence.Copy(),
                 Id = Id,
                 Title = Title ?? "",
                 LocalStart = start,
