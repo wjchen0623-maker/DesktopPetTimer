@@ -95,7 +95,7 @@ internal static class ReminderChatCheck
             Pump(20);
             clock = clock.AddMinutes(46);
             Task again = controller.CheckProactiveAsync();
-            Pump(80);
+            CheckRunner.Until(() => fake.Calls.Count > 0 || again.IsCompleted, "普通话题请求未发出");
             Require((string)Get(controller, "opening") == null, "同一事件不会重复用固定句式开场");
             Require(fake.Calls.Count == 1, "重复间隔内改走普通话题");
             fake.Calls[0].SetResult("搭档，最近生活里有什么趣事吗？");
@@ -112,7 +112,7 @@ internal static class ReminderChatCheck
             clock = clock.AddMinutes(95); // 上一个开场被收起后按 2 个间隔推迟
             int before = fake.Calls.Count;
             Task fallback = controller.CheckProactiveAsync();
-            Pump(80);
+            CheckRunner.Until(() => fake.Calls.Count > before || fallback.IsCompleted, "普通开场请求未发出");
             Require(fake.Calls.Count == before + 1, "关闭开关后改走模型话题开场");
             fake.Calls[before].SetResult("搭档，最近生活里有什么趣事吗？");
             Await(fallback);
@@ -135,7 +135,7 @@ internal static class ReminderChatCheck
             clock = clock.AddMinutes(95);
             before = fake.Calls.Count;
             Task pending = controller.CheckProactiveAsync();
-            Pump(30);
+            CheckRunner.Until(() => fake.Calls.Count > before || pending.IsCompleted, "日程开场请求未发出");
             Require(fake.Calls.Count == before + 1 && fake.LastFacts.Contains(second.Title) && !fake.LastFacts.Contains("整理实验记录"), "按事件授权仅发送当前日程");
             ReminderSchedule.Acknowledge(second, DateTimeOffset.Now);
             fake.Calls[before].SetResult("迟到的问候");
@@ -162,7 +162,7 @@ internal static class ReminderChatCheck
             session.SetReminderOpeningsEnabled(true);
             clock = clock.AddMinutes(95);
             pending = controller.CheckProactiveAsync();
-            Pump(30);
+            CheckRunner.Until(() => fake.Calls.Count > before || pending.IsCompleted, "日程开场请求未发出");
             Require(fake.Calls.Count == before + 1, "历史日程进入受限额的模型请求");
             fake.Calls[before].SetException(new ChatException("模拟断线"));
             Await(pending);

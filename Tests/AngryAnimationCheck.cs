@@ -48,7 +48,7 @@ internal static class AngryAnimationCheck
         IntPtr foreground = GetForegroundWindow();
         foreach (var action in pose.IdleActions)
         {
-            Call(pet, "PreviewIdleAction", action); Pump(540);
+            Call(pet, "PreviewIdleAction", action); CheckRunner.Until(() => Get(pet, "actionCue") != null, "Missing preview cue");
             var cue = (PetActionCueWindow)Get(pet, "actionCue");
             Require(animator.IsPlaying && cue != null && cue.IsVisible, "Action cues appear during authored frame: " + action.Id);
             Require(!cue.ShowInTaskbar && !cue.ShowActivated && !cue.IsHitTestVisible, "Decorations are noninteractive and absent from taskbar");
@@ -60,14 +60,14 @@ internal static class AngryAnimationCheck
             else Require(cue.HasCaption && !cue.HasAnger && ((TextBlock)Get(cue, "words")).Text ==
                 (action.Id.EndsWith("point") ? "你怎么还在摸鱼？" : "快点打起精神啊！"), "Matching authored dialogue");
             SavePreview(pet, cue, action.Id + ".png");
-            Pump(action.Clip.Duration - 400);
+            CheckRunner.Until(() => !animator.IsPlaying, "Action did not finish", action.Clip.Duration + 2000);
             Require(!animator.IsPlaying && Get(pet, "actionCue") == null && ReferenceEquals(sprite.Source, pose.Image),
                 "Action and cue finish together and return to angry standing image");
             Require(deadline.Equals(Get(pet, "deadline")), "Idle action preserves countdown");
         }
         Console.WriteLine("PASS three authored actions, matching dialogue/anger, start-to-finish playback, timer anchors, focus and bottom-layer isolation");
 
-        Call(pet, "PreviewIdleAction", pose.IdleActions[1]); Pump(540);
+        Call(pet, "PreviewIdleAction", pose.IdleActions[1]); CheckRunner.Until(() => Get(pet, "actionCue") != null, "Missing preview cue");
         var speech = (PetActionCueWindow)Get(pet, "actionCue");
         foreach (int size in new[] { 20, 60, 120, 100 })
         {
@@ -90,7 +90,7 @@ internal static class AngryAnimationCheck
         sprite.ReleaseMouseCapture();
         sprite.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.LostMouseCaptureEvent });
 
-        Call(pet, "PreviewIdleAction", pose.IdleActions[0]); Pump(520);
+        Call(pet, "PreviewIdleAction", pose.IdleActions[0]); CheckRunner.Until(() => Get(pet, "actionCue") != null, "Missing preview cue");
         var anger = (PetActionCueWindow)Get(pet, "actionCue");
         foreach (int size in new[] { 20, 120, 100 })
         {
@@ -100,15 +100,16 @@ internal static class AngryAnimationCheck
         Call(pet, "SetAppearance", PetAppearance.All[0]);
         Require(!animator.IsPlaying && Get(pet, "actionCue") == null && ReferenceEquals(sprite.Source, PetAppearance.All[0].Image), "Appearance switch cancels frame and cue");
         Call(pet, "SetAppearance", pose);
-        Call(pet, "PreviewIdleAction", pose.IdleActions[1]); Pump(540);
+        Call(pet, "PreviewIdleAction", pose.IdleActions[1]); CheckRunner.Until(() => Get(pet, "actionCue") != null, "Missing preview cue");
         pet.WindowState = WindowState.Minimized; Pump(20);
         Require(!animator.IsPlaying && Get(pet, "actionCue") == null, "Minimizing cancels cues immediately");
         pet.WindowState = WindowState.Normal; Pump(20);
 
-        Call(pet, "StartCountdown", TimeSpan.FromMilliseconds(750));
-        Call(pet, "PreviewIdleAction", pose.IdleActions[2]); Pump(550);
+        Call(pet, "StartCountdown", TimeSpan.FromMinutes(1));
+        Call(pet, "PreviewIdleAction", pose.IdleActions[2]); CheckRunner.Until(() => Get(pet, "actionCue") != null, "Missing preview cue");
         Require(Get(pet, "actionCue") != null, "Dialogue active before expiry");
-        Pump(400);
+        typeof(PetWindow).GetField("deadline", Flags).SetValue(pet, DateTimeOffset.UtcNow.AddSeconds(-1));
+        CheckRunner.Until(() => (bool)Get(pet, "alerting"), "Countdown did not expire", 4000);
         Require((bool)Get(pet, "alerting") && pet.Topmost && !animator.IsPlaying && Get(pet, "actionCue") == null &&
             ReferenceEquals(sprite.Source, pose.Image), "Expiry interrupts dialogue and brings resting character/effect to top");
         Call(pet, "StopAlert");

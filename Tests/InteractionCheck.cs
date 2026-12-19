@@ -83,7 +83,7 @@ internal static class InteractionCheck
         pet.Left += relative.X - pet.ActualWidth / 2;
         pet.Top += relative.Y - pet.ActualHeight / 2;
         Pump(35);
-        Click(sprite, 1); Pump(wait + 65);
+        Click(sprite, 1); CheckRunner.Until(() => Get(pet, "settingsDialog") != null, "Timer editor did not open");
         var overlap = (TimerDialog)Get(pet, "settingsDialog");
         relative = overlap.PointFromScreen(screenPoint);
         overlap.Left += relative.X - overlap.ActualWidth / 2;
@@ -122,7 +122,7 @@ internal static class InteractionCheck
             SaveImage(dialog, "interaction-timer.png");
             dialog.Close(); observer.Stop();
         };
-        observer.Start(); clickLatency.Start(); Click(sprite, 1); Pump(wait + 150); observer.Stop();
+        observer.Start(); clickLatency.Start(); Click(sprite, 1); CheckRunner.Until(() => opened, "Single click not observed"); observer.Stop();
         Require(opened && presetHidden, "Single click still opens the custom-duration settings after the wait");
         Console.WriteLine("PASS delayed single-click settings and hidden presets");
         Console.WriteLine("Single-click dialog visible after " + Math.Round(visibleAfter) + " ms (arbitration " + wait + " ms)");
@@ -135,7 +135,7 @@ internal static class InteractionCheck
         Descendants(startDialog).OfType<Button>().Single(b => (string)b.Content == "开始计时").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Require(startDialog.Accepted && Get(pet, "deadline") != null && Get(pet, "settingsDialog") == null, "Modeless Start submits countdown and closes settings");
         object deadline = Get(pet, "deadline");
-        Click(sprite, 1); Pump(wait + 65); Click(sprite, 1); Pump(30);
+        Click(sprite, 1); CheckRunner.Until(() => Get(pet, "settingsDialog") != null, "Timer editor did not open"); Click(sprite, 1); Pump(30);
         Require(deadline.Equals(Get(pet, "deadline")) && Get(pet, "settingsDialog") == null, "Double-click conversion preserves active countdown");
         Call(controller, "Dismiss");
         Call(pet, "OpenSettings"); Pump(30);
@@ -232,7 +232,7 @@ internal static class InteractionCheck
 
     static void PickRole(ChatRoleSidebar sidebar, ChatCharacter choice)
     {
-        sidebar.Roles.ScrollIntoView(choice); Pump(40);
+        sidebar.Roles.ScrollIntoView(choice); CheckRunner.Until(() => sidebar.Roles.ItemContainerGenerator.ContainerFromItem(choice) != null, "Role not realized");
         NativeClick((ListBoxItem)sidebar.Roles.ItemContainerGenerator.ContainerFromItem(choice));
         Require(!sidebar.IsVisible, "Sidebar closes on selection");
     }
@@ -326,7 +326,7 @@ internal static class InteractionCheck
                 Key key = top ? Key.Right : Key.Left;
                 item.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(item),
                     Environment.TickCount, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
-                Pump(170);
+                CheckRunner.Until(() => (((TranslateTransform)knob.RenderTransform).X > 0) == top, "Layer knob did not follow keyboard");
                 Require(item.IsChecked == top && pet.Topmost == top && picker.SelectedIndex == (top ? 0 : 1) &&
                     bool.Parse(File.ReadLines(prefs).First()) == top, "Switch, timer, window and saved layer agree");
                 var fill = ((SolidColorBrush)rail.Background).Color;
@@ -420,7 +420,7 @@ internal static class InteractionCheck
         menu.IsOpen = false;
         command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Require(Get(pet, "appearanceDialog") == gallery, "Menu reuses the visible gallery");
-        Call(pet, "CancelClickGesture"); Click(sprite, 1); Pump(wait + 65);
+        Call(pet, "CancelClickGesture"); Click(sprite, 1); CheckRunner.Until(() => Get(pet, "settingsDialog") != null, "Timer editor did not open");
         var timer = (TimerDialog)Get(pet, "settingsDialog");
         Require(timer != null && timer.IsVisible && gallery.IsVisible, "Single click opens the timer alongside the gallery");
         Descendants(gallery).OfType<Button>().Single(b => (string)b.Content == "完成").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -455,7 +455,7 @@ internal static class InteractionCheck
         var bubble = (ChatBubbleWindow)Get(controller, "bubble");
         CheckRoleDrag(bubble, session);
         ((TextBox)Get(bubble, "input")).Text = "切换计时框后仍保留的草稿";
-        Click(sprite, 1); Pump(wait + 70);
+        Click(sprite, 1); CheckRunner.Until(() => Get(pet, "settingsDialog") != null, "Timer editor did not open");
         var dialog = (TimerDialog)Get(pet, "settingsDialog");
         Require(dialog != null && dialog.IsVisible && !bubble.IsVisible, "Single click replaces a visible chat bubble with timer settings");
         Require(session.Draft.Contains("仍保留") && session.History.Count == 0, "Switching preserves draft and conversation");
@@ -503,7 +503,7 @@ internal static class InteractionCheck
         CheckChatTabDrag(controller, modelSettings, session);
         modelSettings = (ChatSettingsWindow)Get(controller, "settings");
         ((TextBox)Get(modelSettings, "persona")).Text = "尚未保存的人设编辑";
-        Click(sprite, 1); Pump(wait + 70);
+        Click(sprite, 1); CheckRunner.Until(() => Get(pet, "settingsDialog") != null, "Timer editor did not open");
         Require(!full.IsVisible && !modelSettings.IsVisible && ((TimerDialog)Get(pet, "settingsDialog")).IsVisible,
             "Single click also conceals full chat and its model settings");
         CallResult(pet, "OpenChat", true); Pump(30);
@@ -548,7 +548,7 @@ internal static class InteractionCheck
             viewer.ScrollToBottom(); Pump(40);
             var last = (ListBoxItem)roles.ItemContainerGenerator.ContainerFromIndex(roles.Items.Count - 1);
             Mouse.Capture(bubble, CaptureMode.SubTree);
-            MouseAt(last, .4, move); MouseAt(last, .4, down); MouseAt(roles, .4, move, true, .04); Pump(420);
+            MouseAt(last, .4, move); MouseAt(last, .4, down); MouseAt(roles, .4, move, true, .04); CheckRunner.Until(() => viewer.VerticalOffset == 0, "Role list did not auto-scroll to the top");
             Require(viewer.VerticalOffset == 0, "Holding a dragged role at the top edge scrolls up");
             MouseAt(roles, .4, up, false, .04);
             Require(session.SidebarOrder.Load().First() == saved.Last(), "Drop after auto-scroll moves the last role to the top");

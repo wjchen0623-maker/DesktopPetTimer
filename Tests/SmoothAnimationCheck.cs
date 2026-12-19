@@ -70,7 +70,7 @@ internal static class SmoothAnimationCheck
                 };
                 CompositionTarget.Rendering += count;
                 var process = Process.GetCurrentProcess(); TimeSpan cpu = process.TotalProcessorTime;
-                Require(animator.PlayNow(clip), "Play matching action"); Pump(clip.Duration + 100);
+                Require(animator.PlayNow(clip), "Play matching action"); CheckRunner.Until(() => !animator.IsPlaying, "Playback did not finish", clip.Duration + 2000);
                 CompositionTarget.Rendering -= count; process.Refresh();
                 Console.WriteLine("{0}: {1} frames, {2:F1} fps, max gap {3} ms, CPU {4:F0} ms", action.Id,
                     frames, frames * 1000.0 / clip.Duration, maximumGap, (process.TotalProcessorTime - cpu).TotalMilliseconds);

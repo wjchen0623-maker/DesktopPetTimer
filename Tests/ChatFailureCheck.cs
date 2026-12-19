@@ -61,7 +61,7 @@ internal static class ChatFailureCheck
         Save("thought-failed.png"); Pump(1300);
         Require(bubble.IsVisible && bubble.Kind == ChatBubbleKind.Error, "Error is not auto-hidden by reply expiry");
         handler.Status = 202;
-        Click("重试"); Pump(60);
+        Click("重试"); CheckRunner.Until(() => !session.Busy, "Retry did not complete");
         Require(session.State == ChatState.Replied && session.History.Count == 1 && bubble.Kind == ChatBubbleKind.Reply, "Retry recovers using the original message exactly once");
         handler.Status = 401; controller.Open(); Await(session.SendAsync("隐藏这次错误。"), 3000); Pump(20);
         Click("×"); Pump(20); Require(!bubble.IsVisible, "Error cloud can be dismissed");
@@ -81,8 +81,8 @@ internal static class ChatFailureCheck
             !Find(thought).OfType<Button>().Any(b => (string)b.Content == "停止" || (string)b.Content == "设置"), "Pending cloud has close only");
         Save("thought-clean.png");
         var wait = Stopwatch.StartNew();
-        while (session.WaitElapsed.TotalSeconds < 20.5 && wait.Elapsed.TotalSeconds < 22) Pump(100);
-        Require(session.Busy && thought.Caption == "这次有点慢…" && ((TextBlock)Get(thought, "hint")).Text.Contains("等待"),
+        CheckRunner.Until(() => thought.Caption == "这次有点慢…" || !session.Busy, "Slow notice missing", 23000);
+        Require(session.WaitElapsed.TotalSeconds >= 20 && session.Busy && thought.Caption == "这次有点慢…" && ((TextBlock)Get(thought, "hint")).Text.Contains("等待"),
             "A slow request gets an honest waiting hint after 20 seconds, not a false failure");
         Save("thought-slow.png");
         // A hide/show or settings refresh must not reset the request's elapsed time.
@@ -95,11 +95,11 @@ internal static class ChatFailureCheck
         Require(stalled.Calls.Count == 1 && !stalled.Calls[0].Task.IsCompleted && stalled.Tokens[0].IsCancellationRequested,
             "Transport is cancelled but not awaited indefinitely");
         Save("thought-timeout.png");
-        Click("重试"); Pump(30);
+        Click("重试"); CheckRunner.Until(() => stalled.Calls.Count > 1, "Retry did not reach transport");
         Require(session.Busy && thought.Caption != "这次有点慢…" && thought.Caption != "呃呃呃~宕机了", "Retry begins a fresh thought with a fresh wait clock");
         stalled.Calls[0].SetResult("迟到的旧回复"); Pump(30);
         Require(session.Busy && session.History.Count == 0, "Late timed-out result cannot replace a retry");
-        stalled.Calls[1].SetResult("重试成功"); Pump(50);
+        stalled.Calls[1].SetResult("重试成功"); CheckRunner.Until(() => !session.Busy, "Retry did not complete");
         Require(session.State == ChatState.Replied && session.Reply == "重试成功" && session.History.Count == 1, "Fresh reply wins");
         controller.Open(); Task late = session.SendAsync("关闭后不要重新弹框。"); Pump(20); Click("×");
         stalled.Calls[2].SetException(new ChatException("模拟连接失败", "连接不上模型")); Await(late, 3000); Pump(30);

@@ -114,7 +114,7 @@ internal static class CharacterPackCheck
         Require(deadline.Equals(Get(pet,"deadline")),"Import and update preserve countdown");
         Require(!animator.PlayNow(),"Reimport preserves a previously excluded action");
         Require(animator.PlayNow(selected.IdleActions[0].Clip),"Imported rig can play");
-        Pump(250);
+        CheckRunner.Until(() => Get(pet, "idleFrame") != null && ((PetAnimationFrame)Get(pet, "idleFrame")).Layers != null, "Imported rig did not render");
         Require(((PetAnimationFrame)Get(pet,"idleFrame")).Layers != null,"External textures use the layered renderer");
         animator.Cancel();
         Require(ReferenceEquals(((Image)Get(pet,"sprite")).Source,selected.Image),"Cancelling restores exact imported still");
@@ -162,10 +162,10 @@ internal static class CharacterPackCheck
         Require(Get(pet, "appearance") == firstRole.Appearances.Last(), "Chat role picker restores the saved pose after restart");
         Call(pet, "SetAppearance", selected);
         Require((bool)Call(pet,"PlayEntrance"),"Entrance can be replayed");
-        Pump(clip.Duration+120);
+        CheckRunner.Until(() => !animator.IsPlaying, "Entrance did not finish", clip.Duration + 2000);
         Require(!animator.IsPlaying && shift.Y==0 && ReferenceEquals(sprite.Source,selected.Image),"Natural entrance returns to standing");
         Call(pet,"StartCountdown",TimeSpan.FromSeconds(1));
-        Require((bool)Call(pet,"PlayEntrance"),"Enter during countdown"); Pump(1220);
+        Require((bool)Call(pet,"PlayEntrance"),"Enter during countdown"); CheckRunner.Until(() => (bool)Get(pet, "alerting"), "Countdown did not expire", 4000);
         Require((bool)Get(pet,"alerting") && !animator.IsPlaying && shift.Y==0,"Timer expiry preempts entrance and restores anchors");
         pet.Close();
         Console.WriteLine("PASS pack import, update, broken-pack isolation, persistence, scoped action choices, entrance playback, timer priority and exact restoration");

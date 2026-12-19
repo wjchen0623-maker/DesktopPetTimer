@@ -93,7 +93,7 @@ internal static class IdleAnimationCheck
         while (firstFrame.ElapsedMilliseconds < 1200 && !(animator.IsPlaying && ((PetPoseRenderer)Get(pet, "poseRenderer")).IsVisible)) Pump(10);
         Require(animator.IsPlaying && ((PetPoseRenderer)Get(pet, "poseRenderer")).IsVisible, "Automatic idle trigger plays continuous clip");
         Save(pet, null, "wave-lift.png");
-        Pump(280);
+        CheckRunner.Until(() => Get(pet, "idleFrame") != null && ((PetAnimationFrame)Get(pet, "idleFrame")).LayerTime > 180, "Wave did not advance");
         var lift = (PetAnimationFrame)Get(pet, "idleFrame");
         Require(animator.IsPlaying && lift.Layers != null && lift.LayerTime > 180, "Wave advances into its articulated lift");
         Save(pet, null, "wave-out.png");
@@ -105,7 +105,7 @@ internal static class IdleAnimationCheck
             Require(Math.Abs(bounds.Width - screen.Width * percent / 100.0) < 1, "Animated timer scales with artwork");
             Require(deadline.Equals(Get(pet, "deadline")), "Animation and resize preserve countdown");
         }
-        Pump(2000);
+        CheckRunner.Until(() => !animator.IsPlaying, "Wave did not finish", 4000);
         Require(!animator.IsPlaying && ReferenceEquals(sprite.Source, original.Image), "Wave returns to original portrait");
         Call(pet, "SetScalePercent", 100);
         foreach (PetAnimationFrame frame in PetIdleClip.Wave.Frames)
@@ -161,7 +161,7 @@ internal static class IdleAnimationCheck
 
         Call(pet, "StartCountdown", TimeSpan.FromSeconds(1));
         Require(animator.PlayNow(), "Wave during countdown");
-        Pump(1200);
+        CheckRunner.Until(() => (bool)Get(pet, "alerting"), "Countdown did not expire", 4000);
         Require((bool)Get(pet, "alerting") && pet.Topmost && !animator.IsPlaying && ReferenceEquals(sprite.Source, original.Image),
             "Expiry interrupts wave and raises original portrait with effect");
         var effects = (AlertEffectsWindow)Get(pet, "effectsWindow");
@@ -231,17 +231,18 @@ internal static class IdleAnimationCheck
         var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(Render((FrameworkElement)popup.Child)));
         using (var file = File.Create(Path.Combine(output, "idle-action-menu.png"))) encoder.Save(file);
         Require(!animator.PlayNow(), "An open menu blocks automatic idle playback");
-        var click = typeof(MenuItem).GetMethod("OnClick", Flags);
-        click.Invoke(wave, null); Pump(210);
+        CheckRunner.ClickMenu(wave);
+        CheckRunner.Until(() => Get(pet, "idleFrame") != null && ((PetAnimationFrame)Get(pet, "idleFrame")).LayerTime >= 200, "Initial preview did not advance");
         Require(animator.IsPlaying && menu.IsOpen && development.IsSubmenuOpen && actions.IsSubmenuOpen,
             "A wave advances while its action list stays open");
-        click.Invoke(wave, null); Pump(25);
+        CheckRunner.ClickMenu(wave);
         Require(animator.IsPlaying && ((PetAnimationFrame)Get(pet, "idleFrame")).LayerTime < 200,
             "Clicking the same action again restarts it");
         Call(pet, "SetAppearance", PetAppearance.Find("archivist"));
         actions.IsSubmenuOpen = false;
         var entrance = (MenuItem)Get(pet, "entryItem");
-        click.Invoke(entrance, null); Pump(100);
+        CheckRunner.ClickMenu(entrance);
+        CheckRunner.Until(() => Get(pet, "idleFrame") != null && ((PetAnimationFrame)Get(pet, "idleFrame")).EntryOffset.HasValue, "Entrance did not start");
         Require(menu.IsOpen && development.IsSubmenuOpen && animator.IsPlaying &&
             ((PetAnimationFrame)Get(pet, "idleFrame")).EntryOffset.HasValue, "Entrance plays in the same open menu");
         Call(pet, "SetAppearance", original);
@@ -269,7 +270,7 @@ internal static class IdleAnimationCheck
         var actions = (MenuItem)Get(pet, "actionsItem");
         menu.IsOpen = true; Pump(30);
         ((MenuItem)actions.Items[0]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        Pump(260);
+        CheckRunner.Until(() => Get(pet, "idleFrame") != null && ((PetAnimationFrame)Get(pet, "idleFrame")).LayerTime > 0 && ((PetPoseRenderer)Get(pet, "poseRenderer")).IsVisible, "Preview did not advance");
         var frame = (PetAnimationFrame)Get(pet, "idleFrame");
         Require(animator.IsPlaying && frame != null && frame.LayerTime > 0 && ((PetPoseRenderer)Get(pet, "poseRenderer")).IsVisible,
             string.Format("Preview in {0}: playing={1}, frame time={2}", editor.Title, animator.IsPlaying, frame == null ? -1 : frame.LayerTime));

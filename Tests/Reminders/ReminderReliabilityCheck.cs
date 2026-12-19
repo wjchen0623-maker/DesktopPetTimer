@@ -135,7 +135,7 @@ internal static class ReminderReliabilityCheck
             pet.Close();
             Pump(80);
             pet = OpenPet(prefs);
-            Pump(250);
+            CheckRunner.Until(() => File.Exists(todayFile), "当日镜像未重建");
             Require(File.Exists(todayFile), "重启后按天镜像自动重建");
             var events = (List<ReminderEvent>)Get(pet, "reminderEvents");
             Require(events.Count == 3, "重启后三条事件恢复");
@@ -144,10 +144,10 @@ internal static class ReminderReliabilityCheck
             // 3) 到点提醒 → 收到 → 重启不重复。
             ReminderEvent due = AddDueEvent(pet, "到点事件");
             Call(pet, "CheckReminders");
-            Pump(150);
+            CheckRunner.Until(() => Get(pet, "reminderBubble") != null, "日程提醒未显示");
             Require(Get(pet, "reminderBubble") != null, "到点后显示提醒");
             ClickSprite(pet);
-            Pump(250);
+            CheckRunner.Until(() => Get(pet, "reminderBubble") == null, "日程提醒未收起");
             Require(Get(pet, "reminderBubble") == null && due.Muted, "收到后收起并记录进度");
             string storePath = pet.ReminderStorePath;
             Require(File.ReadAllText(storePath).Contains(due.Id), "提醒进度写入 JSON");
@@ -180,10 +180,10 @@ internal static class ReminderReliabilityCheck
             back.LocalEnd = now.AddMinutes(30);
             Save(pet, back);
             Call(pet, "CheckReminders");
-            Pump(150);
+            CheckRunner.Until(() => Get(pet, "reminderBubble") != null, "日程提醒未显示");
             Require(Get(pet, "reminderBubble") != null, "改回当前时间后重新提醒");
             ClickSprite(pet);
-            Pump(250);
+            CheckRunner.Until(() => Get(pet, "reminderBubble") == null, "日程提醒未收起");
             Console.WriteLine("PASS 改期后旧时间点失效");
 
             // 5) 删除事件时同时清理当天的 txt。

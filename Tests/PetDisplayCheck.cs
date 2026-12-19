@@ -19,6 +19,18 @@ internal static class PetDisplayCheck
     [StructLayout(LayoutKind.Sequential)] struct Position { public IntPtr Window, After; public int X, Y, Width, Height; public uint Flags; }
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int length);
+
+    // Focusing the first numeric input can insert Windows' invisible IME helper.
+    // This changes the preceding handle without moving, hiding or covering the pet.
+    static bool IsHiddenIme(Position position)
+    {
+        if ((position.Flags & 3) != 3 || IsWindowVisible(position.After)) return false;
+        var name = new System.Text.StringBuilder(32);
+        return GetClassName(position.After, name, name.Capacity) > 0 && name.ToString() == "IME";
+    }
+
     static string stage;
     static int hides, shows, reorders;
     static IntPtr Hook(IntPtr h, int msg, IntPtr wp, IntPtr lp, ref bool handled)
@@ -32,7 +44,7 @@ internal static class PetDisplayCheck
             Position p = (Position)Marshal.PtrToStructure(lp, typeof(Position));
             if ((p.Flags & 0x80) != 0) hides++;
             if ((p.Flags & 0x40) != 0) shows++;
-            if ((p.Flags & 4) == 0) reorders++;
+            if ((p.Flags & 4) == 0 && !IsHiddenIme(p)) reorders++;
         }
         return IntPtr.Zero;
     }
@@ -76,7 +88,7 @@ internal static class PetDisplayCheck
                 var dialog = (TimerDialog)Get(pet, "settingsDialog");
                 ((TextBox)Get(dialog, "hours")).Text = "3";
                 Begin((i == 2 ? "stop " : "start/restart ") + top);
-                Find(dialog).OfType<Button>().Single(b => b.Content.ToString() == (i == 2 ? "停止计时" : Get(pet, "deadline") == null ? "开始计时" : "重新开始"))
+                Find(dialog).OfType<Button>().Single(b => (b.Content as string) == (i == 2 ? "停止计时" : Get(pet, "deadline") == null ? "开始计时" : "重新开始"))
                     .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Pump(100); End();
                 Require(IsWindowVisible(handle) && !IsIconic(handle) && sprite.Opacity == 1, "Visible after start");

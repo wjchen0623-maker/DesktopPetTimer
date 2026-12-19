@@ -5,9 +5,40 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Threading;
 
 internal static partial class CheckRunner
 {
+    // Pump the UI until the operation under test completes. Never repeat the operation.
+    internal static void Until(Func<bool> ready, string failure, int timeoutMs = 2500)
+    {
+        var clock = Stopwatch.StartNew();
+        while (!ready())
+        {
+            if (clock.ElapsedMilliseconds >= timeoutMs)
+                throw new TimeoutException(failure + " after " + clock.ElapsedMilliseconds + " ms");
+            var frame = new DispatcherFrame();
+            Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background,
+                new Action(delegate { frame.Continue = false; }));
+            Dispatcher.PushFrame(frame);
+            if (!ready()) System.Threading.Thread.Sleep(4);
+        }
+    }
+
+    // WPF queues the routed Click after OnClick, even for a menu that stays open.
+    internal static void ClickMenu(MenuItem item)
+    {
+        bool delivered = false;
+        RoutedEventHandler observe = delegate { delivered = true; };
+        item.AddHandler(MenuItem.ClickEvent, observe, true);
+        try
+        {
+            typeof(MenuItem).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(item, null);
+            Until(() => delivered, "Menu click not delivered: " + item.Header);
+        }
+        finally { item.RemoveHandler(MenuItem.ClickEvent, observe); }
+    }
+
     private const uint FailCriticalErrors = 0x0001;
     private const uint NoApplicationErrorBox = 0x0002;
 

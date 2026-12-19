@@ -73,7 +73,7 @@ internal static class AlertCheck
             Console.WriteLine("PASS minimize/hide/offscreen recovery and three/four-hour deadline transitions");
 
             // An acknowledgement must not become the first click of a subsequent double click.
-            Click(sprite); Pump(230);
+            Click(sprite); CheckRunner.Until(() => Get(pet, "settingsDialog") != null, "Timer editor did not open");
             var settings = Get(pet, "settingsDialog") as TimerDialog;
             Require(settings != null && settings.IsVisible && Get(pet, "chat") == null, "Next deliberate click opens settings normally");
             settings.Close(); Pump(30);
@@ -135,7 +135,7 @@ internal static class AlertCheck
             Require(pet.Topmost && Above(pet, cover) && !(bool)Get(pet, "alerting") &&
                 Get(pet, "effectsWindow") == null && Get(pet, "settingsDialog") == null,
                 "Confirmed timer stays in front without effects for " + seconds + " seconds");
-            Pump(500);
+            CheckRunner.Until(() => !(bool)Get(pet, "holdingAfterAlert"), "Post-alert hold did not end");
             CheckAcknowledged(pet, cover);
         }
         Call(pet, "PreviewEffect"); Click(sprite); Pump(100);
@@ -146,13 +146,13 @@ internal static class AlertCheck
         Call(pet, "SetDefaultDuration", preset);
         Call(pet, "StartCountdown", interval);
         Call(pet, "OpenSettings");
-        Expire(pet); Click(sprite); Pump(1200);
+        Expire(pet); Click(sprite); CheckRunner.Until(() => !(bool)Get(pet, "holdingAfterAlert"), "Post-alert hold did not end");
         Require(!pet.Topmost, "An already open timer editor must not make the hold permanent");
         var runningEditor = (TimerDialog)Get(pet, "settingsDialog");
         Require(Equals(((Button)Get(runningEditor, "start")).Content, "开始计时") &&
             !((Button)Get(runningEditor, "stop")).IsVisible, "Expiry updates an open editor");
         runningEditor.Close();
-        Click(sprite); Pump(300);
+        Click(sprite); CheckRunner.Until(() => Get(pet, "settingsDialog") != null, "Timer editor did not open");
         var ordinary = (TimerDialog)Get(pet, "settingsDialog");
         Require(((TextBox)Get(ordinary, "minutes")).Text == "25" && ((TextBox)Get(ordinary, "hours")).Text == "",
             "After hold timeout, ordinary opening still uses the saved default");
@@ -172,19 +172,19 @@ internal static class AlertCheck
             "Repeating starts the correct duration without editing the preset");
         Require(Get(pet, "deadline") != null && !pet.Topmost && !Above(pet, cover), "Starting the next timer restores the layer");
         Expire(pet); Click(sprite); Pump(100);
-        Click(sprite); Pump(300);
+        Click(sprite); CheckRunner.Until(() => Get(pet, "settingsDialog") != null, "Timer editor did not open");
         ((TimerDialog)Get(pet, "settingsDialog")).Close(); Pump(100);
         CheckAcknowledged(pet, cover);
         Expire(pet); Click(sprite);
         Call(pet, "StartCountdown", TimeSpan.FromHours(1)); Expire(pet); Pump(1100);
         Require(pet.Topmost && (bool)Get(pet, "alerting"), "A previous hold cannot demote another alarm");
-        Call(pet, "SetLayer", true); Click(sprite); Pump(1100);
+        Call(pet, "SetLayer", true); Click(sprite); CheckRunner.Until(() => !(bool)Get(pet, "holdingAfterAlert"), "Post-alert hold did not end");
         Require(pet.Topmost && !(bool)Get(pet, "holdingAfterAlert"), "Always-on-top stays on");
         Call(pet, "SetAlertHoldSeconds", 2);
-        Call(pet, "StartCountdown", TimeSpan.FromSeconds(2)); Pump(2350);
+        Call(pet, "StartCountdown", TimeSpan.FromSeconds(2)); CheckRunner.Until(() => (bool)Get(pet, "alerting"), "Countdown did not expire", 4000);
         Require((bool)Get(pet, "alerting"), "Actual two-second timer expires");
         Click(sprite); Pump(150);
-        Click(sprite); Pump(350);
+        Click(sprite); CheckRunner.Until(() => Get(pet, "settingsDialog") != null, "Timer editor did not open");
         var pinned = (TimerDialog)Get(pet, "settingsDialog");
         Require(((TextBox)Get(pinned, "seconds")).Text == "2" && ((TextBox)Get(pinned, "minutes")).Text == "",
             "Pinned pet also offers repeat during the configured interval");
@@ -219,7 +219,7 @@ internal static class AlertCheck
             }
             var expiry = role.AlertEffects.FirstOrDefault(e => e.motion == "cards") ?? role.AlertEffects[0];
             picker.SelectedItem = expiry;
-            Call(pet, "StartCountdown", TimeSpan.FromSeconds(1)); Pump(1400);
+            Call(pet, "StartCountdown", TimeSpan.FromSeconds(1)); CheckRunner.Until(() => (bool)Get(pet, "alerting"), "Countdown did not expire", 4000);
             Require((bool)Get(pet, "alerting"), "Real countdown expiry for " + role.id);
             CheckPoseEffect(pet, role.Appearances.Last(), expiry);
             foreach (var pose in role.Appearances)

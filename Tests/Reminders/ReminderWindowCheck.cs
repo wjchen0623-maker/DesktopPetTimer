@@ -129,7 +129,7 @@ internal static class ReminderWindowCheck
 
             // 点人物应只确认提醒，不打开计时设置、不打开聊天。
             ClickSprite(pet);
-            Pump(250);
+            CheckRunner.Until(() => Get(pet, "reminderBubble") == null, "日程提醒未收起");
             Require(Get(pet, "reminderBubble") == null, "点击人物关闭提醒卡片");
             Require(Get(pet, "effectsWindow") == null, "确认后特效一起收起");
             Require(!(bool)Get(pet, "reminderShowing"), "提醒态已清除");
@@ -184,7 +184,7 @@ internal static class ReminderWindowCheck
             ReminderEvent evt = AddDueEvent(first, ReminderLevel.AtTime);
             Require(Get(first, "reminderBubble") != null, "重启测试：首次显示提醒");
             ClickSprite(first);
-            Pump(250);
+            CheckRunner.Until(() => evt.Muted, "未记录确认状态");
             Require(evt.Muted, "重启测试：已收到");
         }
         finally
@@ -439,19 +439,19 @@ internal static class ReminderWindowCheck
             events.Add(first);
             events.Add(second);
             Call(pet, "CheckReminders");
-            Pump(150);
+            CheckRunner.Until(() => Get(pet, "reminderBubble") != null, "日程提醒未显示");
             var occurrence = (ReminderOccurrence)Get(pet, "reminderOccurrence");
             Require(occurrence != null && occurrence.Event.Title == "先到期的事", "同刻多条按时间顺序只显示一条");
 
             ClickSprite(pet);
-            Pump(350);
+            CheckRunner.Until(() => Get(pet, "reminderOccurrence") != null && !ReferenceEquals(occurrence, Get(pet, "reminderOccurrence")), "第二条提醒未显示");
             occurrence = (ReminderOccurrence)Get(pet, "reminderOccurrence");
             Require(occurrence != null && occurrence.Event.Title == "后到期的事", "确认后顺序显示下一条");
             Require(first.Muted, "第一张卡片的确认只作用于它自己");
             Require(!second.Muted, "第二张卡片仍未确认");
 
             ClickSprite(pet);
-            Pump(350);
+            CheckRunner.Until(() => Get(pet, "reminderBubble") == null, "日程提醒未收起");
             Require(Get(pet, "reminderBubble") == null, "全部确认后不再显示");
 
             // 与长倒计时并存：事件照常提醒，倒计时不被吞掉。
@@ -466,15 +466,15 @@ internal static class ReminderWindowCheck
             };
             events.Add(during);
             Call(pet, "CheckReminders");
-            Pump(150);
+            CheckRunner.Until(() => Get(pet, "reminderBubble") != null, "日程提醒未显示");
             Require(Get(pet, "reminderBubble") != null, "倒计时运行中事件提醒照常显示");
             Require(Get(pet, "deadline") != null && digits.Text != "00:00:00", "事件提醒不改变或吞掉倒计时");
             ClickSprite(pet);
-            Pump(300);
+            CheckRunner.Until(() => Get(pet, "reminderBubble") == null, "日程提醒未收起");
 
             // 倒计时报警优先：报警期间事件提醒排队，确认倒计时后再补上。
             Call(pet, "StartCountdown", TimeSpan.FromSeconds(1));
-            Pump(1700);
+            CheckRunner.Until(() => (bool)Get(pet, "alerting"), "Countdown did not expire", 4000);
             Require((bool)Get(pet, "alerting"), "倒计时到点进入报警");
             var waiting = new ReminderEvent
             {
@@ -487,13 +487,13 @@ internal static class ReminderWindowCheck
             Pump(120);
             Require(Get(pet, "reminderBubble") == null, "倒计时报警期间事件提醒排队等待");
             ClickSprite(pet);
-            Pump(200);
+            CheckRunner.Until(() => !(bool)Get(pet, "alerting"), "倒计时未确认");
             Require(!(bool)Get(pet, "alerting"), "点击先确认倒计时报警");
             Call(pet, "CheckReminders");
-            Pump(150);
+            CheckRunner.Until(() => Get(pet, "reminderBubble") != null, "日程提醒未显示");
             Require(Get(pet, "reminderBubble") != null, "倒计时确认后补上排队的提醒");
             ClickSprite(pet);
-            Pump(250);
+            CheckRunner.Until(() => Get(pet, "reminderBubble") == null, "日程提醒未收起");
             Require(Get(pet, "reminderBubble") == null, "排队提醒确认后收起");
             Console.WriteLine("PASS 多条排队、倒计时并存与报警期间排队");
         }
@@ -528,7 +528,7 @@ internal static class ReminderWindowCheck
             Require(((ReminderOccurrence)Get(pet, "reminderOccurrence")).Kind == ReminderOccurrenceKind.Ask,
                 "未回应时照常切换到完成询问");
             Call(pet, "StartCountdown", TimeSpan.FromMilliseconds(300));
-            Pump(600);
+            CheckRunner.Until(() => (bool)Get(pet, "alerting"), "Countdown did not expire", 4000);
             Require((bool)Get(pet, "alerting") && bubble.IsVisible, "日程展示期间倒计时独立到期");
             ClickSprite(pet);
             Require(renamed.Muted && (bool)Get(pet, "alerting") && Get(pet, "reminderBubble") == null,
@@ -559,7 +559,7 @@ internal static class ReminderWindowCheck
             Require(Get(pet, "reminderBubble") != null, "聊天草稿打开时提醒照常可见");
             Require(chatBubble.IsVisible && draft.Text.Contains("草稿"), "提醒不关闭聊天、不清空草稿");
             ClickSprite(pet);
-            Pump(300);
+            CheckRunner.Until(() => Get(pet, "reminderBubble") == null, "日程提醒未收起");
             Require(Get(pet, "reminderBubble") == null, "确认提醒后卡片收起");
             Require(Get(pet, "settingsDialog") == null, "确认提醒的那次点击不打开计时设置");
             Require(chatBubble.IsVisible && ((TextBox)Get(chatBubble, "input")).Text == "正在输入、还没发的草稿",
@@ -586,7 +586,7 @@ internal static class ReminderWindowCheck
             Require(Get(pet, "reminderBubble") != null, "日程编辑窗口打开时提醒照常可见");
             Require(dialog.IsVisible && title.Text == "正在编辑的标题", "提醒不影响正在编辑的日程");
             ClickSprite(pet);
-            Pump(300);
+            CheckRunner.Until(() => Get(pet, "reminderBubble") == null, "日程提醒未收起");
             Require(Get(pet, "reminderBubble") == null, "日程编辑时确认提醒后卡片收起");
             Require(dialog.IsVisible && ((TextBox)Get(dialog, "title")).Text == "正在编辑的标题",
                 "确认提醒后日程编辑窗口与内容恢复");
@@ -702,7 +702,7 @@ internal static class ReminderWindowCheck
         {
             int events = ((System.Collections.Generic.List<ReminderEvent>)Get(pet, "reminderEvents")).Count;
             Call(pet, "OpenReminderPreview");
-            Pump(200);
+            CheckRunner.Until(() => Get(pet, "reminderPreview") != null, "预览未显示");
             var preview = Get(pet, "reminderPreview") as Window;
             Require(preview != null && preview.IsVisible, "开发预览打开提醒气泡");
             Require(Get(pet, "effectsWindow") != null, "开发预览复用到时特效");
@@ -715,7 +715,7 @@ internal static class ReminderWindowCheck
             string text = string.Join(" ", Descendants(preview).OfType<TextBlock>().Select(item => item.Text));
             Require(text.Contains("开始") && !text.Contains("完成了吗"), "预览使用正式提前提醒文案");
             ClickSprite(pet);
-            Pump(250);
+            CheckRunner.Until(() => Get(pet, "reminderPreview") == null && Get(pet, "effectsWindow") == null, "预览未收起");
             Require(Get(pet, "reminderPreview") == null && Get(pet, "effectsWindow") == null, "点击人物关闭预览与特效");
             Require(File.Exists(pet.ReminderStorePath) == false || new ReminderStore(folder).Load().Count == events,
                 "预览不写入磁盘");
@@ -816,7 +816,7 @@ internal static class ReminderWindowCheck
             double left = dialog.Left, top = dialog.Top;
             pet.Left += 40;
             pet.Top += 30;
-            Pump(350);
+            CheckRunner.Until(() => Math.Abs(dialog.Left - left - 40) < 8 && Math.Abs(dialog.Top - top - 30) < 8, "日程窗口未跟随角色");
             Require(Math.Abs(dialog.Left - left - 40) < 8 && Math.Abs(dialog.Top - top - 30) < 8,
                 "日程设置框跟随角色移动");
             dialog.Close();

@@ -559,7 +559,8 @@ internal static class ReminderDialogCheck
             var expiring = events[0];
             expiring.LocalEnd = DateTime.Now.AddSeconds(1);
             dialog.RefreshList();
-            Pump(1200);
+            CheckRunner.Until(() => !Descendants(list).OfType<TextBlock>().Any(t => t.Text == expiring.Title) &&
+            !Descendants(side).OfType<TextBlock>().Any(t => t.Text == expiring.Title), "到期事件仍在列表中", 4000);
             Require(!Descendants(list).OfType<TextBlock>().Any(t => t.Text == expiring.Title) &&
                 !Descendants(side).OfType<TextBlock>().Any(t => t.Text == expiring.Title), "打开的主列表和侧框均自动收起到期事件");
             expiring.LocalEnd = expiring.LocalStart.AddHours(1);

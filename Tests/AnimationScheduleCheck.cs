@@ -115,7 +115,7 @@ internal static class AnimationScheduleCheck
         var menu = (MenuItem)Get(pet, "idleItem"); menu.IsChecked = false; menu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Require(toggle.IsChecked == false && !timer.IsEnabled, "Menu switch updates the open settings panel");
         Call(Get(pet, "tray"), "ShowContextMenu"); Pump(30);
-        typeof(MenuItem).GetMethod("OnClick", Flags).Invoke(menu, null); Pump(30);
+        CheckRunner.ClickMenu(menu);
         ((Image)Get(pet, "sprite")).ContextMenu.IsOpen = false;
         Require(toggle.IsChecked == true && timer.IsEnabled, "Tray switch updates the same state");
         minimum.Text = maximum.Text = "1440"; Click(panel, "保存间隔");
@@ -147,7 +147,7 @@ internal static class AnimationScheduleCheck
         }
         Require(waits.Count > 1 && actions.Count >= 2, "Both delay and action vary across successive schedules");
         Call(pet, "PreviewIdleAction", angry.IdleActions[1]);
-        WaitUntil(() => Get(pet, "actionCue") != null, "Preview caption did not appear before disabling");
+        CheckRunner.Until(() => Get(pet, "actionCue") != null, "Preview caption did not appear before disabling");
         Call(pet, "SetIdleAnimationEnabled", false);
         Require(!animator.IsPlaying && !timer.IsEnabled && Get(pet, "actionCue") == null, "Disabling immediately cancels animation, caption and future timer");
         typeof(PetIdleAnimator).GetMethod("Tick", Flags).Invoke(animator, new object[] { null, EventArgs.Empty });
@@ -208,18 +208,11 @@ internal static class AnimationScheduleCheck
         timer.Tick += observed;
         try
         {
-            WaitUntil(() => ticks != 0, context + ": timer callback missing");
+            CheckRunner.Until(() => ticks != 0, context + ": timer callback missing");
             Require(ticks == 1, context + ": unexpected callback count " + ticks);
             Require(animator.IsPlaying && !timer.IsEnabled, context + ": callback fired without active playback");
         }
         finally { timer.Tick -= observed; }
-    }
-
-    static void WaitUntil(Func<bool> ready, string message)
-    {
-        var elapsed = Stopwatch.StartNew();
-        while (!ready() && elapsed.ElapsedMilliseconds < 2000) Pump(5);
-        Require(ready(), message + " after " + elapsed.ElapsedMilliseconds + " ms");
     }
 
     static bool InRange(TimeSpan time, int minimum, int maximum) { return time.TotalMinutes >= minimum && time.TotalMinutes <= maximum; }

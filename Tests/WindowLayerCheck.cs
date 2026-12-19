@@ -103,7 +103,7 @@ internal static class WindowLayerCheck
         {
             stage = kind + "/" + top + ": expiry " + round;
             if (kind == "timer" && round == 0)
-            { Call(pet, "StartCountdown", TimeSpan.FromSeconds(2)); Pump(2200); }
+            { Call(pet, "StartCountdown", TimeSpan.FromSeconds(2)); CheckRunner.Until(() => (bool)Get(pet, "alerting"), "Countdown did not expire", 4000); }
             else
             {
                 // Exercise the same deadline path for a multi-hour countdown.

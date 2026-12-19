@@ -157,7 +157,7 @@ internal static class ScalingCheck
             Call(pet, "SetEffect", PetAppearance.All[0].Character.AlertEffects[0]);
             Call(pet, "SetLayer", false);
             Call(pet, "StartCountdown", TimeSpan.FromSeconds(2));
-            Pump(2300);
+            CheckRunner.Until(() => (bool)Get(pet, "alerting"), "Countdown did not expire", 4000);
             Require((bool)Get(pet, "alerting") && pet.Topmost, "Small pet timer must alert above applications");
             Call(pet, "SetScalePercent", 240);
             Require((bool)Get(pet, "alerting") && pet.Topmost, "Resizing during alert must preserve alert");

@@ -1983,7 +1983,7 @@ internal static class ChatCheck
         var reply = (TextBox)Get(bubble, "reply"); reply.Select(0, 2);
         Pump(1250);
         Require(bubble.IsVisible, "Selected reply pauses auto hide"); reply.Select(0, 0);
-        Pump(1250);
+        CheckRunner.Until(() => !bubble.IsVisible, "Reply did not auto-hide");
         Require(!bubble.IsVisible, "Reply auto hides after interval");
         controller.Open(); Pump(20); input = (TextBox)Get(bubble, "input"); input.Text = "计时结束也要保留这段草稿。";
         var previousReply = (TextBox)Get(bubble, "reply");
@@ -2001,7 +2001,7 @@ internal static class ChatCheck
             pet.Left = position.X; pet.Top = position.Y; Pump(50);
             Require(bubble.Left >= work.Left && bubble.Top >= work.Top && bubble.Left + bubble.ActualWidth <= work.Right + 1 && bubble.Top + bubble.ActualHeight <= work.Bottom + 1, "Bubble stays within current monitor");
         }
-        Call(pet, "StartCountdown", TimeSpan.FromSeconds(1)); Pump(1300);
+        Call(pet, "StartCountdown", TimeSpan.FromSeconds(1)); CheckRunner.Until(() => (bool)Get(pet, "alerting"), "Countdown did not expire", 4000);
         Require((bool)Get(pet, "alerting") && pet.Topmost && !bubble.IsVisible, "Timer alert takes visual priority");
         Require(session.Draft.Contains("草稿"), "Timer alert retains draft");
         Call(pet, "StopAlert"); Pump(40);
@@ -2142,9 +2142,12 @@ internal static class ChatCheck
         SaveImage(bubble, "chat-sticker-picker.png");
         stickerButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(20);
         Require(session.DraftStickerId == "happy" && session.Draft == "", "The bubble can compose a single sticker");
-        ClickButton(bubble, "发送"); Pump(20);
+        int beforeSticker = fake.Calls.Count;
+        ClickButton(bubble, "发送");
+        CheckRunner.Until(() => fake.Calls.Count > beforeSticker, "Sticker request was not sent");
         Require(fake.Messages.Last().Last().content.Contains("分享好消息"), "The UI sends the selected sticker as semantic context");
-        fake.Calls.Last().SetResult("[[sticker:hello]]"); Pump(50);
+        fake.Calls.Last().SetResult("[[sticker:hello]]");
+        CheckRunner.Until(() => !session.Busy, "Sticker response still pending");
         Require(bubble.Kind == ChatBubbleKind.Reply && Get(bubble, "reply") == null &&
             LogicalDescendants(bubble).OfType<Image>().Any(image => Equals(image.ToolTip, "打招呼")), "A sticker-only reply displays an image in the bubble");
         ClickButton(bubble, "展开"); Pump(30);
