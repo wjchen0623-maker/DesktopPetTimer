@@ -35,6 +35,7 @@ internal static class ReminderDialogCheck
             HistoryDetails();
             BackupInteraction();
             RecoveryInteraction();
+            GreetingScope();
             app.Shutdown();
             Console.WriteLine("All reminder dialog checks passed.");
             return 0;
@@ -751,6 +752,54 @@ internal static class ReminderDialogCheck
             }));
             Click(side,"备份与恢复"); Pump(60);
             Console.WriteLine("PASS 六个角色共用历史、备份菜单、预览取消、确认合并与草稿保护");
+        }
+        finally { pet.Close(); Pump(60); }
+    }
+
+    private static void GreetingScope()
+    {
+        string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"greeting-scope");
+        var pet = new PetWindow(Path.Combine(folder,"prefs.txt")) { ShowActivated = false };
+        pet.Show(); Pump(80);
+        try
+        {
+            Invoke(pet,"OpenReminders"); Pump(60);
+            var dialog = (ReminderDialog)Get(pet,"reminderDialog");
+            var active = (List<ReminderEvent>)Get(pet,"reminderEvents");
+            var grant = (CheckBox)Get(dialog,"modelGreeting");
+            var title = (TextBox)Get(dialog,"title");
+            var unit = (ComboBox)Get(dialog,"cycleUnit");
+            var day = DateTime.Today.AddDays(2).AddHours(10);
+            var item = new ReminderEvent { Title = "原有授权", LocalStart = day, LocalEnd = day.AddHours(1),
+                LocalRemindAt = day, AllowModelGreeting = true };
+            active.Add(item);
+            foreach (var look in PetAppearance.All.GroupBy(a=>a.Character.id).Select(g=>g.First()))
+            {
+                Invoke(dialog,"LoadEditor",item);
+                Require(grant.IsChecked == true,"原有授权正确回填");
+                Invoke(pet,"SetAppearance",look); Pump(25);
+                title.Text = "另存草稿";
+                Invoke(dialog,"RefreshListAt",new DateTimeOffset(day.AddHours(1)));
+                Require(grant.IsChecked == false && Get(dialog,"editingId") == null && title.Text == "另存草稿",
+                    "到期转新建清除授权，保留草稿 " + look.Character.id);
+            }
+            ((ReminderDateTimeInput)Get(dialog,"dateText")).Text = day.AddDays(1).ToString("yyyy-MM-dd");
+            Click(dialog,"保存事件");
+            Require(active.Count == 2 && active[1].Id != item.Id && !active[1].AllowModelGreeting && item.AllowModelGreeting,
+                "新编号不继承授权");
+            Invoke(dialog,"LoadEditor",item);
+            unit.SelectedIndex = 1;
+            Require(grant.IsChecked == false && grant.Content.ToString().Contains("本次及以后"),"单次转周期需重新选择");
+            grant.IsChecked = true;
+            Click(dialog,"保存事件");
+            var series = active[0];
+            Require(series.Recurrence.Next(series).AllowModelGreeting,"明确授权周期沿用");
+            Invoke(dialog,"LoadEditor",series);
+            Require(!grant.Content.ToString().Contains("以后"),"默认只改本次");
+            grant.IsChecked = false;
+            Click(dialog,"保存事件");
+            Require(!active[0].AllowModelGreeting && active.Last().AllowModelGreeting,"本次撤回不改后续");
+            Console.WriteLine("PASS 到期转新建清除模型授权，切换角色保留草稿，单次及周期范围分明");
         }
         finally { pet.Close(); Pump(60); }
     }

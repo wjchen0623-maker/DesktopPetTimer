@@ -131,8 +131,9 @@ internal sealed partial class ReminderDialog
             editingId = null;
             cancelEdit.Visibility = Visibility.Collapsed;
             editorHeading.Text = "新建事件";
+            modelGreeting.IsChecked = false;
             LoadRecurrence(null);
-            ShowError("原日程已移出近期列表。调整时间后可以另存为新日程。");
+            ShowError("原日程已移出近期列表。已清除模型授权，调整时间后可另存为新日程。");
         }
         listPanel.Children.Clear();
         foreach (var evt in upcoming.Take(visibleLimit)) listPanel.Children.Add(BuildRow(evt));

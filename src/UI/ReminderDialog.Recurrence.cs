@@ -109,8 +109,26 @@ internal sealed partial class ReminderDialog
         return null;
     }
 
+    private bool greetingSeries;
+
+    private void UpdateGreetingScope()
+    {
+        if (modelGreeting == null) return;
+        int count;
+        bool series = !OnlyThis && cycleUnit.SelectedIndex > 0 &&
+            (!int.TryParse(cycleCount.Text, out count) || count != 1);
+        // Turning an individually authorised event into a series needs a new decision.
+        if (series && !greetingSeries && (cycleOriginal == null || cycleOriginal.Recurrence == null))
+            modelGreeting.IsChecked = false;
+        greetingSeries = series;
+        modelGreeting.Content = series ? "允许模型为本次及以后生成问候" : "允许模型为本次生成问候";
+        modelGreeting.ToolTip = "还需开启聊天中的模型问候。可发送" +
+            (series ? "本次及后续每次" : "本次") + "的标题、时段和询问类型。";
+    }
+
     private void ShowCyclePreview()
     {
+        UpdateGreetingScope();
         if (cycleError != null && error != null && error.Text == cycleError) error.Visibility = Visibility.Collapsed;
         cycleError = null;
         bool editing = cycleOriginal != null && cycleOriginal.Recurrence != null;

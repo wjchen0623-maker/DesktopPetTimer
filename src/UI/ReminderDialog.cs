@@ -475,7 +475,7 @@ internal sealed partial class ReminderDialog : Window
         cancelEdit.Visibility = Visibility.Visible;
         title.Text = evt.Title;
         important.IsChecked = evt.Important;
-        modelGreeting.IsChecked = evt.AllowModelGreeting;
+        modelGreeting.IsChecked = false;
         dateText.Text = evt.LocalStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         start.Text = evt.LocalStart.ToString("H:mm", CultureInfo.CurrentCulture);
         end.Text = evt.LocalEnd.ToString("H:mm", CultureInfo.CurrentCulture);
@@ -485,6 +485,7 @@ internal sealed partial class ReminderDialog : Window
         level.SelectedIndex = (int)evt.Level - 1;
         SetIntervals(evt.LeadMinutes, evt.RepeatMinutes);
         LoadRecurrence(evt);
+        modelGreeting.IsChecked = evt.AllowModelGreeting;
         askLead.Text = evt.AskLeadMinutes.ToString(CultureInfo.InvariantCulture);
         ask.SelectedIndex = evt.AskTiming == ReminderAskTiming.BeforeStart ? 2 : evt.AskTiming == ReminderAskTiming.AtStart ? 1 : 0;
         error.Visibility = Visibility.Collapsed;
