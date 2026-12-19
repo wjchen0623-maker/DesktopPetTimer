@@ -32,7 +32,7 @@
         <div class="stage-header"><span class="number">P2</span><h3>长期记忆</h3><span class="badge done">真实模型已验证</span></div>
         <p>让重要内容能够跨越数百至上千轮对话被重新检索。</p>
         <ul><li>候选记忆提取、用户确认、去重、更新及删除。</li><li>基于当前消息的相关性检索和上下文预算。</li><li>会话授权、重启持久化、长期历史验证。</li></ul>
-        <div class="record">基础候选、确认、忽略、修改与相关性检索已接入（Git 6f5e462）。模型增量语义提取、滚动摘要与用户审核（Git 2872302）。真实模型处理前 24 轮、重开 1200 轮历史并提取早期偏好和项目代号；修复无关键词重合时的模糊回忆遗漏（Git d4daa2e），复验回答正确。摘要审核、会话隔离、重启继承及聊天专项均通过。</div>
+        <div class="record">基础候选、确认、忽略、修改与相关性检索已接入（Git 6f5e462）。模型增量语义提取、滚动摘要与用户审核（Git 2872302）。真实模型处理前 24 轮、重开 1200 轮历史并提取早期偏好和项目代号；修复无关键词重合时的模糊回忆遗漏（Git d4daa2e），复验回答正确。气泡及完整聊天新增待确认记忆数量提示，验证随会话切换而更新。摘要审核、会话隔离、重启继承及聊天专项均通过。</div>
       </article>
       <article class="stage" id="p3">
         <div class="stage-header"><span class="number">P3</span><h3>用户画像与主动搭话智能</h3><span class="badge done">真实模型已验证</span></div>
@@ -63,7 +63,7 @@
       </article>
       <article class="stage">
         <div class="stage-header"><h3>本地对话实测</h3><span class="badge done">真实模型通过</span></div>
-        <ul><li>本轮合成测试复验共 5 次实际模型请求，长期记忆提取与回复 3 次，主动搭话 2 次。使用独立测试记录与模拟时钟，正式用户历史和免打扰设置保持原样。</li><li>记忆测试答复准确复述合成偏好「雾港17」及摘要的项目代号「北岸42」；科研与八卦开场内容符合所选类别，未编造生活传闻。</li><li>真实模型专项仅在明确运行 Tests/ChatLiveCheck.cs 时执行，正常自动化回归使用模拟模型。</li></ul>
+        <ul><li>本轮合成测试复验共 5 次实际模型请求，长期记忆提取与回复 3 次，主动搭话 2 次。使用独立测试记录与模拟时钟，正式用户历史和免打扰设置保持原样。</li><li>记忆测试答复准确复述合成偏好「雾港17」及摘要的项目代号「北岸42」；科研与八卦开场内容符合所选类别，未编造生活传闻。</li><li>真实模型专项仅在明确运行 Tests/ChatLiveCheck.cs 时执行（Git 27de31d）。待确认记忆提示、ChatCheck、ChatFailureCheck、ChatTimeCheck、ReminderChatCheck 回归全部通过。</li></ul>
       </article>
       <article class="stage">
         <div class="stage-header"><h3>跨端及平台联调</h3><span class="badge pending">暂缓</span></div>

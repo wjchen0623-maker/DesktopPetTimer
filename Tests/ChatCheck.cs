@@ -1503,7 +1503,7 @@ internal static class ChatCheck
         Call(controller, "SwitchToBubble"); Pump(30);
         var input = (TextBox)Get(bubble, "input");
         Require(input.Template.FindName("Zero", input) == null, "Chat input must not inherit numeric zero watermark");
-        input.Text = "我忙了一天，有点累。"; Pump(30);
+        input.Text = "我喜欢喝茶。今天忙了一天，有点累。"; Pump(30);
         SaveImage(bubble, "chat-input.png");
         Task request = session.SendAsync(input.Text); Pump(60);
         Require(bubble.Kind == ChatBubbleKind.Thinking, "Thinking bubble while waiting");
@@ -1511,6 +1511,8 @@ internal static class ChatCheck
         fake.Calls[0].SetResult("搭档，今天辛苦啦。先喝口水，休息两分钟，我陪你慢慢来。\n要不要先挑一件最轻松的小事？");
         Await(request); Pump(40);
         Require(bubble.Kind == ChatBubbleKind.Reply, "Reply replaces thinking bubble");
+        Require(session.PendingMemoryCount == 1 && LogicalDescendants(bubble).OfType<TextBlock>().Any(block => block.Text.Contains("1 条待确认记忆")),
+            "A locally extracted candidate is visible as a review reminder in the reply bubble");
         Require(((TextBlock)Get(bubble, "title")).Text == "火花说", "Character label is Sparxie");
         SaveImage(bubble, "chat-reply.png");
         var reply = (TextBox)Get(bubble, "reply"); reply.Select(0, 2);
@@ -1579,11 +1581,15 @@ internal static class ChatCheck
         SaveImage(bubble, "chat-continue.png");
         ClickButton(bubble, "对话列表"); Pump(30);
         var conversationWindow = (ChatWindow)Get(controller, "full");
+        Require(LogicalDescendants(conversationWindow).OfType<Button>().Any(button => Equals(button.Content, "共享记忆（1待确认）")),
+            "The full chat displays the pending memory count before review");
         var picker = (ComboBox)Get(conversationWindow, "conversations");
         var fullInput = (TextBox)Get(conversationWindow, "input");
         fullInput.Text = "默认对话留着的草稿";
         ClickButton(conversationWindow, "新建对话"); Pump(30);
         Require(picker.Items.Count == 2 && session.History.Count == 0 && fullInput.Text == "", "The window opens an empty second conversation");
+        Require(session.PendingMemoryCount == 0 && LogicalDescendants(conversationWindow).OfType<Button>().Any(button => Equals(button.Content, "共享记忆")),
+            "A different conversation does not show the original conversation's unconfirmed candidates");
         string createdFolder = Path.Combine(root, "ui", "conversations", session.CurrentConversation.Id);
         Require(Directory.Exists(createdFolder) && !File.Exists(Path.Combine(createdFolder, "history.json")) &&
             session.PrepareCurrentHistoryFolder() == createdFolder,

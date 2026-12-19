@@ -50,6 +50,7 @@ internal sealed class ChatSession : IDisposable
     internal string ErrorSummary { get; private set; }
     internal string Notice { get; private set; }
     internal ChatMemoryLibrary Memory { get; private set; }
+    internal int PendingMemoryCount { get { return Memory.Candidates.Count(candidate => !candidate.Resolved && candidate.ConversationId == CurrentConversation.Id); } }
     internal ChatMemoryAnalysisState MemoryAnalysis { get; private set; }
     internal ChatStickerLibrary Stickers { get; private set; }
     internal ChatTopicLibrary TopicLibrary { get; private set; }

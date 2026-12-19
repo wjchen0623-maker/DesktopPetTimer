@@ -251,6 +251,8 @@ internal sealed class ChatBubbleWindow : Window
             }
             content.Children.Add(actions);
         }
+        if ((kind == ChatBubbleKind.Input || kind == ChatBubbleKind.Reply) && session.PendingMemoryCount > 0)
+            content.Children.Add(ChatUi.Hint("有 " + session.PendingMemoryCount + " 条待确认记忆，可在完整聊天的「共享记忆」中查看。"));
         if (!string.IsNullOrEmpty(session.Notice)) content.Children.Add(ChatUi.Hint(session.Notice));
         Reposition();
         if (!IsVisible) Show();

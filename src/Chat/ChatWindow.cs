@@ -329,6 +329,11 @@ internal sealed class ChatWindow : Window
     private void RefreshConversationPanel()
     {
         if (memory.Visibility == Visibility.Visible) memory.ShowFor(session.CurrentConversation.Id, session.Conversations);
+        else
+        {
+            int pending = session.PendingMemoryCount;
+            memoryButton.Content = pending > 0 ? "共享记忆（" + pending + "待确认）" : "共享记忆";
+        }
         if (conversationOptions.Visibility == Visibility.Visible) conversationOptions.ShowCurrent();
     }
 
