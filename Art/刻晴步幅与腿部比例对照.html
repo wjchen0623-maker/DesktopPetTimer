@@ -52,21 +52,27 @@ dialog{width:min(95vw,840px)}dialog .line{justify-content:space-between}
 dialog label{font-size:14px}dialog select{max-width:31vw}
 dialog a{font-size:14px;color:var(--color)}.notice{color:var(--dim);font-size:13px;margin-top:6px}
 @media(max-width:700px){dialog{padding:10px}dialog .line{font-size:12px}dialog select{max-width:27vw}}
+@media(min-width:1041px){.footStudy .cards{grid-template-columns:repeat(5,minmax(0,1fr))}.footStudy main{max-width:1660px}}
+.footStudy .head{font-size:clamp(14px,1.15vw,19px)}
+.footStudy .card .sub{font-size:clamp(12px,0.88vw,14px)}
+@media(max-width:700px){header{gap:14px}.footStudy .card .sub{min-height:46px}}
 </style>
 </head>
 <body>
 <main>
-<header><h1>刻晴<b>✦</b>侧步与腿线</h1>
+<header><h1>刻晴<b>✦</b><span id="caption">侧步与腿线</span></h1>
+<nav aria-label="选择对照组"><button id="step">步幅与腿线</button><button id="foot">左脚落地</button></nav>
 <nav aria-label="选择视角"><button data-mode="legs">腰胯与腿</button><button data-mode="full">全身</button><button data-mode="shoe">脚踝与落脚</button></nav></header>
 <div class="tools">
-  <label><input type="checkbox" id="marks">显示裙边、膝下和脚踝参考线</label>
+  <label><input type="checkbox" id="marks"><span id="guideLabel">显示参考线</span></label>
   <label>读数<select id="reading"><option>00:25:00</option><option>23:59:59</option><option>00:00:00</option><option value="">空屏</option></select></label>
   <span class="spacer"></span><div class="choice"><span>背景</span><button id="dark">深色</button><button id="light">浅色</button></div>
   <button id="compare">滑动对比</button>
 </div>
-<section class="cards" id="grid" aria-label="四稿同尺寸对照"></section>
-<p class="note">点击任一稿与 C 对比。可用「滑动对比」先看步幅接近的 L1 和 L3。标注以 1024 × 1536 原图为准，横向距离按左脚踝相对 C 的位移估算，方向为画面右侧。参考线仅表示轮廓位置。</p>
-<footer><span>选稿页模拟读数，正式桌宠保持原样。</span><a href="../Assets/Characters/keqing/Previews/KeqingV9Runtime.png">查看桌宠窗口实测图 ↗</a><a href="刻晴第八版头脸与紫晶表对照.html">头脸和表盘对照 ↗</a></footer>
+<section class="cards" id="grid" aria-label="立绘同尺寸对照"></section>
+<p class="note" id="stepNote">点击任一稿与 C 对比。可用「滑动对比」先看步幅接近的 L1 和 L3。标注以 1024 × 1536 原图为准，横向距离按左脚踝相对 C 的位移估算，方向为画面右侧。参考线仅表示轮廓位置。</p>
+<p class="note" id="ankleNote" hidden>画面右侧为刻晴的左脚。点选新画稿和 L3 同位置比较。青色线连接小腿下端两个截面的中点，金色虚线标出垂直和水平，鞋下短线标出后跟与前掌。参考线只反映二维轮廓，不能用来测量真实踝关节角度。</p>
+<footer><span>选稿页模拟读数，正式桌宠保持原样。</span><a id="runtime" href="../Assets/Characters/keqing/Previews/KeqingV9Runtime.png">查看桌宠窗口实测图 ↗</a><a href="刻晴第八版头脸与紫晶表对照.html">头脸和表盘对照 ↗</a></footer>
 </main>
 <dialog id="overlay" aria-label="滑动对比两稿">
 <div class="line"><label>左<select id="before"></select></label><label>右<select id="after"></select></label><button id="close">关闭 ×</button></div>
@@ -78,23 +84,54 @@ dialog a{font-size:14px;color:var(--color)}.notice{color:var(--dim);font-size:13
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const data={
+const steps={
  C:['原站姿','KeqingV8/KeqingRefinedV8.png','原脚位 · 前裙边不变',638,811,1067],
  L1:['适度侧迈','KeqingV9/KeqingModerateV9.png','向外 57 px · 前裙边不变',695,811,1069],
  L2:['大步侧迈','KeqingV9/KeqingWideV9.png','向外 114 px · 前裙边不变',752,811,1067],
  L3:['侧迈与腿线','KeqingV9/KeqingLengthV9.png','向外 54 px · 前裙边上提约 23 px',692,788,1046]
 };
+// 末尾三项为小腿中心线的两个 x 值和鞋跟、前掌的轮廓采样点。
+const feet={
+ L3:['原脚位',steps.L3[1],'向外侧伸展',673.5,696,[680,1478,760,1488]],
+ F1:['鞋尖回转','KeqingV10/KeqingAnkleTurnV10.png','鞋尖略朝向观众',651,667,[650,1463,720,1485]],
+ F2:['踝部转折','KeqingV10/KeqingAnkleBendV10.png','小腿较直 · 鞋面偏长',650.5,664.5,[650,1478,740,1484]],
+ F3:['综合调整','KeqingV10/KeqingAnkleSettleV10.png','保留站距 · 脚踝略弯',675,693,[670,1479,760,1487]],
+ F4:['放松落脚','KeqingV10/KeqingAnkleRelaxedV10.png','小腿更直立 · 站距收窄',648.5,656,[630,1464,700,1486]]
+};
+let footMode,data;
 const src=key=>'../Assets/Characters/keqing/Sources/Static/'+data[key][1];
 const views={legs:[170,575,738,960],full:[0,0,1024,1536],shoe:[305,1140,590,396]};
 let view='legs';
 const q=new URLSearchParams(location.search);
+$('marks').checked=q.has('marks');
 if(q.has('sheet'))document.documentElement.classList.add('sheet');
-for(const id of ['before','after']){
-  for(const [key,row] of Object.entries(data))$(id).add(new Option(key+' · '+row[0],key));
+function study(on){
+  if(footMode===on)return;
+  footMode=on;data=on?feet:steps;
+  document.documentElement.classList.toggle('footStudy',on);
+  $('step').setAttribute('aria-pressed',!on);
+  $('foot').setAttribute('aria-pressed',on);
+  $('caption').textContent=on?'脚踝与鞋尖':'侧步与腿线';
+  $('stepNote').hidden=on;$('ankleNote').hidden=!on;
+  $('runtime').href='../Assets/Characters/keqing/Previews/KeqingV'+(on?'10':'9')+'Runtime.png';
+  $('guideLabel').textContent=on?'显示小腿轴线和鞋底落点':'显示裙边、膝下和脚踝参考线';
+  views.shoe=on?[517,1188,361,343]:[305,1140,590,396];
+  for(const id of ['before','after']){
+    $(id).replaceChildren();
+    for(const [key,row] of Object.entries(data))$(id).add(new Option(key+' · '+row[0],key));
+  }
+  $('before').value=on?'L3':'L1';$('after').value=on?'F4':'L3';
 }
-$('before').value='L1';$('after').value='L3';
 function guides(k){
   if(!$('marks').checked)return '';
+  if(footMode){
+    const [,,,a,b,[hx,hy,tx,ty]]=data[k];
+    return `<g fill="none" stroke="#58e9e3" stroke-width="2.5" stroke-linecap="round">
+      <path d="M${b} 1240 V1370 H${b+78} M${b+14} 1370 v-14 h-14" stroke="#f6bf6e" stroke-dasharray="5 5"/>
+      <path d="M${a} 1290 L${b} 1370 M${hx-13} ${hy+5} h26 M${tx-19} ${ty+5} h38"/>
+      <circle cx="${a}" cy="1290" r="3"/><circle cx="${b}" cy="1370" r="3"/>
+    </g>`;
+  }
   const [,,,ankle,hem,knee]=data[k];
   return '<g fill="none" stroke="#56e3e0" stroke-width="4">'+
     '<path stroke-dasharray="9 7" d="M215 '+hem+' H443 M215 '+knee+' H443"/>'+
@@ -112,7 +149,7 @@ function draw(){
     const button=document.createElement('button');
     button.className='card';
     button.innerHTML='<span class="head"><span class="code">'+key+'</span>'+data[key][0]+'</span><span class="sub">'+data[key][2]+'</span><div class="mainview">'+art(key)+'</div>';
-    button.onclick=()=>{ $('before').value=key==='C'?'L1':'C';$('after').value=key;openPair() };
+    button.onclick=()=>{ $('before').value=footMode?(key==='L3'?'F4':'L3'):(key==='C'?'L1':'C');$('after').value=key;openPair() };
     $('grid').append(button);
   }
 }
@@ -152,10 +189,15 @@ function theme(on){
 $('light').onclick=()=>theme(true);$('dark').onclick=()=>theme(false);theme(q.has('light'));
 $('marks').onchange=$('reading').onchange=draw;
 const tabs=document.querySelectorAll('[data-mode]');
-tabs.forEach(b=>b.onclick=()=>location.hash=b.dataset.mode);
+$('step').onclick=()=>location.hash='legs';
+$('foot').onclick=()=>location.hash='ankle-shoe';
+tabs.forEach(b=>b.onclick=()=>location.hash=(footMode?'ankle-':'')+b.dataset.mode);
 function navigate(){
   if($('overlay').open)$('overlay').close();
-  const key=location.hash.slice(1);view=Object.hasOwn(views,key)?key:'legs';
+  const hash=location.hash.slice(1)||'ankle-shoe';
+  study(hash.startsWith('ankle-'));
+  const key=hash.replace(/^ankle-/,'');
+  view=Object.hasOwn(views,key)?key:'legs';
   tabs.forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===view));
   $('reading').parentElement.hidden=view!=='full';
   draw();
