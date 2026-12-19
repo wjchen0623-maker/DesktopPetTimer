@@ -283,6 +283,15 @@ internal static class ReminderDialogCheck
             Invoke(dialog, "LoadEditor", store.Load().Single());
             startBox.Text = "23:43";
             Require(remindBox.Text == "22:40", "重开编辑自定义定点日程保留时刻");
+            remindBox.Text = "00:10";
+            Click(dialog, "保存事件");
+            overnight = store.Load().Single();
+            Require(overnight.LocalRemindAt == chosen.AddDays(1).AddMinutes(10) &&
+                ReminderStore.LevelDetail(overnight).Contains("次日"), "跨午夜自定义定点保存到次日");
+            Invoke(dialog, "LoadEditor", overnight);
+            title.Text = "跨午夜观测（改）";
+            Click(dialog, "保存事件");
+            Require(store.Load().Single().LocalRemindAt == overnight.LocalRemindAt, "再次编辑保留次日时刻");
             Console.WriteLine("PASS 日程窗口新建/编辑/删除与本地持久化");
 
             var bubble = new ReminderBubbleWindow("完成询问", "今天 15:00 的整理实验记录完成了吗？", "这段时间的事，做完了就告诉我。",

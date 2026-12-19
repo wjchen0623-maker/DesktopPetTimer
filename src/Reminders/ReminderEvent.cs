@@ -111,6 +111,13 @@ internal sealed class ReminderEvent
         return Status == ReminderStatus.Pending && ReminderSchedule.ToUtc(LocalEnd, zone) > now;
     }
 
+    // 表单只填写时分。跨日时，午夜到结束时刻（含）属于次日，其余仍可用作当天提前提醒。
+    internal static DateTime ResolveReminderTime(DateTime start, DateTime end, TimeSpan clock)
+    {
+        DateTime date = end.Date > start.Date && clock <= end.TimeOfDay ? end.Date : start.Date;
+        return date.Add(clock);
+    }
+
     internal bool HasSameSchedule(ReminderEvent other)
     {
         if (LocalStart != other.LocalStart || LocalEnd != other.LocalEnd || Level != other.Level) return false;
@@ -131,7 +138,7 @@ internal sealed class ReminderEvent
     }
 
     /// <summary>规范化并校验。会就地补齐默认值，返回 null 表示通过。</summary>
-    internal string Validate(DateTime localNow)
+    internal string Validate(DateTime localNow, ReminderEvent previous = null)
     {
         Title = (Title ?? "").Trim();
         if (Title.Length == 0) return "请填写事件标题。";
@@ -141,14 +148,18 @@ internal sealed class ReminderEvent
         if (LocalEnd < LocalStart) return "结束时间不能早于开始时间。";
         if (LocalEnd - LocalStart > TimeSpan.FromDays(MaxDurationDays))
             return string.Format("单个事件的时间长度最多 {0} 天。", MaxDurationDays);
-        if (LocalStart.Date < localNow.Date.AddDays(-1)) return "事件日期不能早于昨天。";
+        // 表单精确到分钟，允许当前分钟的瞬时事项。普通时段在结束边界即过期。
+        DateTime minute = localNow.AddTicks(-(localNow.Ticks % TimeSpan.TicksPerMinute));
+        if (LocalEnd <= localNow && (LocalStart != LocalEnd || LocalStart < minute))
+            return "这段日程已经结束，请调整日期或结束时间。";
         if (Level != ReminderLevel.AtTime && Level != ReminderLevel.Repeat && Level != ReminderLevel.RepeatWithAsk)
             return "未知的提醒档位。";
         if (Level == ReminderLevel.AtTime)
         {
             if (LocalRemindAt.Kind != DateTimeKind.Unspecified)
                 LocalRemindAt = DateTime.SpecifyKind(LocalRemindAt, DateTimeKind.Unspecified);
-            if (LocalRemindAt < localNow.AddMinutes(-1)) return "提醒时刻不能早于现在。";
+            if (LocalRemindAt < minute && (previous == null || !HasSameSchedule(previous)))
+                return "提醒时刻不能早于现在。";
         }
         if (Level != ReminderLevel.AtTime)
         {

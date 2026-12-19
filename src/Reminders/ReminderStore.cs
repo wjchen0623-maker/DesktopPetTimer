@@ -188,7 +188,8 @@ internal sealed partial class ReminderStore
     internal static string LevelDetail(ReminderEvent evt)
     {
         if (evt.Level == ReminderLevel.AtTime)
-            return "第一档（定点提醒 " + evt.LocalRemindAt.ToString("H:mm", CultureInfo.CurrentCulture) + "）";
+            return "第一档（定点提醒 " + (evt.LocalRemindAt.Date > evt.LocalStart.Date ? "次日 " : "") +
+                evt.LocalRemindAt.ToString("H:mm", CultureInfo.CurrentCulture) + "）";
         if (Study(evt))
             return "中场休息 " + evt.LocalStart.AddMinutes(-evt.LeadMinutes).ToString("HH:mm") +
                 " · 收尾 " + evt.LocalEnd.ToString("HH:mm");

@@ -334,13 +334,13 @@ internal sealed partial class PetWindow
     {
         error = null;
         if (evt == null) { error = "事件为空。"; return false; }
-        error = evt.Validate(DateTime.Now);
-        if (error != null) return false;
-        evt.UpdatedUtcTicks = DateTimeOffset.UtcNow.UtcTicks;
-        if (evt.CreatedUtcTicks == 0) evt.CreatedUtcTicks = evt.UpdatedUtcTicks;
         int index = reminderEvents.FindIndex(item => item.Id == evt.Id);
         ReminderEvent previous = index >= 0 ? reminderEvents[index] : null;
-        if (previous != null) evt.UpcomingMentioned = previous.UpcomingMentioned;
+        error = evt.Validate(DateTime.Now, previous);
+        if (error != null) return false;
+        evt.UpdatedUtcTicks = DateTimeOffset.UtcNow.UtcTicks;
+        if (previous != null) evt.CreatedUtcTicks = previous.CreatedUtcTicks;
+        if (evt.CreatedUtcTicks == 0) evt.CreatedUtcTicks = evt.UpdatedUtcTicks;
         if (previous == null)
         {
             if (reminderEvents.Count >= ReminderStore.MaxEvents) { error = "最多保存 " + ReminderStore.MaxEvents + " 条日程。"; return false; }
@@ -348,8 +348,18 @@ internal sealed partial class PetWindow
         }
         else
         {
-            if (!previous.HasSameSchedule(evt))
+            if (previous.HasSameSchedule(evt))
             {
+                evt.Muted = previous.Muted;
+                evt.Status = previous.Status;
+                evt.LastFiredUtcTicks = previous.LastFiredUtcTicks;
+                evt.LastAskUtcTicks = previous.LastAskUtcTicks;
+                evt.SnoozeUntilUtcTicks = previous.SnoozeUntilUtcTicks;
+                evt.UpcomingMentioned = previous.UpcomingMentioned;
+            }
+            else
+            {
+                evt.UpcomingMentioned = false;
                 evt.Muted = false;
                 evt.LastFiredUtcTicks = evt.LastAskUtcTicks = evt.SnoozeUntilUtcTicks = 0;
                 evt.Status = ReminderStatus.Pending;

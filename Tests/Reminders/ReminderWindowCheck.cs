@@ -33,6 +33,7 @@ internal static class ReminderWindowCheck
             RunScenario(false);
             RunScenario(true);
             RestartKeepsProgress();
+            EditAfterNotification();
             QueueAndCountdown();
             LivePollAndUnansweredReminder();
             ReminderDuringDraftAndEditing();
@@ -203,6 +204,31 @@ internal static class ReminderWindowCheck
             second.Close();
             Pump(80);
         }
+    }
+
+    private static void EditAfterNotification()
+    {
+        PetWindow pet = OpenPet(NewFolder("edit-fired"), false);
+        try
+        {
+            var evt = AddDueEvent(pet, ReminderLevel.AtTime);
+            var renamed = new ReminderEvent { Id = evt.Id, Title = "改名测试", Important = true,
+                LocalStart = evt.LocalStart, LocalEnd = evt.LocalEnd, LocalRemindAt = evt.LocalRemindAt };
+            Require(SaveEvent(pet, renamed) && renamed.LastFiredUtcTicks == evt.LastFiredUtcTicks &&
+                renamed.LastFiredUtcTicks > 0 && ReminderTextOf(pet).Contains(renamed.Title), "定点提醒弹出后可改名且保留触发进度");
+            Call(pet, "SnoozeReminder");
+            var saved = renamed.Clone();
+            saved.SnoozeUntilUtcTicks = 0;
+            Require(SaveEvent(pet, saved) && saved.SnoozeUntilUtcTicks > 0, "编辑不清除稍后提醒");
+            var invalid = saved.Clone();
+            invalid.LocalRemindAt = invalid.LocalRemindAt.AddMinutes(-5);
+            Require(!SaveEvent(pet, invalid), "编辑不能改为其他已过去的提醒点");
+            invalid = saved.Clone();
+            invalid.Id = Guid.NewGuid().ToString("N");
+            Require(!SaveEvent(pet, invalid), "新建不能沿用已过期的定点");
+            Console.WriteLine("PASS 已提醒定点的编辑与进度保护");
+        }
+        finally { pet.Close(); Pump(80); }
     }
 
     private static void QueueAndCountdown()

@@ -275,6 +275,19 @@ internal static class ReminderCheck
         Require(evt.Validate(Local(2, 9, 0)) != null, "超过一天的事件应被拒绝");
         evt.LocalEnd = Local(2, 16, 0);
         Require(evt.Validate(Local(2, 9, 0)) == null, "合法事件通过校验");
+        foreach (ReminderLevel level in Enum.GetValues(typeof(ReminderLevel)))
+        {
+            var ended = EventAt(Local(2, 15, 0), Local(2, 16, 0), level);
+            Require(ended.Validate(Local(2, 16, 0)) != null && ended.Validate(Local(2, 16, 5)) != null, "已结束的日程不能新建");
+            var point = EventAt(Local(2, 16, 0), Local(2, 16, 0), level);
+            Require(point.Validate(Local(2, 16, 0).AddSeconds(59)) == null && point.Validate(Local(2, 16, 1)) != null,
+                "只允许当前分钟的瞬时日程");
+        }
+        var overnight = EventAt(Local(2, 23, 50), Local(3, 0, 20), ReminderLevel.AtTime);
+        overnight.LocalRemindAt = ReminderEvent.ResolveReminderTime(overnight.LocalStart, overnight.LocalEnd, TimeSpan.FromMinutes(20));
+        Require(overnight.Validate(Local(3, 0, 10)) == null && overnight.LocalRemindAt == overnight.LocalEnd, "跨日结束点属于次日");
+        Require(ReminderEvent.ResolveReminderTime(overnight.LocalStart, overnight.LocalEnd, TimeSpan.FromHours(22)) == Local(2, 22, 0),
+            "跨日事件仍可当天提前提醒");
         evt.RepeatMinutes = 3000;
         Require(evt.Validate(Local(2, 9, 0)) != null, "超出范围的间隔应被拒绝");
         evt.RepeatMinutes = 30;

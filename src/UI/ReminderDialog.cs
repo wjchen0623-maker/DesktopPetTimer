@@ -152,7 +152,7 @@ internal sealed partial class ReminderDialog : Window
         form.Children.Add(level);
 
         remindRow = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
-        remindRow.Children.Add(Caption("提醒时刻", "默认跟随开始时间，可单独修改"));
+        remindRow.Children.Add(Caption("提醒时刻", "默认跟随开始，跨日时 00:00 至结束时刻按次日计算"));
         remind = new ReminderDateTimeInput(false, "提醒时刻", NumberFontSize);
         remindRow.Children.Add(remind);
         form.Children.Add(remindRow);
@@ -564,7 +564,7 @@ internal sealed partial class ReminderDialog : Window
             LocalStart = day.Date.Add(startTime),
             LocalEnd = endDate.Add(endTime),
             Level = (ReminderLevel)(level.SelectedIndex + 1),
-            LocalRemindAt = day.Date.Add(remindTime),
+            LocalRemindAt = ReminderEvent.ResolveReminderTime(day.Date.Add(startTime), endDate.Add(endTime), remindTime),
             LeadMinutes = leadValue,
             RepeatMinutes = repeatValue,
             AskLeadMinutes = askMinutes,
@@ -573,15 +573,12 @@ internal sealed partial class ReminderDialog : Window
             AskTiming = ask.SelectedIndex == 2 ? ReminderAskTiming.BeforeStart : ask.SelectedIndex == 1 ? ReminderAskTiming.AtStart : ReminderAskTiming.AtEnd
         };
         ReminderEvent existing = editingId == null ? null : events.FirstOrDefault(item => item.Id == editingId);
-        if (existing != null)
-        {
-            evt.Status = existing.Status;
-            evt.Muted = existing.Muted;
-            evt.LastFiredUtcTicks = existing.LastFiredUtcTicks;
-            evt.LastAskUtcTicks = existing.LastAskUtcTicks;
-            evt.SnoozeUntilUtcTicks = existing.SnoozeUntilUtcTicks;
-            evt.CreatedUtcTicks = existing.CreatedUtcTicks;
-        }
+        if (editingId != null && existing == null) { ShowError("原日程已移除，请重新新建。"); return; }
+        // 只改标题等属性时，保留旧版本已经保存的完整提醒日期，避免重复触发。
+        if (existing != null && existing.Level == ReminderLevel.AtTime && evt.Level == ReminderLevel.AtTime &&
+            existing.LocalStart == evt.LocalStart && existing.LocalEnd == evt.LocalEnd &&
+            existing.LocalRemindAt.TimeOfDay == remindTime)
+            evt.LocalRemindAt = existing.LocalRemindAt;
         string failure;
         if (!save(evt, out failure)) { ShowError(failure); return; }
         RefreshList();
