@@ -132,7 +132,7 @@ internal sealed class ChatSession : IDisposable
         return conversations.Find(conversation => string.Equals(conversation.Id, id, StringComparison.OrdinalIgnoreCase));
     }
 
-    private void SaveBeforeSwitch()
+    internal void SaveBeforeSwitch()
     {
         if (historyNeedsSaving) SaveHistory();
         bool restore = Busy && !HasDraft;

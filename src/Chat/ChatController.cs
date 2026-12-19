@@ -128,7 +128,8 @@ internal sealed class ChatController : IDisposable
     private void EnsureBubble()
     {
         if (bubble != null) return;
-        bubble = new ChatBubbleWindow(pet, session, anchor, Dismiss, OpenSettings, SwitchToFull, openRoom);
+        bubble = new ChatBubbleWindow(pet, session, anchor, Dismiss, OpenSettings, SwitchToFull, openRoom,
+            characters == null ? null : characters(), selectCharacter);
         bubble.Closed += delegate
         {
             bubble = null;
@@ -252,11 +253,11 @@ internal sealed class ChatController : IDisposable
         CloseOpening();
     }
 
-    internal void ResumeInMode(bool fullWindow)
+    internal void ResumeInMode(bool fullWindow, bool focus = false)
     {
         useFull = fullWindow;
         visible = true;
-        Present(false, true);
+        Present(focus, true);
     }
 
     private void SwitchToFull() { useFull = true; visible = true; Present(true, false); }

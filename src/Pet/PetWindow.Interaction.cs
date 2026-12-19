@@ -92,7 +92,7 @@ internal sealed partial class PetWindow
         var dialog = new TimerDialog(deadline.HasValue ? lastDuration : defaultDuration, deadline.HasValue, alwaysOnTop, playSound,
             SetLayer, delegate(bool value) { playSound = value; SavePreferences(); }, OpenAppearance,
             CurrentAlertEffect, SetEffect, PreviewEffect, defaultDuration, SetDefaultDuration,
-            settingsExpandedByDefault, SetSettingsExpandedDefault, OpenReminders, ReminderSummary, appearance.Character,
+            OpenReminders, ReminderSummary, appearance.Character,
             new LoginStartup()) { Owner = this, Topmost = Topmost };
         settingsDialog = dialog;
         PetDialogPlacement.Place(dialog, ChatAnchor());
@@ -125,13 +125,29 @@ internal sealed partial class PetWindow
         // the dialog, so entered duration, expansion and keyboard focus survive.
         DispatcherOperation pending = null;
         bool closed = false;
+        Point previousPosition = new Point(Left, Top);
+        double previousWidth = Width;
         Action queue = delegate
         {
             if (closed || (pending != null && pending.Status == DispatcherOperationStatus.Pending)) return;
             pending = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate
             {
                 pending = null;
-                if (!closed && dialog.IsVisible) PetDialogPlacement.Place(dialog, ChatAnchor());
+                if (closed || !dialog.IsVisible) return;
+                Point? follow = null;
+                if (dialog is AppearanceDialog)
+                {
+                    // Rebase at the actual clamped edge on each move. Reversing direction
+                    // then moves the room immediately, even after dragging past that edge.
+                    var current = new Point(Left, Top);
+                    Vector delta = current - previousPosition;
+                    bool resized = Width != previousWidth;
+                    follow = new Point(resized || delta.X == 0 ? dialog.Left : double.NaN,
+                        dialog.Top + (resized ? 0 : delta.Y));
+                    previousPosition = current;
+                    previousWidth = Width;
+                }
+                PetDialogPlacement.Place(dialog, ChatAnchor(), follow);
             }));
         };
         EventHandler moved = delegate { queue(); };

@@ -375,11 +375,8 @@ internal sealed partial class PetWindow : Window
         if (delta == 0) return IntPtr.Zero;
         handled = true;
         // High-resolution wheels may deliver fractions of the standard 120-unit detent.
-        if (Math.Sign(wheelRemainder) != Math.Sign(delta)) wheelRemainder = 0;
-        wheelRemainder += delta;
-        int steps = wheelRemainder / 120;
-        wheelRemainder %= 120;
-        if (steps != 0) SetScalePercent(scalePercent + steps * PetScale.Step);
+        int change = PetScale.WheelChange(delta, ref wheelRemainder);
+        if (change != 0) SetScalePercent(scalePercent + change);
         return IntPtr.Zero;
     }
 

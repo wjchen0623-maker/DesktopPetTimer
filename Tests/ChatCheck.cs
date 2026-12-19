@@ -1502,6 +1502,27 @@ internal static class ChatCheck
         var returnController = (ChatController)Get(pet, "chat");
         Call(returnController, "SwitchToBubble"); Pump(25);
         var sourceBubble = (ChatBubbleWindow)Get(returnController, "bubble");
+        var inline = (ComboBox)Get(sourceBubble, "characterPicker");
+        Require(inline.IsVisible && Equals(inline.SelectedValue, ChatCharacter.DefaultId) && inline.Items.Count > 1,
+            "Bubble shows current role in the input heading");
+        SaveImage(sourceBubble, "chat-role-switch.png");
+        inline.IsDropDownOpen = true; Pump(25);
+        Require(inline.IsDropDownOpen, "Role list opens inside the bubble");
+        inline.IsDropDownOpen = false;
+        ((TextBox)Get(sourceBubble, "input")).Text = "刚写的火花草稿";
+        inline.SelectedItem = inline.Items.OfType<ChatCharacter>().Single(item => item.Id == "firefly"); Pump(50);
+        var quick = (ChatController)Get(pet, "chat");
+        var quickBubble = (ChatBubbleWindow)Get(quick, "bubble");
+        var quickSession = (ChatSession)Get(quick, "session");
+        Require(!sourceBubble.IsVisible && quickBubble.IsVisible && quickBubble.Kind == ChatBubbleKind.Input &&
+            quickSession.Character.Id == "firefly" && Get(quick, "full") == null && quickSession.Draft != "刚写的火花草稿" &&
+            ReferenceEquals(Get(pet,"appearance"), anotherPose), "Inline switching preserves bubble mode, pose and separate drafts");
+        ((TextBox)Get(quickBubble, "input")).Text = "流萤的新草稿";
+        ((ComboBox)Get(quickBubble, "characterPicker")).SelectedValue = ChatCharacter.DefaultId; Pump(50);
+        sourceBubble = (ChatBubbleWindow)Get(Get(pet,"chat"), "bubble");
+        Require(((TextBox)Get(sourceBubble, "input")).Text == "刚写的火花草稿" &&
+            ((ChatSession)Get(Get(pet,"chat"),"session")).History.Single().User == "旧火花消息",
+            "Immediate switch back restores draft before debounce and keeps role history separate");
         ClickButton(sourceBubble, "角色小屋"); Pump(20);
         room = (AppearanceDialog)Get(pet, "appearanceDialog");
         roomRoles = (ComboBox)Get(room, "character");
@@ -1510,7 +1531,8 @@ internal static class ChatCheck
         var newController = (ChatController)Get(pet, "chat");
         var newBubble = (ChatBubbleWindow)Get(newController, "bubble");
         Require(room.IsVisible && !sourceBubble.IsVisible && newBubble.IsVisible && newBubble.Kind == ChatBubbleKind.Input &&
-            Get(newController, "full") == null && ((ChatSession)Get(newController, "session")).Character.Id == "firefly",
+            Get(newController, "full") == null && ((ChatSession)Get(newController, "session")).Character.Id == "firefly" &&
+            ((TextBox)Get(newBubble,"input")).Text == "流萤的新草稿",
             "The role room preserves bubble mode even when the default chat mode is the full window");
         pet.Close(); Pump(25);
         Console.WriteLine("PASS character picker, room access, fixed settings tabs and footer, cross-page validation and draft persistence");

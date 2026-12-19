@@ -6,7 +6,6 @@ using System.Linq;
 
 internal sealed partial class PetWindow
 {
-    private bool settingsExpandedByDefault;
     private readonly Dictionary<string, string> selectedEffects = new Dictionary<string, string>(StringComparer.Ordinal);
     private readonly Dictionary<string, string> lastLooks = new Dictionary<string, string>(StringComparer.Ordinal);
     private static readonly string[] legacyEffects = { "glow", "cards", "rabbits", "stars" };
@@ -41,7 +40,6 @@ internal sealed partial class PetWindow
                 int.TryParse(values[9], NumberStyles.Integer, CultureInfo.InvariantCulture, out maximum) &&
                 PetIdleAnimator.IsValidInterval(minimum, maximum))
             { idleMinimumMinutes = minimum; idleMaximumMinutes = maximum; }
-            if (values.Length > 10 && bool.TryParse(values[10], out parsed)) settingsExpandedByDefault = parsed;
             if (values.Length > 11) disabledIdleActions.UnionWith(values[11].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
             int visibleCount;
             if (values.Length > 13 && int.TryParse(values[13], out visibleCount) &&
@@ -98,7 +96,8 @@ internal sealed partial class PetWindow
                 Math.Max(0, Array.IndexOf(legacyEffects, legacy)).ToString(CultureInfo.InvariantCulture), scalePercent.ToString(CultureInfo.InvariantCulture), wheelScalingEnabled.ToString(),
                 ((int)defaultDuration.TotalSeconds).ToString(CultureInfo.InvariantCulture), idleAnimationEnabled.ToString(),
                 idleMinimumMinutes.ToString(CultureInfo.InvariantCulture), idleMaximumMinutes.ToString(CultureInfo.InvariantCulture),
-                settingsExpandedByDefault.ToString(), string.Join(",", disabledIdleActions.OrderBy(id => id, StringComparer.Ordinal)), startupEntrance.ToString(),
+                // Keep the retired expansion flag slot so older preferences and role choices stay aligned.
+                bool.FalseString, string.Join(",", disabledIdleActions.OrderBy(id => id, StringComparer.Ordinal)), startupEntrance.ToString(),
                 reminderVisibleCount.ToString(CultureInfo.InvariantCulture),
                 WriteRoleChoices(selectedEffects), WriteRoleChoices(lastLooks) });
             return true;
@@ -114,15 +113,6 @@ internal sealed partial class PetWindow
         reminderVisibleCount = count;
         if (SavePreferences()) return true;
         reminderVisibleCount = previous;
-        return false;
-    }
-
-    private bool SetSettingsExpandedDefault(bool expanded)
-    {
-        bool previous = settingsExpandedByDefault;
-        settingsExpandedByDefault = expanded;
-        if (SavePreferences()) return true;
-        settingsExpandedByDefault = previous;
         return false;
     }
 }

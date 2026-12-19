@@ -3,7 +3,7 @@ using System.Windows;
 
 internal static class PetDialogPlacement
 {
-    internal static void Place(Window dialog, PetChatAnchor anchor)
+    internal static void Place(Window dialog, PetChatAnchor anchor, Point? follow = null)
     {
         if (!dialog.IsLoaded) dialog.WindowStartupLocation = WindowStartupLocation.Manual;
         Rect work = anchor.WorkArea;
@@ -38,7 +38,10 @@ internal static class PetDialogPlacement
             content.Measure(new Size(width, dialog.MaxHeight));
             height = content.DesiredSize.Height;
         }
-        double y = Math.Max(room.Top, Math.Min(anchor.Head.Y - 40, room.Bottom - height));
+        if (follow.HasValue && !double.IsNaN(follow.Value.X))
+            x = Math.Max(room.Left, Math.Min(follow.Value.X, room.Right - width));
+        double targetY = follow.HasValue ? follow.Value.Y : anchor.Head.Y - 40;
+        double y = Math.Max(room.Top, Math.Min(targetY, room.Bottom - height));
         if (double.IsNaN(dialog.Left) || Math.Abs(dialog.Left - x) > .5) dialog.Left = x;
         if (double.IsNaN(dialog.Top) || Math.Abs(dialog.Top - y) > .5) dialog.Top = y;
     }

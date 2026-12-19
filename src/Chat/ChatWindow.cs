@@ -170,12 +170,7 @@ internal sealed class ChatWindow : Window
     private DockPanel CharacterPicker(IList<ChatCharacter> characters, Action<string> selectCharacter)
     {
         var row = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-        var picker = new ComboBox
-        {
-            ItemsSource = characters, DisplayMemberPath = "Name",
-            SelectedItem = characters.FirstOrDefault(item => item.Id == session.Character.Id)
-        };
-        System.Windows.Automation.AutomationProperties.SetName(picker, "聊天角色");
+        var picker = ChatUi.CharacterPicker(characters, session.Character.Id);
         var change = ChatUi.Button("切换角色", delegate
         {
             var selected = picker.SelectedItem as ChatCharacter;

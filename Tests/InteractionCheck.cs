@@ -265,6 +265,15 @@ internal static class InteractionCheck
         Require(gallery != null && roomWork.Contains(new Rect(gallery.Left, gallery.Top, gallery.ActualWidth, gallery.ActualHeight)),
             "Right-click room fits the current work area on first open");
         Require(!blocked && gallery != null && gallery.IsVisible && gallery.Owner == pet, "Gallery leaves the pet's native input enabled");
+        pet.Top = roomWork.Bottom - pet.Height; Pump(60);
+        var bottom = gallery.Top;
+        pet.Top -= 20; Pump(60);
+        Require(Math.Abs(gallery.Top - Math.Max(roomWork.Top + 8, bottom - 20)) < 2, "Room follows the first upward movement at the lower edge");
+        pet.Top = roomWork.Top; Pump(60);
+        var upper = gallery.Top;
+        pet.Top += 18; Pump(60);
+        Require(Math.Abs(gallery.Top - Math.Min(roomWork.Bottom - 8 - gallery.ActualHeight, upper + 18)) < 2,
+            "Room follows immediately when reversing at the upper edge");
         menu.IsOpen = true; Pump(30);
         Require(menu.IsOpen && command.IsEnabled, "Pet menu reopens while the gallery stays visible");
         menu.IsOpen = false;
@@ -275,7 +284,6 @@ internal static class InteractionCheck
         Require(timer != null && timer.IsVisible && gallery.IsVisible, "Single click opens the timer alongside the gallery");
         Descendants(gallery).OfType<Button>().Single(b => (string)b.Content == "完成").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Require(!gallery.IsVisible && Get(pet, "appearanceDialog") == null && timer.IsVisible, "Done releases only the gallery");
-        ((Expander)Get(timer, "advanced")).IsExpanded = true; Pump(30);
         Descendants(timer).OfType<Button>().Single(b => (string)b.Content == "角色小屋").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         gallery = (AppearanceDialog)Get(pet, "appearanceDialog");
         Require(gallery != null && gallery.IsVisible && gallery.Owner == pet, "Timer entry opens an independent gallery");
@@ -328,9 +336,6 @@ internal static class InteractionCheck
                     "Following settings remain inside the monitor at screen edges and all tested scales");
             }
         }
-        ((Expander)Get(dialog, "advanced")).IsExpanded = true; Pump(60);
-        Require(((PetChatAnchor)CallResult(pet, "ChatAnchor")).WorkArea.Contains(new Rect(dialog.Left, dialog.Top, dialog.ActualWidth, dialog.ActualHeight)),
-            "Expanded settings stay within the screen");
         Require(ReferenceEquals(dialog, Get(pet, "settingsDialog")) && ((TextBox)Get(dialog, "hours")).Text == "4" && Get(pet, "deadline") == null,
             "Following reuses the dialog without submitting or clearing entered time");
 
@@ -365,7 +370,7 @@ internal static class InteractionCheck
         CallResult(pet, "OpenChat", false); Pump(30);
         Require(full.IsVisible && ((TextBox)Get(full, "input")).Text == "完整窗口也保留草稿", "Full chat reopens with its draft intact");
         session.Settings.FullWindow = false; controller.Open(); Pump(20); Call(controller, "Dismiss");
-        Console.WriteLine("PASS exclusive bubble/full/settings switching, preserved drafts, model settings edits, follow while moving/scaling/expanding and queued callback cleanup");
+        Console.WriteLine("PASS exclusive bubble/full/settings switching, preserved drafts, model settings edits, follow while moving/scaling and queued callback cleanup");
     }
     static void CheckChatTabDrag(ChatController controller, ChatSettingsWindow window, ChatSession session)
     {

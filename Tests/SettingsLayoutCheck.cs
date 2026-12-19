@@ -30,22 +30,19 @@ internal static class SettingsLayoutCheck
         var pet = new PetWindow(prefs); pet.Show();
         Call(pet, "StartCountdown", TimeSpan.FromHours(3)); object deadline = Get(pet, "deadline");
         var dialog = Open(pet);
-        var advanced = (Expander)Get(dialog, "advanced");
-        var expand = Named<Button>(dialog, "展开或收起更多设置");
-        var defaults = Named<ToggleButton>(dialog, "默认展开更多设置");
         var layer = Named<ComboBox>(dialog, "桌宠显示位置");
-        Require(!advanced.IsExpanded && !defaults.IsChecked.Value && layer.IsVisible, "Legacy prefs collapse extras and keep display layer visible");
-        Require(dialog.ActualWidth == 360 && dialog.ActualHeight <= 410, "Compact main view remains small");
+        Require(layer.IsVisible && !Find(dialog).OfType<Expander>().Any() &&
+            Find(dialog).OfType<Button>().Any(b => Equals(b.Content,"设为默认") && b.IsVisible),
+            "All timer settings are present without an expander");
+        Require(dialog.ActualWidth == 360 && dialog.ActualHeight <= 500, "Single-page timer remains compact");
         CheckLabelFits(Named<Button>(dialog, "打开日程设置"));
         var heading = Find(dialog).OfType<TextBlock>().Single(t => t.Text == "自定义时长");
         var hint = Find(dialog).OfType<TextBlock>().Single(t => t.Text == "留空为 0 · 方向键可调整");
         Rect h = Bounds(heading, dialog), tipBounds = Bounds(hint, dialog);
         Require(tipBounds.Left > h.Right && Math.Abs(tipBounds.Top + tipBounds.Height / 2 - h.Top - h.Height / 2) < 3 &&
             tipBounds.Right < dialog.ActualWidth - 16, "Keyboard hint is beside the heading, fully visible");
-        Require(Bounds(layer, dialog).Bottom < Bounds(expand, dialog).Top && Bounds(expand, dialog).Right < Bounds(defaults, dialog).Left,
-            "Layer picker is above distinct expand and default buttons");
         layer.SelectedIndex = 1; Pump();
-        Require(!(bool)Get(pet, "alwaysOnTop") && deadline.Equals(Get(pet, "deadline")), "Collapsed view changes layer without touching countdown");
+        Require(!(bool)Get(pet, "alwaysOnTop") && deadline.Equals(Get(pet, "deadline")), "Timer changes layer without touching countdown");
         Save(dialog, "settings-main.png");
         var roomButton = Find(dialog).OfType<Button>().Single(b => Equals(b.Content, "角色小屋"));
         Require(roomButton.IsVisible && Bounds(layer,dialog).Right <= Bounds(roomButton,dialog).Left, "Room shortcut next to layer picker stays visible");
@@ -77,9 +74,7 @@ internal static class SettingsLayoutCheck
             "Tooltip popup uses the pet theme instead of the system template");
         Save(tip, "settings-tooltip.png"); tip.IsOpen = false;
 
-        Click(expand); Require(advanced.IsExpanded && !defaults.IsChecked.Value, "Manual expansion leaves default unchanged");
-        Require(Named<CheckBox>(dialog, "开机自启动").IsVisible, "Login startup is available in global settings");
-        Require(expand.Content.ToString().Contains("收起"), "Expand button describes its next action");
+        Require(Named<CheckBox>(dialog, "开机自启动").IsVisible, "Login startup is available directly");
         var effectTitle = Find(dialog).OfType<TextBlock>().Single(t => t.Text == "到时特效");
         var sound = Find(dialog).OfType<CheckBox>().Single(c => Equals(c.Content, "到时播放提示音"));
         var startup = Named<CheckBox>(dialog, "开机自启动");
@@ -91,39 +86,24 @@ internal static class SettingsLayoutCheck
             Get(pet,"animationSettingsPanel") == null, "Timer stays compact without constructing room controls");
         Toggle(sound);
         Require((bool)Get(pet, "playSound") && File.ReadAllLines(prefs)[1] == "True", "Inline sound toggle persists");
-        Save(dialog, "settings-expanded.png");
-        Click(expand); Toggle(defaults);
-        Require(!advanced.IsExpanded && defaults.IsChecked == true && (bool)Get(pet, "settingsExpandedByDefault"),
-            "Default toggle saves expanded mode without expanding this window");
-        Require(File.ReadAllLines(prefs)[10] == "True" && deadline.Equals(Get(pet, "deadline")), "Preference persists and timer remains unchanged");
-        dialog.Close(); dialog = Open(pet);
-        Require(((Expander)Get(dialog, "advanced")).IsExpanded, "Next open honors expanded default");
+        Require(deadline.Equals(Get(pet, "deadline")), "Changing preferences preserves the timer");
         dialog.Close(); pet.Close();
-
-        pet = new PetWindow(prefs); pet.Show(); dialog = Open(pet);
-        Require(((Expander)Get(dialog, "advanced")).IsExpanded && !(bool)Get(pet, "alwaysOnTop"), "Default and layer survive recreation");
-        defaults = Named<ToggleButton>(dialog, "默认展开更多设置"); Toggle(defaults);
-        Require(((Expander)Get(dialog, "advanced")).IsExpanded && defaults.IsChecked == false, "Choosing collapsed default leaves current expanded pane open");
-        dialog.Close(); pet.Close();
-        pet = new PetWindow(prefs); pet.Show(); dialog = Open(pet);
-        Require(!((Expander)Get(dialog, "advanced")).IsExpanded, "Collapsed default survives recreation");
-        dialog.Close(); pet.Close();
-        Console.WriteLine("PASS compact layout, inline hint, persistent layer picker, themed tooltip, independent buttons and restart persistence");
-
-        foreach (string invalid in new[] { "", "not-a-bool" })
+        foreach (string legacy in new[] { "True", "False", "not-a-bool" })
         {
-            File.WriteAllLines(prefs, old.Concat(new[] { invalid })); pet = new PetWindow(prefs);
-            Require(!(bool)Get(pet, "settingsExpandedByDefault"), "Invalid stored default safely collapses"); pet.Close();
+            File.WriteAllLines(prefs, old.Concat(new[] { legacy, "legacy-action", "True", "3" }));
+            pet = new PetWindow(prefs); pet.Show(); dialog = Open(pet);
+            Require(Named<CheckBox>(dialog, "开机自启动").IsVisible && (bool)Get(pet, "startupEntrance"),
+                "Retired flag cannot hide settings or shift later preferences");
+            Toggle(Find(dialog).OfType<CheckBox>().Single(c => Equals(c.Content,"到时播放提示音")));
+            var lines = File.ReadAllLines(prefs);
+            Require(lines[11] == "legacy-action" && lines[12] == "True", "Writing preferences preserves later fields");
+            dialog.Close(); pet.Close();
         }
-        string blocked = Path.Combine(folder, "blocked"); File.WriteAllText(blocked, "not a directory");
-        pet = new PetWindow(Path.Combine(blocked, "prefs.txt")); pet.Show(); dialog = Open(pet);
-        defaults = Named<ToggleButton>(dialog, "默认展开更多设置"); Toggle(defaults);
-        Require(defaults.IsChecked == false && !(bool)Get(pet, "settingsExpandedByDefault") &&
-            ((TextBlock)Get(dialog, "error")).Text.Contains("未能保存"), "Failed save rolls back both preference and button with feedback");
+        pet = new PetWindow(prefs); pet.Show(); dialog = Open(pet);
         CheckScaledLayout(dialog);
         dialog.Close(); pet.Close();
         Require(Application.Current.Windows.Count == 0, "Dialogs and test windows clean up");
-        Console.WriteLine("PASS old/invalid preference compatibility and failed-write rollback");
+        Console.WriteLine("PASS legacy setting compatibility and field alignment");
     }
     static void CheckShortScreens()
     {
@@ -174,28 +154,22 @@ internal static class SettingsLayoutCheck
         dialog.Content = null;
         var host = new ContentControl { Content = form, FontFamily = dialog.FontFamily, FontSize = dialog.FontSize,
             Foreground = dialog.Foreground, Resources = dialog.Resources, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        var advanced = (Expander)Get(dialog, "advanced");
         var size = new Size(dialog.Width, 680);
         host.Measure(size);
         host.Arrange(new Rect(host.DesiredSize));
         foreach (double scale in new[] { 1.0, 1.25, 1.5, 2.0 })
         {
-            foreach (bool expanded in new[] { false, true })
-            {
-                advanced.IsExpanded = expanded;
-                host.UpdateLayout();
-                VisualTreeHelper.SetRootDpi(host, new DpiScale(scale, scale));
-                host.InvalidateMeasure();
-                host.Measure(size);
-                host.Arrange(new Rect(0, 0, dialog.Width, host.DesiredSize.Height));
-                host.UpdateLayout();
-                var open = Named<Button>(host, "打开日程设置");
-                Require(VisualTreeHelper.GetDpi(open).DpiScaleY == scale,
-                    string.Format("Expected {0:P0} on the real button, got {1:P0}", scale, VisualTreeHelper.GetDpi(open).DpiScaleY));
-                foreach (var button in Find(host).OfType<Button>().Where(b => b.Content is string && b.ActualWidth > 0))
-                    CheckLabelFits(button);
-                CheckLabelFits(Named<ToggleButton>(host, "默认展开更多设置"));
-            }
+            host.UpdateLayout();
+            VisualTreeHelper.SetRootDpi(host, new DpiScale(scale, scale));
+            host.InvalidateMeasure();
+            host.Measure(size);
+            host.Arrange(new Rect(0, 0, dialog.Width, host.DesiredSize.Height));
+            host.UpdateLayout();
+            var open = Named<Button>(host, "打开日程设置");
+            Require(VisualTreeHelper.GetDpi(open).DpiScaleY == scale,
+                string.Format("Expected {0:P0} on the real button, got {1:P0}", scale, VisualTreeHelper.GetDpi(open).DpiScaleY));
+            foreach (var button in Find(host).OfType<Button>().Where(b => b.Content is string && b.ActualWidth > 0))
+                CheckLabelFits(button);
         }
         var reminder = Named<Button>(host, "打开日程设置");
         double previousHeight = reminder.ActualHeight;
@@ -206,7 +180,7 @@ internal static class SettingsLayoutCheck
         CheckLabelFits(reminder);
         Require(reminder.ActualHeight > previousHeight && Bounds(summary, host).Right <= Bounds(reminder, host).Left &&
             summary.ActualHeight > 2 * summary.FontSize, "Larger text grows the button and a long reminder wraps beside it");
-        Console.WriteLine("PASS Chinese button labels at 100%, 125%, 150% and 200% in compact and expanded layouts");
+        Console.WriteLine("PASS Chinese button labels at 100%, 125%, 150% and 200% in single-page layout");
     }
     static Rect Bounds(FrameworkElement child, Visual parent) { return child.TransformToAncestor(parent).TransformBounds(new Rect(0, 0, child.ActualWidth, child.ActualHeight)); }
     static T Named<T>(DependencyObject root, string name) where T : DependencyObject

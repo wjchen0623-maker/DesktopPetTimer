@@ -72,25 +72,6 @@
       </Setter.Value>
     </Setter>
   </Style>
-  <Style x:Key="PetSettingsExpander" TargetType="Expander">
-    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-    <Setter Property="Template">
-      <Setter.Value>
-        <ControlTemplate TargetType="Expander">
-          <StackPanel>
-            <ContentPresenter ContentSource="Header"/>
-            <Border x:Name="Settings" Visibility="Collapsed" BorderBrush="{DynamicResource Outline}" BorderThickness="0,1,0,0" Padding="0,4,0,0" Margin="0,10,0,0">
-              <ContentPresenter ContentSource="Content"/>
-            </Border>
-          </StackPanel>
-          <ControlTemplate.Triggers>
-            <Trigger Property="IsExpanded" Value="True"><Setter TargetName="Settings" Property="Visibility" Value="Visible"/></Trigger>
-          </ControlTemplate.Triggers>
-        </ControlTemplate>
-      </Setter.Value>
-    </Setter>
-  </Style>
-
   <Style x:Key="PetScrollButton" TargetType="RepeatButton">
     <Setter Property="Focusable" Value="False"/>
     <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
@@ -343,24 +324,6 @@
     <Setter Property="BorderBrush" Value="{DynamicResource Highlight}"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
   </Style>
-  <Style x:Key="SettingsExpandButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-    <Setter Property="ContentTemplate">
-      <Setter.Value>
-        <DataTemplate>
-          <StackPanel Orientation="Horizontal">
-            <TextBlock Text="{Binding}"/>
-            <ContentPresenter Content="{Binding IsExpanded, RelativeSource={RelativeSource AncestorType={x:Type Expander}}}"
-                              ContentTemplate="{StaticResource DisclosureIndicator}" VerticalAlignment="Center" Margin="8,0,0,0"/>
-          </StackPanel>
-        </DataTemplate>
-      </Setter.Value>
-    </Setter>
-    <Setter Property="Background" Value="{DynamicResource Selected}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
-    <Setter Property="FontWeight" Value="SemiBold"/>
-    <Setter Property="Padding" Value="8,8"/>
-    <Setter Property="MinHeight" Value="38"/>
-  </Style>
   <Style x:Key="SettingsDefaultToggle" TargetType="ToggleButton">
     <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
     <Setter Property="FontSize" Value="12"/>
@@ -443,6 +406,7 @@
     </Setter>
   </Style>
   <Style TargetType="ComboBox">
+    <Setter Property="Padding" Value="12,7,30,7"/>
     <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
     <Setter Property="MinHeight" Value="38"/>
     <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
@@ -463,7 +427,7 @@
                 </ControlTemplate>
               </ToggleButton.Template>
             </ToggleButton>
-            <ContentPresenter Margin="12,7,30,7" VerticalAlignment="Center" IsHitTestVisible="False"
+            <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" IsHitTestVisible="False"
                               Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                               ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"/>
             <ContentPresenter Content="{TemplateBinding IsDropDownOpen}" ContentTemplate="{StaticResource DisclosureIndicator}"
@@ -528,7 +492,7 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Slider">
-          <Grid>
+          <Grid Background="{TemplateBinding Background}">
             <Grid.RowDefinitions><RowDefinition Height="24"/><RowDefinition Height="10"/></Grid.RowDefinitions>
             <Track x:Name="PART_Track" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
                    Value="{Binding Value, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">

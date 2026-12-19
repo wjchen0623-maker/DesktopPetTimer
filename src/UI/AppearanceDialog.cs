@@ -3,8 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
 
 internal sealed class AppearanceDialog : Window
 {
@@ -192,7 +193,7 @@ internal sealed class AppearanceDialog : Window
             {
                 Content = "滚轮调节",
                 IsChecked = wheelScalingEnabled,
-                ToolTip = "开启后，将鼠标停在人物上：向上滚动放大，向下滚动缩小。每档 10%。"
+                ToolTip = "控制人物身上的滚轮缩放。下方滑块始终支持滚轮。"
             };
             wheelToggle.SetResourceReference(StyleProperty, "WheelScaleToggle");
             System.Windows.Automation.AutomationProperties.SetName(wheelToggle, "滚轮调节人物大小");
@@ -209,9 +210,19 @@ internal sealed class AppearanceDialog : Window
             IsSnapToTickEnabled = true, IsMoveToPointEnabled = true,
             TickPlacement = TickPlacement.BottomRight,
             Value = PetScale.Normalize(scalePercent),
-            ToolTip = "20%–240%，每档 10%。人物与特效同步缩放。"
+            ToolTip = "拖动或在滑块上滚动鼠标，每档 10%，范围 20%–240%。"
         };
         System.Windows.Automation.AutomationProperties.SetName(sizeSlider, "人物大小百分比");
+        // The explicit control works even when wheel resizing on the pet is off.
+        int remainder = 0;
+        sizeSlider.Background = Brushes.Transparent;
+        sizeSlider.MouseLeave += delegate { remainder = 0; };
+        sizeSlider.PreviewMouseWheel += delegate(object sender, MouseWheelEventArgs e)
+        {
+            e.Handled = true;
+            int change = PetScale.WheelChange(e.Delta, ref remainder);
+            if (change != 0) sizeSlider.Value = PetScale.Normalize(sizeSlider.Value + change);
+        };
         sizeSlider.ValueChanged += delegate
         {
             int percent = PetScale.Normalize(sizeSlider.Value);

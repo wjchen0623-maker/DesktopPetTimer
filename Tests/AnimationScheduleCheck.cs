@@ -47,15 +47,18 @@ internal static class AnimationScheduleCheck
         var choices = (StackPanel)Get(panel, "choices");
         var angry = PetAppearance.Find("portrait-angry");
         var standing = PetAppearance.Find("portrait-original");
-        Click(panel, "使用此姿势");
-        Require(ReferenceEquals(Get(pet, "appearance"), standing) && choices.Children.OfType<CheckBox>().Count() == 4,
-            "Standing pose shows its wave and all three actions of the angry pose");
+        Require(choices.Children.OfType<CheckBox>().Select(c => (string)c.Content).SequenceEqual(angry.IdleActions.Select(a => a.Label)) &&
+            !Find(panel).OfType<Button>().Any(b => Equals(b.Content, "使用此姿势")), "Only the active pose's three actions are shown");
         var pointBox = choices.Children.OfType<CheckBox>().Single(b => Equals(b.Content, angry.IdleActions[1].Label));
         typeof(ToggleButton).GetMethod("OnClick", Flags).Invoke(pointBox, null);
+        var posePicker = (ComboBox)Get(dialog, "expression");
+        posePicker.SelectedItem = standing; Pump(30);
         var select = typeof(PetWindow).GetMethod("SelectIdleClip",Flags);
-        Require(ReferenceEquals(select.Invoke(pet, null), standing.IdleActions.Single().Clip),
-            "Configuring another group keeps automatic playback matched to the active pose");
-        Click(panel, "使用此姿势");
+        Require(ReferenceEquals(Get(pet, "appearance"), standing) &&
+            Equals(choices.Children.OfType<CheckBox>().Single().Content, standing.IdleActions.Single().Label) &&
+            ReferenceEquals(select.Invoke(pet, null), standing.IdleActions.Single().Clip),
+            "Switch to standing: the list and playback both contain only its wave");
+        posePicker.SelectedItem = angry; Pump(30);
         var picks = angry.IdleActions.Select(action => choices.Children.OfType<CheckBox>().Single(b => Equals(b.Content, action.Label))).ToArray();
         Require(ReferenceEquals(Get(pet, "appearance"), angry) && picks[1].IsChecked == false &&
             deadline.Equals(Get(pet, "deadline")), "Switching to the angry pose keeps the action selection and countdown");

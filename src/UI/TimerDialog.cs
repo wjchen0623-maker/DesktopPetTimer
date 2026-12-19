@@ -14,7 +14,6 @@ internal sealed class TimerDialog : Window
     private readonly TextBox seconds;
     private readonly TextBox[] durationInputs;
     private readonly TextBlock error;
-    private readonly Expander advanced;
     private readonly Action refreshReminderSummary;
     private readonly ComboBox layer = new ComboBox();
     private readonly TextBlock effectTitle = new TextBlock { FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Text = "到时特效", Margin = new Thickness(0, 0, 12, 0) };
@@ -49,7 +48,7 @@ internal sealed class TimerDialog : Window
         Action<bool> changeLayer, Action<bool> changeSound, Action chooseAppearance = null,
         PetAlertEffect effect = null, Action<PetAlertEffect> changeEffect = null, Action previewEffect = null,
         TimeSpan? defaultDuration = null, Func<TimeSpan, bool> saveDefaultDuration = null,
-        bool expandedByDefault = false, Func<bool, bool> saveExpandedDefault = null, Action openReminders = null,
+        Action openReminders = null,
         Func<string> reminderSummary = null, PetCharacterPack character = null, LoginStartup loginStartup = null)
     {
         Title = "设置倒计时";
@@ -208,42 +207,10 @@ internal sealed class TimerDialog : Window
             });
         }
         form.Children.Add(layerRow);
-        advanced = new Expander { Content = settings, Margin = new Thickness(0, 10, 0, 0), IsExpanded = expandedByDefault };
-        advanced.SetResourceReference(StyleProperty, "PetSettingsExpander");
-        var advancedHeading = new DockPanel();
-        if (saveExpandedDefault != null)
-        {
-            var defaultToggle = new ToggleButton { IsChecked = expandedByDefault, Margin = new Thickness(8, 0, 0, 0),
-                ToolTip = "勾选后，下次打开计时设置时自动展开更多设置；当前面板仍由左侧按钮控制。" };
-            defaultToggle.SetResourceReference(StyleProperty, "SettingsDefaultToggle");
-            System.Windows.Automation.AutomationProperties.SetName(defaultToggle, "默认展开更多设置");
-            Action updateDefaultLabel = delegate { defaultToggle.Content = (expandedByDefault ? "✓ " : "　") + "下次展开"; };
-            updateDefaultLabel();
-            defaultToggle.Click += delegate
-            {
-                bool requested = defaultToggle.IsChecked == true;
-                if (saveExpandedDefault(requested)) { expandedByDefault = requested; error.Visibility = Visibility.Collapsed; }
-                else
-                {
-                    defaultToggle.IsChecked = expandedByDefault;
-                    error.Text = "默认展开状态未能保存，请检查本地配置目录权限。";
-                    error.Visibility = Visibility.Visible;
-                }
-                updateDefaultLabel();
-            };
-            DockPanel.SetDock(defaultToggle, Dock.Right); advancedHeading.Children.Add(defaultToggle);
-        }
-        var expandButton = new Button { ToolTip = "默认时长、提示音和自启动全局共用，特效按角色保存。" };
-        expandButton.SetResourceReference(StyleProperty, "SettingsExpandButton");
-        System.Windows.Automation.AutomationProperties.SetName(expandButton, "展开或收起更多设置");
-        Action updateExpandedLabel = delegate { expandButton.Content = advanced.IsExpanded ? "收起更多设置" : "展开更多设置"; };
-        updateExpandedLabel();
-        expandButton.Click += delegate { advanced.IsExpanded = !advanced.IsExpanded; };
-        advanced.Expanded += delegate { updateExpandedLabel(); };
-        advanced.Collapsed += delegate { updateExpandedLabel(); };
-        advancedHeading.Children.Add(expandButton);
-        advanced.Header = advancedHeading;
-        form.Children.Add(advanced);
+        var extras = new Border { Child = settings, BorderThickness = new Thickness(0, 1, 0, 0),
+            Margin = new Thickness(0, 12, 0, 0), Padding = new Thickness(0, 4, 0, 0) };
+        extras.SetResourceReference(Border.BorderBrushProperty, "Outline");
+        form.Children.Add(extras);
         Loaded += delegate { hours.Focus(); hours.SelectAll(); };
     }
 

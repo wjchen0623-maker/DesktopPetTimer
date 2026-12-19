@@ -1,6 +1,5 @@
 using System;
 using System.Globalization;
-using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -12,7 +11,7 @@ internal sealed class IdleAnimationSettingsPanel : StackPanel
     private readonly TextBox minimum, maximum;
     private readonly TextBlock status;
     private readonly StackPanel choices = new StackPanel();
-    private readonly Expander actionGroup = new Expander { Header = "参与自动播放的动作 · 当前角色", Margin = new Thickness(0, 5, 0, 0) };
+    private readonly Expander actionGroup = new Expander { Header = "参与自动播放的动作 · 当前姿势", Margin = new Thickness(0, 5, 0, 0) };
     private readonly Func<bool, bool> changeEnabled;
     private readonly Func<int, int, bool> saveInterval;
     private bool enabled;
@@ -57,41 +56,24 @@ internal sealed class IdleAnimationSettingsPanel : StackPanel
         Children.Add(actionGroup);
     }
 
-    internal void SetActions(PetAppearance appearance, Func<PetIdleAction,bool> included, Func<PetIdleAction,bool,bool> save,
-        Action<PetAppearance> usePose)
+    internal void SetActions(PetAppearance appearance, Func<PetIdleAction,bool> included, Func<PetIdleAction,bool,bool> save)
     {
         choices.Children.Clear();
-        var poses = appearance.Character.Appearances;
-        actionGroup.Visibility = poses.Any(p => p.SupportsIdleAnimation) ? Visibility.Visible : Visibility.Collapsed;
-        if (actionGroup.Visibility == Visibility.Collapsed) return;
-        foreach (var pose in poses.Where(p => p == appearance || p.SupportsIdleAnimation).OrderByDescending(p => p == appearance))
+        actionGroup.Visibility = appearance.SupportsIdleAnimation ? Visibility.Visible : Visibility.Collapsed;
+        if (!appearance.SupportsIdleAnimation) return;
+        var label = new TextBlock { Text = appearance.Style + " · " + appearance.Label, FontSize = 12,
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 2) };
+        label.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+        choices.Children.Add(label);
+        foreach (var action in appearance.IdleActions)
         {
-            bool current = pose == appearance;
-            var heading = new DockPanel { Margin = new Thickness(0, 6, 0, 2) };
-            if (!current)
+            var check = new CheckBox { Content = action.Label, IsChecked = included(action), Margin = new Thickness(8,3,0,2) };
+            check.Click += delegate
             {
-                var select = new Button { Content = "使用此姿势", FontSize = 12, Padding = new Thickness(8, 3, 8, 3),
-                    Margin = new Thickness(6, 0, 0, 0), ToolTip = "切换到此姿势后，自动播放该组勾选的动作" };
-                select.Click += delegate { usePose(pose); };
-                DockPanel.SetDock(select, Dock.Right);
-                heading.Children.Add(select);
-            }
-            var label = new TextBlock { Text = (current ? "当前 · " : "") + pose.Style + " · " + pose.Label
-                + (pose.SupportsIdleAnimation ? "" : "（暂无动作）"), FontSize = 12,
-                TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-            label.SetResourceReference(TextBlock.ForegroundProperty, current ? "Accent" : "Muted");
-            heading.Children.Add(label);
-            choices.Children.Add(heading);
-            foreach (var action in pose.IdleActions)
-            {
-                var check = new CheckBox { Content = action.Label, IsChecked = included(action), Margin = new Thickness(8,3,0,2) };
-                check.Click += delegate
-                {
-                    if (save(action, check.IsChecked == true)) status.Visibility = Visibility.Collapsed;
-                    else { check.IsChecked = included(action); ShowStatus("动作选择未能保存。", true); }
-                };
-                choices.Children.Add(check);
-            }
+                if (save(action, check.IsChecked == true)) status.Visibility = Visibility.Collapsed;
+                else { check.IsChecked = included(action); ShowStatus("动作选择未能保存。", true); }
+            };
+            choices.Children.Add(check);
         }
     }
 

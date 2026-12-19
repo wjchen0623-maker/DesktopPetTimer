@@ -71,7 +71,7 @@ internal static class LoginStartupCheck
     static TimerDialog Open(LoginStartup setting)
     {
         var dialog = new TimerDialog(TimeSpan.Zero, false, true, false, delegate { }, delegate { },
-            expandedByDefault: true, loginStartup: setting);
+            loginStartup: setting);
         dialog.ShowModeless();
         dialog.Dispatcher.Invoke(new Action(delegate { }), DispatcherPriority.ApplicationIdle);
         return dialog;

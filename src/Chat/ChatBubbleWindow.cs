@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -14,6 +16,8 @@ internal sealed class ChatBubbleWindow : Window
     private readonly Action dismiss, settings, expand, openRoom;
     private readonly StackPanel content;
     private readonly TextBlock title, conversationTitle;
+    private readonly StackPanel inputHeading;
+    private readonly ComboBox characterPicker;
     private readonly Border normalSurface;
     private readonly ThoughtBubbleView thought;
     private readonly DispatcherTimer animation = new DispatcherTimer();
@@ -27,7 +31,8 @@ internal sealed class ChatBubbleWindow : Window
     private DispatcherOperation placement;
     internal ChatBubbleKind Kind { get; private set; }
 
-    internal ChatBubbleWindow(Window owner, ChatSession session, Func<PetChatAnchor> anchor, Action dismiss, Action settings, Action expand, Action openRoom = null)
+    internal ChatBubbleWindow(Window owner, ChatSession session, Func<PetChatAnchor> anchor, Action dismiss, Action settings, Action expand, Action openRoom = null,
+        IList<ChatCharacter> characters = null, Action<string> selectCharacter = null)
     {
         this.session = session;
         this.anchor = anchor;
@@ -60,6 +65,45 @@ internal sealed class ChatBubbleWindow : Window
         conversationTitle = new TextBlock { FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 6, 0) };
         conversationTitle.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         var heading = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        if (characters != null && characters.Count > 1 && selectCharacter != null)
+        {
+            characterPicker = ChatUi.CharacterPicker(characters, session.Character.Id);
+            characterPicker.MinHeight = 26;
+            characterPicker.MaxWidth = 96;
+            characterPicker.Padding = new Thickness(8, 2, 26, 2);
+            characterPicker.Margin = new Thickness(4, 0, 4, 0);
+            characterPicker.FontWeight = FontWeights.SemiBold;
+            characterPicker.ToolTip = "切换聊天角色，分别保留记录和草稿";
+            characterPicker.PreviewMouseWheel += delegate(object sender, MouseWheelEventArgs e)
+            { if (!characterPicker.IsDropDownOpen) e.Handled = true; };
+            characterPicker.SelectionChanged += delegate
+            {
+                var choice = characterPicker.SelectedItem as ChatCharacter;
+                if (choice == null || choice.Id == session.Character.Id) return;
+                // Let the popup finish processing the click before replacing its owner.
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (closed || !IsVisible || Kind != ChatBubbleKind.Input || choice != characterPicker.SelectedItem) return;
+                    try
+                    {
+                        session.SaveBeforeSwitch();
+                        selectCharacter(choice.Id);
+                    }
+                    catch (Exception error)
+                    {
+                        if (!(error is ChatException || error is IOException || error is UnauthorizedAccessException)) throw;
+                        characterPicker.SelectedValue = session.Character.Id;
+                        DialogTheme.Message(closed ? owner : this, "切换角色", error is ChatException ? error.Message :
+                            "聊天数据无法读写，请检查本地目录和磁盘空间。");
+                    }
+                }));
+            };
+            inputHeading = new StackPanel { Orientation = Orientation.Horizontal };
+            inputHeading.Children.Add(new TextBlock { Text = "和", VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold });
+            inputHeading.Children.Add(characterPicker);
+            inputHeading.Children.Add(new TextBlock { Text = "说句话", VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold });
+            heading.Children.Add(inputHeading);
+        }
         heading.Children.Add(title);
         heading.Children.Add(conversationTitle);
         header.Children.Add(heading);
@@ -87,7 +131,10 @@ internal sealed class ChatBubbleWindow : Window
         };
         PreviewKeyDown += delegate(object sender, KeyEventArgs e)
         {
-            if (e.Key == Key.Escape) { dismiss(); e.Handled = true; }
+            if (e.Key != Key.Escape) return;
+            if (characterPicker != null && characterPicker.IsDropDownOpen) return;
+            dismiss();
+            e.Handled = true;
         };
         Closed += delegate
         {
@@ -126,6 +173,11 @@ internal sealed class ChatBubbleWindow : Window
         pinned = false;
         title.Text = kind == ChatBubbleKind.Input ? "和" + session.Character.Name + "说句话" : kind == ChatBubbleKind.Error ? "这次没能回复" : session.Character.Name + "说";
         if (kind == ChatBubbleKind.Opening) title.Text = session.Character.Name + "想聊两句";
+        if (inputHeading != null)
+        {
+            inputHeading.Visibility = kind == ChatBubbleKind.Input ? Visibility.Visible : Visibility.Collapsed;
+            title.Visibility = kind == ChatBubbleKind.Input ? Visibility.Collapsed : Visibility.Visible;
+        }
         conversationTitle.Text = session.CurrentConversation.Title;
         conversationTitle.ToolTip = conversationTitle.Text;
         if (kind == ChatBubbleKind.Input)

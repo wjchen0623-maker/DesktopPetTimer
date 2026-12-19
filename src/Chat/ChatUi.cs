@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -14,6 +15,14 @@ internal static class ChatUi
         window.FontSize = 14;
         window.Foreground = (Brush)window.FindResource("Ink");
         window.ShowInTaskbar = false;
+    }
+
+    internal static ComboBox CharacterPicker(IList<ChatCharacter> characters, string currentId)
+    {
+        var picker = new ComboBox { DisplayMemberPath = "Name", SelectedValuePath = "Id",
+            ItemsSource = characters, SelectedValue = currentId };
+        System.Windows.Automation.AutomationProperties.SetName(picker, "聊天角色");
+        return picker;
     }
 
     internal static TextBox Input(string text, bool multiline, double height)

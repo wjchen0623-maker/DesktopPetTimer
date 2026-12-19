@@ -128,10 +128,18 @@ internal static class WheelCheck
             typeof(ToggleButton).GetMethod("OnClick", Flags).Invoke(toggle, null);
             Require(toggle.IsChecked == false && !(bool)Get(pet, "wheelScalingEnabled"), "Toggle button turns off");
             Require(((TextBlock)toggle.Template.FindName("State", toggle)).Text == "关", "Off label");
+            var slider = (Slider)Get(dialog, "sizeSlider");
+            double top = dialog.Top, left = dialog.Left;
+            SliderWheel(slider, 60); Size(pet, 110, "Half detent");
+            SliderWheel(slider, 60); Size(pet, 120, "Hover wheel is independent of pet wheel toggle");
+            SliderWheel(slider, 240); Size(pet, 140, "Fast slider wheel");
+            SliderWheel(slider, 2400); Size(pet, 240, "Slider upper bound");
+            SliderWheel(slider, -3600); Size(pet, 20, "Slider lower bound");
+            SliderWheel(slider, 1080); Size(pet, 110, "Return to original size");
+            Require(Math.Abs(dialog.Top - top) < 2 && Math.Abs(dialog.Left - left) < 2, "Resizing keeps slider under pointer");
             typeof(ToggleButton).GetMethod("OnClick", Flags).Invoke(toggle, null);
             Require(toggle.IsChecked == true && (bool)Get(pet, "wheelScalingEnabled"), "Toggle button turns on");
             Require(((TextBlock)toggle.Template.FindName("State", toggle)).Text == "开", "On label");
-            var slider = (Slider)Get(dialog, "sizeSlider");
             var scaleLabel = ((DockPanel)toggle.Parent).Children.OfType<TextBlock>().Single(t => t.Text.EndsWith("%"));
             Wheel(pet, -240);
             Size(pet, 90, "Wheel while settings are open");
@@ -170,6 +178,14 @@ internal static class WheelCheck
             return 0;
         }
         catch (Exception exception) { Console.Error.WriteLine(exception); return 1; }
+    }
+
+    static void SliderWheel(Slider slider, int delta)
+    {
+        var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, delta)
+            { RoutedEvent = Mouse.PreviewMouseWheelEvent };
+        slider.RaiseEvent(wheel); Pump(30);
+        Require(wheel.Handled, "Slider consumes wheel before the page scrolls");
     }
 
     static object Get(object target, string field) { return target.GetType().GetField(field, Flags).GetValue(target); }
