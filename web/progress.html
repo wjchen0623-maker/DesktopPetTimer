@@ -12,7 +12,7 @@
     <header>
       <div class="eyebrow">DesktopPetTimer / 聊天模块</div>
       <h1>桌宠对话开发进度</h1>
-      <p>六个阶段的本地基础框架均已验证，目前正在推进第二轮细化。页面每 30 秒自动刷新，进度随 Git 提交更新。</p>
+      <p>六个阶段的基础框架与本轮增强均已通过专项验证。接下来可以进入实际平台和多设备环境联调。页面每 30 秒自动刷新，进度随 Git 提交更新。</p>
       <a class="secondary" href="index.html">查看聊天记录 →</a>
     </header>
     <section class="overview" aria-label="当前基础">
@@ -29,7 +29,7 @@
         <div class="record">已支持授权内的连续问答、来源及模型许可复核、换题结束连续上下文、素材派生消息留在本机。ChatCheck、ChatTimeCheck、ReminderChatCheck 通过。Git 7e6079d。</div>
       </article>
       <article class="stage" id="p2">
-        <div class="stage-header"><span class="number">P2</span><h3>长期记忆</h3><span class="badge done">框架已验证</span></div>
+        <div class="stage-header"><span class="number">P2</span><h3>长期记忆</h3><span class="badge done">二轮已验证</span></div>
         <p>让重要内容能够跨越数百至上千轮对话被重新检索。</p>
         <ul><li>候选记忆提取、用户确认、去重、更新及删除。</li><li>基于当前消息的相关性检索和上下文预算。</li><li>会话授权、重启持久化、长期历史验证。</li></ul>
         <div class="record">基础候选、确认、忽略、修改与相关性检索已接入（Git 6f5e462）。第二轮增加模型增量语义提取、滚动摘要、用户审核、会话授权、自动分析限频及清空失效机制（Git 2872302）。聊天、时间及日程专项通过。</div>
@@ -52,7 +52,18 @@
       <article class="stage" id="p6">
         <div class="stage-header"><span class="number">P6</span><h3>跨端与多角色扩展</h3><span class="badge done">二轮框架已验证</span></div>
         <ul><li>记忆、画像、角色设置的同步权限与冲突处理。</li><li>网页角色选择、聊天、学校云盘 WebDAV 联调。</li><li>模型接口扩展、流式回复及多桌宠互动框架。</li></ul>
-        <div class="record">已验证资料包交换、网页多角色读取（Git d84af49）、网页待发消息经桌宠回复并同步、两角色独立互动、可选 SSE 流式回复（Git 677af15）。第二轮已通过双设备模拟的角色资料自动交换、三项独立权限、五分钟限频、冲突保留、删除防复现与重启去重（Git 71f7e65）。网页独立模型接口、完成回复的即时显示与桌宠去重合并已通过本机模拟模型及网页同步包检查。ChatCheck、ChatTimeCheck、ReminderChatCheck 通过。仍待科大云盘账户、实际外部模型及浏览器原生写权限联调。</div>
+        <div class="record">已验证资料包交换、网页多角色读取（Git d84af49）、网页待发消息经桌宠回复并同步、两角色独立互动、可选 SSE 流式回复（Git 677af15）。第二轮已通过双设备模拟的角色资料自动交换、三项独立权限、五分钟限频、冲突保留、删除防复现与重启去重（Git 71f7e65）。网页独立模型接口、完成回复的即时显示与桌宠去重合并已通过本机模拟模型及网页同步包检查（Git d584fa1）。ChatCheck、ChatTimeCheck、ReminderChatCheck 通过。</div>
+      </article>
+    </section>
+    <section aria-label="实际环境联调" class="roadmap">
+      <h2>实际环境联调</h2>
+      <article class="stage">
+        <div class="stage-header"><h3>本轮验收</h3><span class="badge done">正式运行版已更新</span></div>
+        <ul><li>聊天、时间和提醒专项通过，网页同步与回环模型专项通过。</li><li>正式桌宠编译后已启动，进度预览及网页聊天入口重新上线。</li></ul>
+      </article>
+      <article class="stage">
+        <div class="stage-header"><h3>下一轮实测</h3><span class="badge pending">待真实环境</span></div>
+        <ul><li>在 Edge 中确认共享文件夹原生写入权限，复验网页发消息和重新打开后的显示。</li><li>使用用户配置的实际模型验证语义记忆、主动搭话及网页回复效果。</li><li>连接科大 WebDAV 云盘，验证真实账号权限、版本冲突及两台物理设备的自动交换。</li><li>接入经过授权的 QQ 空间等生活素材来源，继续扩充角色表情资源。</li></ul>
       </article>
     </section>
     <footer>进度页文件位于项目 web/progress.html。每阶段以实际验证及 Git 提交为准。</footer>
