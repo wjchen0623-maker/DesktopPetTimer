@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>刻晴的站姿与时雨绮罗的表情 · 桌宠草稿</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--k:#d0b6ff;--s:#91e0f4;--rule:#39394b}
+body{margin:0;background:#13141d;color:#f6f5fe;font:15px/1.6 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{width:min(1240px,94%);margin:auto;padding:18px 0 28px}
+header,footer,.row{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 14px}
+header,footer{font-size:13px;color:#c5c6d5}
+header{padding-bottom:12px;border-bottom:1px solid var(--rule)}
+footer{padding-top:12px;border-top:1px solid var(--rule);margin-top:20px}
+a{color:inherit;text-underline-offset:4px}
+h1,h2,h3,p,figure{margin:0}
+h1{font-size:15px;letter-spacing:.08em}
+h2{font-weight:650;font-size:clamp(21px,2vw,28px)}
+h3{font-size:18px}
+p,.row a{font-size:14px;color:#bdc1d2}
+.layout{display:grid;grid-template-columns:minmax(0,45fr) minmax(0,55fr);gap:16px 28px;margin-top:18px}
+#pose{grid-row:1/3;--accent:var(--k)}
+#face{--accent:var(--s)}
+.row{margin-bottom:12px}
+.sheet{display:block;overflow:hidden;border-radius:12px;cursor:zoom-in}
+img{display:block;width:100%;height:auto}
+.options{display:flex;gap:7px;margin-top:10px}
+label{position:relative;flex:1;cursor:pointer}
+label span{display:block;padding:8px 0;border:1px solid var(--rule);border-radius:8px;text-align:center;color:#ddddec}
+label span:hover{border-color:var(--accent)}
+input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;width:100%;height:100%}
+input:focus-visible+span{outline:2px solid white;outline-offset:3px}
+input:checked+span{background:var(--accent);border-color:var(--accent);color:#181927;font-weight:700}
+section p{margin-top:10px}
+aside{align-self:end;padding:15px 18px 18px;background:#1e202e;border:1px solid #323444;border-radius:14px}
+aside .row{align-items:center}
+.views{display:grid;grid-template-columns:1.1fr 1fr .55fr;gap:14px;align-items:end}
+figure{text-align:center}
+figcaption{margin-top:8px;font-size:13px;color:#c4c7db}
+svg{display:block;max-width:100%;margin:auto;border-radius:8px;background:white}
+body:has(#k2:checked) .k1,body:has(#k1:checked) .k2,
+body:has(#s1:checked) :is(.s2,.s3),body:has(#s2:checked) :is(.s1,.s3),body:has(#s3:checked) :is(.s1,.s2){display:none}
+@media(max-width:960px){.layout{grid-template-columns:1fr;max-width:680px;margin:auto;gap:24px;padding-top:18px}#pose{grid-row:auto}}
+@media(max-width:560px){.options{font-size:13px;gap:4px}aside{padding:12px}.views{gap:8px;grid-template-columns:1fr 1.3fr .64fr}svg{height:auto}figcaption{font-size:12px}header,footer{font-size:12px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>桌宠计时器　/　立绘草稿　04</h1><a href="刻晴与时雨绮罗立绘复盘.html">查看上一版与原作的对照 ↗</a></header>
+<div class="layout">
+<section id="pose">
+<div class="row"><h2>刻晴 · 两种站姿</h2><a href="../Assets/Characters/keqing/Sources/Static/KeqingStanceStudy.png">全身原图 ↗</a></div>
+<a class="sheet" href="../Assets/Characters/keqing/Sources/Static/KeqingStanceStudy.png"><img src="../Assets/Characters/keqing/Sources/Static/KeqingStanceStudy.png" width="1193" height="1318" alt="左图双脚均匀承重，右图重心移到画面左腿，另一只脚向外放松"></a>
+<div class="options" role="radiogroup" aria-label="选一套站姿在下方预览">
+<label><input id="k1" name="pose" type="radio"><span>K1　双脚站稳</span></label>
+<label><input id="k2" name="pose" type="radio" checked><span>K2　单腿承重</span></label>
+</div>
+<p>看肩线和裙摆。左图两者接近平行，右图随着重心移动朝相反方向倾斜。</p>
+</section>
+<section id="face">
+<div class="row"><h2>时雨绮罗 · 三种表情</h2><a href="../Assets/Characters/shigurekira/Sources/Static/ShigureKiraExpressionStudy.png">表情原图 ↗</a></div>
+<a class="sheet" href="../Assets/Characters/shigurekira/Sources/Static/ShigureKiraExpressionStudy.png"><img src="../Assets/Characters/shigurekira/Sources/Static/ShigureKiraExpressionStudy.png" width="2172" height="724" alt="三张正面头像从左到右分别是倾听、含笑和轻轻露齿"></a>
+<div class="options" role="radiogroup" aria-label="选一种表情在下方预览">
+<label><input id="s1" name="face" type="radio"><span>S1　专注倾听</span></label>
+<label><input id="s2" name="face" type="radio" checked><span>S2　闭口含笑</span></label>
+<label><input id="s3" name="face" type="radio"><span>S3　轻轻露齿</span></label>
+</div>
+<p>先遮住嘴角看眼睛，再看整张脸。哪一张适合长时间留在桌面上？</p>
+</section>
+<aside>
+<div class="row"><h3>原位比较</h3><p>点上面的编号切换，也可以用方向键。</p></div>
+<div class="views">
+<figure>
+<svg class="k1" viewBox="29 0 568 1318" width="117" height="272" role="img" aria-label="刻晴站姿 K1"><image href="../Assets/Characters/keqing/Sources/Static/KeqingStanceStudy.png" width="1193" height="1318"/></svg>
+<svg class="k2" viewBox="575 0 568 1318" width="117" height="272" role="img" aria-label="刻晴站姿 K2"><image href="../Assets/Characters/keqing/Sources/Static/KeqingStanceStudy.png" width="1193" height="1318"/></svg>
+<figcaption>站姿缩略图</figcaption>
+</figure>
+<figure>
+<svg class="s1" viewBox="0 0 724 724" width="214" height="214" role="img" aria-label="绮罗表情 S1"><image href="../Assets/Characters/shigurekira/Sources/Static/ShigureKiraExpressionStudy.png" width="2172" height="724"/></svg>
+<svg class="s2" viewBox="724 0 724 724" width="214" height="214" role="img" aria-label="绮罗表情 S2"><image href="../Assets/Characters/shigurekira/Sources/Static/ShigureKiraExpressionStudy.png" width="2172" height="724"/></svg>
+<svg class="s3" viewBox="1448 0 724 724" width="214" height="214" role="img" aria-label="绮罗表情 S3"><image href="../Assets/Characters/shigurekira/Sources/Static/ShigureKiraExpressionStudy.png" width="2172" height="724"/></svg>
+<figcaption>表情近看</figcaption>
+</figure>
+<figure>
+<svg class="s1" viewBox="0 0 724 724" width="56" height="56" role="img" aria-label="绮罗表情 S1"><image href="../Assets/Characters/shigurekira/Sources/Static/ShigureKiraExpressionStudy.png" width="2172" height="724"/></svg>
+<svg class="s2" viewBox="724 0 724 724" width="56" height="56" role="img" aria-label="绮罗表情 S2"><image href="../Assets/Characters/shigurekira/Sources/Static/ShigureKiraExpressionStudy.png" width="2172" height="724"/></svg>
+<svg class="s3" viewBox="1448 0 724 724" width="56" height="56" role="img" aria-label="绮罗表情 S3"><image href="../Assets/Characters/shigurekira/Sources/Static/ShigureKiraExpressionStudy.png" width="2172" height="724"/></svg>
+<figcaption>表情缩小</figcaption>
+</figure>
+</div>
+</aside>
+</div>
+<footer><span>本轮只看站姿和表情，未接入计时器。切换只在本页生效。</span><span><a href="../Assets/Characters/keqing/Sources/Prompts/双脚与单腿站姿草稿.md">刻晴绘制记录</a>　<a href="../Assets/Characters/shigurekira/Sources/Prompts/三种日常表情草稿.md">绮罗绘制记录</a></span></footer>
+</main>
+</body>
+</html>
