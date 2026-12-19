@@ -97,6 +97,24 @@ internal sealed class PetPackAssets
             images.Remove(file);
         }
     }
+    // Browsing the roster must not populate the full-size sprite cache.
+    internal BitmapSource Thumbnail(string name)
+    {
+        const int width = 160;
+        if (IsEmbedded) return AppResources.Image(name, width);
+        using (var stream = new MemoryStream(Bytes(name), false))
+        {
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.DecodePixelWidth = width;
+            bitmap.StreamSource = stream;
+            bitmap.EndInit();
+            bitmap.Freeze();
+            return bitmap;
+        }
+    }
+
     internal BitmapSource Image(string name)
     {
         if (IsEmbedded) return AppResources.Image(name);

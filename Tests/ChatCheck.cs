@@ -1502,23 +1502,33 @@ internal static class ChatCheck
         var returnController = (ChatController)Get(pet, "chat");
         Call(returnController, "SwitchToBubble"); Pump(25);
         var sourceBubble = (ChatBubbleWindow)Get(returnController, "bubble");
-        var inline = (ComboBox)Get(sourceBubble, "characterPicker");
-        Require(inline.IsVisible && Equals(inline.SelectedValue, ChatCharacter.DefaultId) && inline.Items.Count > 1,
+        var picker = (ChatRoleSidebar)Get(sourceBubble, "sidebar");
+        var inline = picker.Trigger;
+        var roles = picker.Roles;
+        Require(inline.IsVisible && Equals(roles.SelectedValue, ChatCharacter.DefaultId) && roles.Items.Count > 1,
             "Bubble shows current role in the input heading");
+        var originalWidth = sourceBubble.ActualWidth;
+        var originalHeight = sourceBubble.ActualHeight;
+        inline.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(60);
+        CheckSidebarLayout(sourceBubble, originalWidth, originalHeight);
         SaveImage(sourceBubble, "chat-role-switch.png");
-        inline.IsDropDownOpen = true; Pump(25);
-        Require(inline.IsDropDownOpen, "Role list opens inside the bubble");
-        inline.IsDropDownOpen = false;
+        inline.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(20);
+        Require(!roles.IsVisible && Math.Abs(sourceBubble.ActualWidth - originalWidth) < 2, "Click again restores compact chat");
+        CheckLongSidebar(pet);
         ((TextBox)Get(sourceBubble, "input")).Text = "刚写的火花草稿";
-        inline.SelectedItem = inline.Items.OfType<ChatCharacter>().Single(item => item.Id == "firefly"); Pump(50);
+        PickBubbleRole(sourceBubble, "firefly");
         var quick = (ChatController)Get(pet, "chat");
         var quickBubble = (ChatBubbleWindow)Get(quick, "bubble");
         var quickSession = (ChatSession)Get(quick, "session");
         Require(!sourceBubble.IsVisible && quickBubble.IsVisible && quickBubble.Kind == ChatBubbleKind.Input &&
             quickSession.Character.Id == "firefly" && Get(quick, "full") == null && quickSession.Draft != "刚写的火花草稿" &&
             ReferenceEquals(Get(pet,"appearance"), anotherPose), "Inline switching preserves bubble mode, pose and separate drafts");
+        var otherSidebar = (ChatRoleSidebar)Get(quickBubble, "sidebar");
+        otherSidebar.Trigger.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(50);
+        Require(Equals(otherSidebar.Roles.SelectedValue, "firefly"), "Sidebar highlights newly selected role");
+        SaveImage(quickBubble, "chat-sidebar-firefly.png");
         ((TextBox)Get(quickBubble, "input")).Text = "流萤的新草稿";
-        ((ComboBox)Get(quickBubble, "characterPicker")).SelectedValue = ChatCharacter.DefaultId; Pump(50);
+        PickBubbleRole(quickBubble, ChatCharacter.DefaultId);
         sourceBubble = (ChatBubbleWindow)Get(Get(pet,"chat"), "bubble");
         Require(((TextBox)Get(sourceBubble, "input")).Text == "刚写的火花草稿" &&
             ((ChatSession)Get(Get(pet,"chat"),"session")).History.Single().User == "旧火花消息",
@@ -1536,6 +1546,58 @@ internal static class ChatCheck
             "The role room preserves bubble mode even when the default chat mode is the full window");
         pet.Close(); Pump(25);
         Console.WriteLine("PASS character picker, room access, fixed settings tabs and footer, cross-page validation and draft persistence");
+    }
+
+    static void CheckSidebarLayout(ChatBubbleWindow bubble, double width, double height)
+    {
+        var side = (Border)Get(bubble, "sidebar");
+        var body = (Border)Get(bubble, "normalSurface");
+        var a = new Rect(side.TranslatePoint(new Point(), bubble), side.RenderSize);
+        var b = new Rect(body.TranslatePoint(new Point(), bubble), body.RenderSize);
+        Require(side.IsVisible && side.ActualWidth > 70 && !a.IntersectsWith(b) &&
+            Math.Abs(b.Width + 16 - width) < 2 && Math.Abs(bubble.ActualHeight - height) < 2,
+            "Sidebar is beside the chat without covering or resizing its contents");
+    }
+
+    static void PickBubbleRole(ChatBubbleWindow bubble, string id)
+    {
+        var roles = ((ChatRoleSidebar)Get(bubble, "sidebar")).Roles;
+        if (!roles.IsVisible) ((ChatRoleSidebar)Get(bubble, "sidebar")).Trigger.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump(30);
+        var role = roles.Items.Cast<ChatCharacter>().Single(item => item.Id == id);
+        roles.ScrollIntoView(role); Pump(30);
+        var row = (ListBoxItem)roles.ItemContainerGenerator.ContainerFromItem(role);
+        ((Button)row.Template.FindName("Pick", row)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump(50);
+    }
+
+    static void CheckLongSidebar(Window owner)
+    {
+        var anchor = new PetChatAnchor { WorkArea = new Rect(0,0,1100,720), Body = new Rect(20,80,220,500), Head = new Point(130,160) };
+        var characters = new List<ChatCharacter> { ChatCharacter.Sparxie };
+        for (int i = 1; i <= 80; i++) characters.Add(new ChatCharacter("extra-" + i, "测试角色" + i));
+        string picked = null;
+        using (var session = new ChatSession(new ChatStorage(Path.Combine(root, "long-sidebar")), new ControlledModel()))
+        {
+            var bubble = new ChatBubbleWindow(owner, session, () => anchor, delegate {}, delegate {}, delegate {},
+                characters: characters, selectCharacter: id => picked = id);
+            bubble.Display(ChatBubbleKind.Input, true); Pump(25);
+            double w = bubble.ActualWidth, h = bubble.ActualHeight;
+            ((ChatRoleSidebar)Get(bubble, "sidebar")).Trigger.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(35);
+            var side = (Border)Get(bubble, "sidebar");
+            CheckSidebarLayout(bubble, w, h);
+            Require(DockPanel.GetDock(side) == Dock.Right && bubble.Left >= anchor.Body.Right, "Sidebar faces right at left edge");
+            var list = ((ChatRoleSidebar)side).Roles;
+            Require(list.ItemContainerGenerator.ContainerFromIndex(80) == null, "Off-screen rows are virtualized");
+            anchor.Body = new Rect(860,80,220,500);
+            bubble.Reposition(); Pump(35);
+            CheckSidebarLayout(bubble, w, h);
+            Require(DockPanel.GetDock(side) == Dock.Left && bubble.Left >= 0 && bubble.Left + bubble.ActualWidth <= anchor.Body.Left + 1,
+                "Sidebar flips with pet at right edge");
+            PickBubbleRole(bubble, "extra-80");
+            Require(picked == "extra-80" && !side.IsVisible, "Last role in a long scrolling roster can be chosen");
+            bubble.Close();
+        }
     }
 
     static void PickChatCharacter(ChatWindow window, string id)

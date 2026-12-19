@@ -17,7 +17,7 @@ internal sealed class ChatBubbleWindow : Window
     private readonly StackPanel content;
     private readonly TextBlock title, conversationTitle;
     private readonly StackPanel inputHeading;
-    private readonly ComboBox characterPicker;
+    private readonly ChatRoleSidebar sidebar;
     private readonly Border normalSurface;
     private readonly ThoughtBubbleView thought;
     private readonly DispatcherTimer animation = new DispatcherTimer();
@@ -67,40 +67,25 @@ internal sealed class ChatBubbleWindow : Window
         var heading = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         if (characters != null && characters.Count > 1 && selectCharacter != null)
         {
-            characterPicker = ChatUi.CharacterPicker(characters, session.Character.Id);
-            characterPicker.MinHeight = 26;
-            characterPicker.MaxWidth = 96;
-            characterPicker.Padding = new Thickness(8, 2, 26, 2);
-            characterPicker.Margin = new Thickness(4, 0, 4, 0);
-            characterPicker.FontWeight = FontWeights.SemiBold;
-            characterPicker.ToolTip = "切换聊天角色，分别保留记录和草稿";
-            characterPicker.PreviewMouseWheel += delegate(object sender, MouseWheelEventArgs e)
-            { if (!characterPicker.IsDropDownOpen) e.Handled = true; };
-            characterPicker.SelectionChanged += delegate
+            sidebar = new ChatRoleSidebar(this, characters, session.Character, ToggleSidebar, delegate(ChatCharacter choice)
             {
-                var choice = characterPicker.SelectedItem as ChatCharacter;
-                if (choice == null || choice.Id == session.Character.Id) return;
-                // Let the popup finish processing the click before replacing its owner.
-                Dispatcher.BeginInvoke(new Action(delegate
+                ToggleSidebar();
+                if (choice.Id == session.Character.Id) return;
+                try
                 {
-                    if (closed || !IsVisible || Kind != ChatBubbleKind.Input || choice != characterPicker.SelectedItem) return;
-                    try
-                    {
-                        session.SaveBeforeSwitch();
-                        selectCharacter(choice.Id);
-                    }
-                    catch (Exception error)
-                    {
-                        if (!(error is ChatException || error is IOException || error is UnauthorizedAccessException)) throw;
-                        characterPicker.SelectedValue = session.Character.Id;
-                        DialogTheme.Message(closed ? owner : this, "切换角色", error is ChatException ? error.Message :
-                            "聊天数据无法读写，请检查本地目录和磁盘空间。");
-                    }
-                }));
-            };
+                    session.SaveBeforeSwitch();
+                    selectCharacter(choice.Id);
+                }
+                catch (Exception error)
+                {
+                    if (!(error is ChatException || error is IOException || error is UnauthorizedAccessException)) throw;
+                    DialogTheme.Message(closed ? owner : this, "切换角色", error is ChatException ? error.Message :
+                        "聊天数据无法读写，请检查本地目录和磁盘空间。");
+                }
+            });
             inputHeading = new StackPanel { Orientation = Orientation.Horizontal };
             inputHeading.Children.Add(new TextBlock { Text = "和", VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold });
-            inputHeading.Children.Add(characterPicker);
+            inputHeading.Children.Add(sidebar.Trigger);
             inputHeading.Children.Add(new TextBlock { Text = "说句话", VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold });
             heading.Children.Add(inputHeading);
         }
@@ -119,7 +104,10 @@ internal sealed class ChatBubbleWindow : Window
         };
         thought = new ThoughtBubbleView(async delegate { await session.RetryAsync(); }, dismiss) { Visibility = Visibility.Collapsed };
         var surfaces = new Grid();
-        surfaces.Children.Add(normalSurface); surfaces.Children.Add(thought); Content = surfaces;
+        var chat = new DockPanel();
+        if (sidebar != null) chat.Children.Add(sidebar);
+        chat.Children.Add(normalSurface);
+        surfaces.Children.Add(chat); surfaces.Children.Add(thought); Content = surfaces;
         animation.Interval = TimeSpan.FromMilliseconds(250);
         animation.Tick += OnTick;
         draftSave.Interval = TimeSpan.FromMilliseconds(600);
@@ -132,8 +120,8 @@ internal sealed class ChatBubbleWindow : Window
         PreviewKeyDown += delegate(object sender, KeyEventArgs e)
         {
             if (e.Key != Key.Escape) return;
-            if (characterPicker != null && characterPicker.IsDropDownOpen) return;
-            dismiss();
+            if (SidebarOpen) ToggleSidebar();
+            else dismiss();
             e.Handled = true;
         };
         Closed += delegate
@@ -142,6 +130,17 @@ internal sealed class ChatBubbleWindow : Window
             if (placement != null && placement.Status == DispatcherOperationStatus.Pending) placement.Abort();
             animation.Stop(); draftSave.Stop(); session.SaveDraft();
         };
+    }
+
+    private bool SidebarOpen { get { return sidebar != null && sidebar.Open; } }
+
+    private void ToggleSidebar()
+    {
+        bool open = !SidebarOpen;
+        sidebar.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        Reposition();
+        if (open) sidebar.Roles.ScrollIntoView(sidebar.Roles.SelectedItem);
+        else if (input != null) input.Focus();
     }
 
     internal void Display(ChatBubbleKind kind, bool focus)
@@ -156,6 +155,7 @@ internal sealed class ChatBubbleWindow : Window
 
     private void Render(ChatBubbleKind kind, bool focus, string opening, Action acceptOpening, ChatTopicReference material = null)
     {
+        if (SidebarOpen) sidebar.Visibility = Visibility.Collapsed;
         Kind = kind;
         bool cloud = kind == ChatBubbleKind.Thinking || kind == ChatBubbleKind.Error;
         normalSurface.Visibility = cloud ? Visibility.Collapsed : Visibility.Visible;
@@ -295,6 +295,7 @@ internal sealed class ChatBubbleWindow : Window
         draftSave.Stop();
         if (Kind != ChatBubbleKind.Opening) session.SaveDraft();
         animation.Stop();
+        if (SidebarOpen) sidebar.Visibility = Visibility.Collapsed;
         Hide();
     }
 
@@ -304,22 +305,38 @@ internal sealed class ChatBubbleWindow : Window
         positioning = true;
         try
         {
-        PetChatAnchor place = anchor();
-        bool cloud = Kind == ChatBubbleKind.Thinking || Kind == ChatBubbleKind.Error;
-        double width = Math.Min(cloud ? ThoughtBubbleView.NaturalWidth : 350, Math.Max(150, place.WorkArea.Width - 16));
-        // WPF can round native window dimensions by a fraction of a DIP. Do not feed that rounding back into layout.
-        if (double.IsNaN(Width) || Math.Abs(Width - width) > 1) Width = width;
-        MaxHeight = Math.Max(100, place.WorkArea.Height - 16);
-        if (Topmost != place.Topmost) Topmost = place.Topmost;
-        // Measure the NEW content, not the previous input/reply window's height.
-        // This prevents a first-frame jump or overlap when switching to thinking.
-        var surface = (FrameworkElement)Content;
-        surface.Measure(new Size(Width, double.PositiveInfinity));
-        double height = Math.Min(MaxHeight, surface.DesiredSize.Height);
-        Point position = ChatPlacement.Position(place, new Size(Width, height), Kind);
-        if (double.IsNaN(Left) || Math.Abs(Left - position.X) > 1) Left = position.X;
-        if (double.IsNaN(Top) || Math.Abs(Top - position.Y) > 1) Top = position.Y;
-        if (cloud) thought.PointTail((place.Head.X - position.X) * ThoughtBubbleView.NaturalWidth / Width);
+            PetChatAnchor place = anchor();
+            bool cloud = Kind == ChatBubbleKind.Thinking || Kind == ChatBubbleKind.Error;
+            double available = Math.Max(150, place.WorkArea.Width - 16);
+            double panel = Math.Min(ChatRoleSidebar.PreferredWidth, Math.Max(96, available - 350));
+            double extra = SidebarOpen ? panel : 0;
+            double width = Math.Min(cloud ? ThoughtBubbleView.NaturalWidth : 350, available - extra);
+            double total = width + extra;
+            MaxHeight = Math.Max(100, place.WorkArea.Height - 16);
+            if (Topmost != place.Topmost) Topmost = place.Topmost;
+            // The message determines the height. A long roster scrolls independently.
+            FrameworkElement surface = cloud ? (FrameworkElement)thought : normalSurface;
+            surface.Measure(new Size(width, double.PositiveInfinity));
+            double height = Math.Min(MaxHeight, surface.DesiredSize.Height);
+            Point position = ChatPlacement.Position(place, new Size(width, height), Kind);
+            if (Kind == ChatBubbleKind.Input && sidebar != null)
+            {
+                // Keep the chat adjacent to the pet. Use the other side if only it fits both panels.
+                double rightSpace = place.WorkArea.Right - place.Body.Right - 16;
+                double leftSpace = place.Body.Left - place.WorkArea.Left - 16;
+                bool left = rightSpace < width + panel && leftSpace > rightSpace;
+                sidebar.Position(left, panel, height);
+                // Prefer a stable chat position when the expanded layout fits on one side.
+                if (SidebarOpen || leftSpace >= width + panel || rightSpace >= width + panel)
+                {
+                    double x = left ? place.Body.Left - total - 8 : place.Body.Right + 8;
+                    position.X = Math.Max(place.WorkArea.Left + 8, Math.Min(x, place.WorkArea.Right - total - 8));
+                }
+            }
+            if (double.IsNaN(Width) || Math.Abs(Width - total) > 1) Width = total;
+            if (double.IsNaN(Left) || Math.Abs(Left - position.X) > 1) Left = position.X;
+            if (double.IsNaN(Top) || Math.Abs(Top - position.Y) > 1) Top = position.Y;
+            if (cloud) thought.PointTail((place.Head.X - position.X) * ThoughtBubbleView.NaturalWidth / Width);
         }
         finally { positioning = false; }
     }

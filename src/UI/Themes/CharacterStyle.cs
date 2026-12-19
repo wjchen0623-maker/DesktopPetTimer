@@ -124,7 +124,7 @@ internal sealed class CharacterStyle
         return bitmap;
     }
 
-    private static BitmapSource CropPortrait(BitmapSource image, Point head)
+    internal static BitmapSource CropPortrait(BitmapSource image, Point head)
     {
         int width = image.PixelWidth, height = image.PixelHeight;
         int side = Math.Max(1, (int)(Math.Min(width,height)*.46));

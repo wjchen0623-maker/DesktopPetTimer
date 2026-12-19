@@ -45,7 +45,11 @@ internal sealed partial class PetWindow
             if (stream != null)
                 using (var reader = new StreamReader(stream)) persona = reader.ReadToEnd();
         }
-        return new ChatCharacter(pack.id, pack.name, persona);
+        return new ChatCharacter(pack.id, pack.name, persona, delegate
+        {
+            var pose = pack.Appearances[0];
+            return CharacterStyle.CropPortrait(pack.Assets.Thumbnail(pose.ResourceName), pose.Head);
+        });
     }
 
     private IList<ChatCharacter> AvailableChatCharacters()
