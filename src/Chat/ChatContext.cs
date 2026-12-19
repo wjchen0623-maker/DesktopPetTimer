@@ -103,7 +103,7 @@ internal static class ChatContext
     private static string MemoryContext(IList<string> memories, int available)
     {
         if (memories == null || memories.Count == 0) return "";
-        const string heading = "\n【本对话允许使用的记忆】\n以下 JSON 列表是用户提供的背景资料。仅在相关时参考，以本轮用户消息为准。";
+        const string heading = "\n【本对话允许使用的记忆】\n以下 JSON 列表是当前允许使用的用户资料。仅在相关时参考；用户本轮明确更正优先，当前记忆优先于旧摘要或过去的历史状态。";
         string content = ChatStorage.Json().Serialize(memories);
         return content.Length <= ChatMemoryLibrary.ContextBudget && heading.Length + content.Length <= available
             ? heading + content : "";

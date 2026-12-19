@@ -152,7 +152,7 @@ internal sealed class ChatProfileLearning
                 var reaffirmed = Copy(existing); reaffirmed.ObservedUtc = observedUtc;
                 entries[entries.IndexOf(existing)] = reaffirmed;
             }
-            if (automatic && !existing.Resolved && existing.Text == text && ChatPersonalFact.SameEvidence(existing.Evidence, evidence))
+            if (automatic && !existing.Resolved && existing.Text == text && ChatPersonalFact.SameEvidence(existing.Evidence, evidence) && !ReplacedByActive(existing, entries))
             {
                 var proposed = Effective(manual, entries, null, null, null, null);
                 if (TryMerge(proposed, existing, true))
@@ -167,7 +167,7 @@ internal sealed class ChatProfileLearning
         var entry = new ChatLearnedProfileEntry { Id = Guid.NewGuid().ToString("N"), Field = field, Text = text, Evidence = evidence,
             CharacterId = characterId, ConversationId = conversationId, TurnId = turnId, ObservedUtc = observedUtc };
         var profile = Effective(manual, entries, null, null, null, null);
-        if (automatic && TryMerge(profile, entry, true)) { entry.Active = entry.Resolved = entry.Automatic = true; }
+        if (automatic && !ReplacedByActive(entry, entries) && TryMerge(profile, entry, true)) { entry.Active = entry.Resolved = entry.Automatic = true; }
         entries.Add(entry);
     }
 
@@ -186,7 +186,9 @@ internal sealed class ChatProfileLearning
         bool manualConflict = MaskManual(manualValue, change, entry.Field) != manualValue;
         if (manualConflict && live) entry.ManualBefore = manualValue;
         var competing = entries.Where(item => !item.Resolved && Replaces(change, item)).ToList();
-        if (automatic && !laterChange && !manualConflict && affected.All(item => item.Automatic && Verified(entry, item)) &&
+        if (automatic && !laterChange && !manualConflict && !entries.Any(item => item.Active && ActiveRevisionReplaces(item, entry) &&
+            !ChatFactRevision.Newer(entry.ObservedUtc, item.ObservedUtc, live, entry.TurnId, item.TurnId, entry.CharacterId == item.CharacterId && entry.ConversationId == item.ConversationId, order)) &&
+            affected.All(item => item.Automatic && Verified(entry, item)) &&
             competing.All(item => ChatFactRevision.Newer(entry.ObservedUtc, item.ObservedUtc, live, entry.TurnId, item.TurnId,
                 entry.CharacterId == item.CharacterId && entry.ConversationId == item.ConversationId, order)))
         {
@@ -210,6 +212,17 @@ internal sealed class ChatProfileLearning
             if (source != null && entry.Text.Contains(source.Subject)) fact = source;
         }
         return change.Replaces(fact);
+    }
+
+    private static bool ActiveRevisionReplaces(ChatLearnedProfileEntry active, ChatLearnedProfileEntry candidate)
+    {
+        var change = EntryRevision(active);
+        return change != null && change.Current.Value == active.Text && Replaces(change, candidate);
+    }
+
+    private static bool ReplacedByActive(ChatLearnedProfileEntry candidate, IEnumerable<ChatLearnedProfileEntry> entries)
+    {
+        return entries.Any(entry => entry.Active && entry.Id != candidate.Id && ActiveRevisionReplaces(entry, candidate));
     }
 
     private static bool Verified(ChatLearnedProfileEntry revision, ChatLearnedProfileEntry old)
@@ -275,6 +288,9 @@ internal sealed class ChatProfileLearning
         if (confirm)
         {
             var change = EntryRevision(entry);
+            if (ReplacedByActive(entry, Entries) && (change == null || Entries.Any(item => item.Active && item.Id != entry.Id && ActiveRevisionReplaces(item, entry) &&
+                !ChatFactRevision.Newer(entry.ObservedUtc, item.ObservedUtc, false, entry.TurnId, item.TurnId, false, null))))
+                throw new ChatException("这项画像已有生效的较新更正，请检查当前版本，必要时恢复旧版。");
             if (change != null && text == change.Current.Value)
             {
                 var affected = Entries.Where(item => item.Active && item.Id != entry.Id && Replaces(change, item)).ToList();
@@ -306,7 +322,7 @@ internal sealed class ChatProfileLearning
         for (int i = 0; i < entries.Count; i++)
         {
             string text;
-            if (entries[i].Resolved || EntryRevision(entries[i]) != null || !edited.TryGetValue(entries[i].Id, out text)) continue;
+            if (entries[i].Resolved || EntryRevision(entries[i]) != null || ReplacedByActive(entries[i], entries) || !edited.TryGetValue(entries[i].Id, out text)) continue;
             text = (text ?? "").Trim();
             if (text.Length == 0 || text.Length > ChatUserProfile.FieldLimit) continue;
             var entry = Copy(entries[i]); entry.Text = text;

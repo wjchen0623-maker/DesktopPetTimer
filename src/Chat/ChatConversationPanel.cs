@@ -217,7 +217,7 @@ internal sealed class ChatConversationPanel : ScrollViewer
             var text = ChatUi.Input(entry.Text, true, 46); text.MaxLength = ChatUserProfile.FieldLimit;
             text.IsReadOnly = archived;
             learnedEntries.Children.Add(text);
-            learnedEntries.Children.Add(ChatUi.Hint("来源角色：" + entry.CharacterId + " · 原话：" + entry.Evidence));
+            learnedEntries.Children.Add(ChatUi.Hint("来源角色：" + entry.CharacterId + " · 最近确认：" + ChatFactRevision.DisplayTime(entry.ObservedUtc) + "\n原话：" + entry.Evidence));
             if (!entry.Resolved && correction && entry.RevisionTargets != null && entry.RevisionTargets.Count > 0)
                 learnedEntries.Children.Add(ChatUi.Hint("当前来源会话暂缓使用：" + string.Join("；", entry.RevisionTargets.Select(item => item.Text))));
             if (entry.ManualBefore != null) learnedEntries.Children.Add(ChatUi.Hint("对应的旧手填资料：" + entry.ManualBefore));

@@ -93,6 +93,13 @@ internal sealed class ChatFactRevision
         return string.IsNullOrWhiteSpace(turn.UserTimeUtc) ? turn.TimeUtc : turn.UserTimeUtc;
     }
 
+    internal static string DisplayTime(string observed)
+    {
+        DateTimeOffset time;
+        return DateTimeOffset.TryParse(observed, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out time)
+            ? time.ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "未记录时间";
+    }
+
     internal static Dictionary<string, int> HistoryOrder(IEnumerable<ChatTurn> turns)
     {
         var order = new Dictionary<string, int>(StringComparer.Ordinal);

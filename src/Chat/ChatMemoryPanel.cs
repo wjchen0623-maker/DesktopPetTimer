@@ -149,6 +149,7 @@ internal sealed class ChatMemoryPanel : ScrollViewer
             edited.Add(candidate.Id, text);
             bool correction = ChatFactRevision.Parse(candidate.Evidence) != null || candidate.RevisionTargets != null && candidate.RevisionTargets.Count > 0;
             candidates.Children.Add(ChatUi.Hint(correction ? "待确认更正 · 请核对旧值及新值" : library.HasConflict(candidate) ? "待确认记忆 · 可能与现有记忆冲突，请核对" : "待确认记忆"));
+            if (correction) candidates.Children.Add(ChatUi.Hint("来源时间：" + ChatFactRevision.DisplayTime(candidate.ObservedUtc)));
             if (correction && candidate.RevisionTargets != null && candidate.RevisionTargets.Count > 0)
                 candidates.Children.Add(ChatUi.Hint("暂缓使用旧资料：" + string.Join("；", candidate.RevisionTargets.Select(item => item.Text))));
             candidates.Children.Add(text);
@@ -216,7 +217,7 @@ internal sealed class ChatMemoryPanel : ScrollViewer
                 IsChecked = note.IsEnabled(conversationId), VerticalAlignment = VerticalAlignment.Center
             };
             if (archived) check.IsEnabled = false;
-            if (!string.IsNullOrWhiteSpace(note.SourceEvidence)) check.ToolTip = "来源原话：" + note.SourceEvidence;
+            if (!string.IsNullOrWhiteSpace(note.SourceEvidence)) check.ToolTip = "来源原话：" + note.SourceEvidence + "\n最近确认：" + ChatFactRevision.DisplayTime(note.ObservedIn(conversationId));
             System.Windows.Automation.AutomationProperties.SetName(check, note.Text);
             check.Click += delegate
             {

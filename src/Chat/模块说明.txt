@@ -93,6 +93,7 @@ ChatWebDavTransport 复用文件夹同步的合并器与数据格式。首次上
 真实模型实测
 需要明确验证实际连接和效果时，可执行 .\scripts\Test.ps1 -ProbeSource .\Tests\ChatLiveCheck.cs -IsolatedDesktop。该专项读取正式配置的模型连接，在构建测试目录创建合成 1200 轮历史及测试角色资料，并显式发出最多五次模型请求。检查语义候选、摘要许可、模糊回忆、重开与会话隔离，以及免打扰、科研/八卦轮换、主动气泡与每日限额。不会把正式聊天历史或真实画像放入测试请求。测试目录由 Test.ps1 清理，日志记录测试结果和合成示例。普通 ChatCheck 不运行实际付费模型请求。
 用户画像实测可执行 .\scripts\Test.ps1 -ProbeSource .\Tests\ChatProfileLiveCheck.cs -IsolatedDesktop，使用合成 1200 轮历史进行一次联合分析及一次重启后普通回复。环境变量 DESKTOPPET_PROFILE_NICKNAME_CHECK=1 可单独运行一次昵称优先级复验，数据与正式资料隔离。
+更正机制实测可执行 .\scripts\Test.ps1 -ProbeSource .\Tests\ChatRevisionLiveCheck.cs -IsolatedDesktop，使用合成 1200 轮历史测试昵称、咖啡偏好、早起习惯和研究方向的版本更新。一次请求检验明确更正，再增加 30 轮记录并重开会话，第二次请求验证当前资料回忆。环境变量 DESKTOPPET_REVISION_RECALL_ONLY=1 在本地建立合成更正后仅发出一次回忆请求。两种方式均使用隔离数据目录；常规 ChatCheck 不发实际模型请求。
 
 后续扩展
 接入其他模型协议：新增 IChatModelClient 实现。

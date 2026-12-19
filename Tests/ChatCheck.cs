@@ -1071,6 +1071,12 @@ internal static class ChatCheck
         var historical = new ChatMemoryLibrary(new ChatStorage(Path.Combine(root, "historical-revisions")));
         historical.CollectCandidates("default", new[] { first, second, third }, true);
         Require(historical.Notes.Count(note => note.IsEnabled("default")) == 1 && historical.Notes.Single(note => note.IsEnabled("default")).Text == "我喜欢咖啡", "Historical backfill selects the last explicit change, not the first obsolete statement");
+        var habit = new ChatMemoryLibrary(new ChatStorage(Path.Combine(root, "historical-habit-guard")));
+        habit.CollectCandidates("default", new[] { RevisionTurn("only-current", "我以前习惯晚睡，现在改成早起。", now.AddMinutes(2)) }, true, true);
+        habit.CollectCandidates("default", new[] { RevisionTurn("older", "我习惯晚睡。", now) }, true);
+        var oldHabit = habit.Candidates.Single(item => item.TurnId == "older");
+        Require(!oldHabit.Resolved && habit.HasConflict(oldHabit) && !habit.Notes.Any(note => note.IsEnabled("default") && note.Text.Contains("晚睡")),
+            "An explicit replacement prevents stale different-subject habit from automatically reappearing even without an archived source note");
         Console.WriteLine("PASS explicit revision parsing, chronology, scoped versioning, suspension, protected confirmation, reversion and restart");
     }
 
@@ -1127,6 +1133,10 @@ internal static class ChatCheck
         var plain = profile.Entries.Single(item => item.TurnId == "writing-3");
         Require(!plain.Resolved && !profile.Effective(manual, "role-a", "default").Interests.Contains("我喜欢书法") && profile.Effective(manual, "role-b", "default").Interests.Contains("我喜欢书法"),
             "Direct contradictory profile evidence without clear change wording waits for confirmation and only suspends the source conversation");
+        var historyOnly = new ChatProfileLearning(new ChatStorage(Path.Combine(root, "historical-profile-habit-guard")));
+        historyOnly.CollectLocal("role-a", "default", new[] { RevisionTurn("current", "我以前习惯晚睡，现在改成早起。", now.AddMinutes(2)) }, ChatProfileLearning.Automatic, manual, true);
+        historyOnly.CollectLocal("role-a", "default", new[] { RevisionTurn("older", "我习惯晚睡。", now) }, ChatProfileLearning.Automatic, manual);
+        Require(historyOnly.Entries.Count(item => item.Active) == 1 && historyOnly.Effective(manual).Habits == "我习惯早起", "An older abandoned habit cannot re-enter the learned profile just because its subject differs from the current value");
         Console.WriteLine("PASS shared profile version chronology, habits and life facts, manual protection, scoped review, restore and restart");
     }
 
@@ -1158,6 +1168,9 @@ internal static class ChatCheck
             Require(prompt.Contains("我不喜欢咖啡") && !prompt.Contains("我喜欢咖啡") && !prompt.Contains("【用户已确认的本会话历史摘要】"),
                 "New current memory and profile enter subsequent requests without stale summary");
             model.Calls[2].SetResult("你不喜欢咖啡。"); await next;
+            var memoryOnly = ChatContext.Build(session.Settings, session.History, "你记得我的偏好吗？", now, TimeZoneInfo.Utc,
+                session.Memory.ForRequest("default", "你记得我的偏好吗？"))[0].content;
+            Require(memoryOnly.Contains("当前记忆优先于旧摘要") && memoryOnly.Contains("我不喜欢咖啡") && !memoryOnly.Contains("我喜欢咖啡"), "Memory-only prompts also prioritize current facts over obsolete history");
             Task<bool> updated = session.AnalyzeMemoryAsync();
             model.Calls[3].SetResult(ChatStorage.Json().Serialize(new ChatMemoryAnalysisReply { Summary = "新摘要：用户不喜欢咖啡。", Candidates = new List<ChatMemoryAnalysisItem>(), ProfileCandidates = new List<ChatProfileProposal>() }));
             Require(await updated, "New summary incorporates the latest correction");

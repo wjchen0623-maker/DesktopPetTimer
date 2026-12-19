@@ -320,7 +320,7 @@ internal sealed class ChatMemoryLibrary
 
     internal bool HasConflict(ChatMemoryCandidate candidate)
     {
-        return ChatFactRevision.Parse(candidate.Evidence) != null || Conflicts(candidate, Notes) || ConflictingPending(candidate);
+        return ChatFactRevision.Parse(candidate.Evidence) != null || Conflicts(candidate, Notes) || ConflictingPending(candidate) || ReplacedByActive(candidate, Notes);
     }
 
     private static ChatPersonalFact CandidateFact(ChatMemoryCandidate candidate)
@@ -333,6 +333,18 @@ internal sealed class ChatMemoryLibrary
     {
         var revision = ChatFactRevision.Parse(candidate.Evidence);
         return revision != null && revision.Replaces(fact);
+    }
+
+    private static bool ReplacedByActive(ChatMemoryCandidate candidate, IEnumerable<ChatMemoryNote> notes)
+    {
+        var fact = CandidateFact(candidate);
+        return notes.Any(note => note.IsEnabled(candidate.ConversationId) && ActiveRevisionReplaces(note, fact));
+    }
+
+    private static bool ActiveRevisionReplaces(ChatMemoryNote note, ChatPersonalFact fact)
+    {
+        var change = ChatFactRevision.Parse(note.SourceEvidence);
+        return change != null && ChatPersonalFact.Equivalent(change.Current, ChatPersonalFact.ParseStored(note.Text)) && change.Replaces(fact);
     }
 
     private bool ConflictingPending(ChatMemoryCandidate candidate)
@@ -361,7 +373,9 @@ internal sealed class ChatMemoryLibrary
                 var affected = notes.Where(note => note.IsEnabled(candidate.ConversationId) && revision.Replaces(ChatPersonalFact.ParseStored(note.Text))).ToList();
                 var competing = Candidates.Where(item => !item.Resolved && !resolved.Contains(item.Id) && item.Id != candidate.Id && item.ConversationId == candidate.ConversationId &&
                     (revision.Replaces(CandidateFact(item)) || ChatPersonalFact.Conflicts(revision.Current, CandidateFact(item)) || CandidateReplaces(item, revision.Current))).ToList();
-                if (resolved.Contains(candidate.Id) || affected.Any(note => !note.Automatic || !Verified(candidate, note) &&
+                if (resolved.Contains(candidate.Id) || notes.Any(note => note.IsEnabled(candidate.ConversationId) && ActiveRevisionReplaces(note, revision.Current) &&
+                    !ChatFactRevision.Newer(candidate.ObservedUtc, note.ObservedIn(candidate.ConversationId), live, candidate.TurnId, note.TurnIn(candidate.ConversationId), note.TurnIn(candidate.ConversationId) != null, order)) ||
+                    affected.Any(note => !note.Automatic || !Verified(candidate, note) &&
                     !ChatFactRevision.Newer(candidate.ObservedUtc, note.ObservedIn(candidate.ConversationId), live, candidate.TurnId, note.TurnIn(candidate.ConversationId), note.TurnIn(candidate.ConversationId) != null, order)) ||
                     competing.Any(item => !ChatFactRevision.Newer(candidate.ObservedUtc, item.ObservedUtc, live, candidate.TurnId, item.TurnId, true, order))) continue;
                 var successor = notes.FirstOrDefault(note => note.IsEnabled(candidate.ConversationId) && ChatPersonalFact.Equivalent(revision.Current, ChatPersonalFact.ParseStored(note.Text)));
@@ -372,7 +386,7 @@ internal sealed class ChatMemoryLibrary
                 foreach (var item in competing) resolved.Add(item.Id);
                 continue;
             }
-            if (resolved.Contains(candidate.Id) || Conflicts(candidate, notes) || ConflictingPending(candidate)) continue;
+            if (resolved.Contains(candidate.Id) || Conflicts(candidate, notes) || ConflictingPending(candidate) || ReplacedByActive(candidate, notes)) continue;
             var fact = ChatPersonalFact.Parse(candidate.Evidence ?? candidate.Text);
             var existing = notes.FirstOrDefault(note => note.Id == candidate.Id || note.Text == candidate.Text || ChatPersonalFact.Equivalent(fact, ChatPersonalFact.ParseStored(note.Text)));
             if (existing == null)
@@ -428,6 +442,9 @@ internal sealed class ChatMemoryLibrary
             text = (text ?? "").Trim();
             if (text.Length == 0 || text.Length > TextLimit) throw new ChatException("请填写有效的记忆内容。");
             var revision = ChatFactRevision.Parse(candidate.Evidence) ?? (candidate.RevisionTargets != null && candidate.RevisionTargets.Count > 0 ? ChatFactRevision.DirectConflict(candidate.Evidence) : null);
+            if (ReplacedByActive(candidate, Notes) && (revision == null || Notes.Any(note => note.IsEnabled(candidate.ConversationId) && ActiveRevisionReplaces(note, CandidateFact(candidate)) &&
+                !ChatFactRevision.Newer(candidate.ObservedUtc, note.ObservedIn(candidate.ConversationId), false, candidate.TurnId, note.TurnIn(candidate.ConversationId), false, null))))
+                throw new ChatException("这项资料已有生效的较新更正，请检查当前版本，必要时使用恢复旧版。");
             if (revision != null && ChatPersonalFact.Equivalent(revision.Current, ChatPersonalFact.ParseStored(text)))
             {
                 var notes = new List<ChatMemoryNote>(Notes);
@@ -470,7 +487,7 @@ internal sealed class ChatMemoryLibrary
             string text;
             if (!edited.TryGetValue(candidate.Id, out text)) continue;
             text = (text ?? "").Trim();
-            if (text.Length == 0 || text.Length > TextLimit || ChatFactRevision.Parse(candidate.Evidence) != null || Conflicts(candidate, notes) || ConflictingPending(candidate) ||
+            if (text.Length == 0 || text.Length > TextLimit || ChatFactRevision.Parse(candidate.Evidence) != null || Conflicts(candidate, notes) || ConflictingPending(candidate) || ReplacedByActive(candidate, notes) ||
                 notes.Any(note => note.IsEnabled(conversationId) && ChatPersonalFact.Conflicts(ChatPersonalFact.ParseStored(text), ChatPersonalFact.ParseStored(note.Text)))) continue;
             if (!notes.Any(note => note.Id == candidate.Id || note.Text == text && note.IsEnabled(conversationId)))
                 notes.Add(NewNote(candidate, text, false));
