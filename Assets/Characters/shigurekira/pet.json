@@ -13,13 +13,40 @@
   },
   "poses": [
     {
+      "id": "shigurekira-hello",
+      "style": "立绘",
+      "label": "挥手问好",
+      "image": "ShigureKiraHelloV7.png",
+      "screen": [0.49511719, 0.33854167, 0.15429688, 0.03059896],
+      "head": [0.515625, 0.12044271],
+      "framing": [1.02457859, -0.00504913]
+    },
+    {
       "id": "shigurekira-standing",
       "style": "立绘",
       "label": "平视微笑 · 双手捧表",
-      "image": "ShigureKiraUprightV5.png",
-      "screen": [0.37988281, 0.39388021, 0.24609375, 0.04361979],
-      "head": [0.50488281, 0.12044271],
-      "framing": [1.033804, -0.01149225]
+      "image": "ShigureKiraPairV7.png",
+      "screen": [0.41308594, 0.40169271, 0.17578125, 0.03190104],
+      "head": [0.50390625, 0.12044271],
+      "framing": [1.02593116, -0.00505265]
+    },
+    {
+      "id": "shigurekira-cue",
+      "style": "立绘",
+      "label": "开演倒数",
+      "image": "ShigureKiraCueV7.png",
+      "screen": [0.6875, 0.3515625, 0.17675781, 0.03450521],
+      "head": [0.5078125, 0.12109375],
+      "framing": [1.02593116, -0.00705642]
+    },
+    {
+      "id": "shigurekira-encore",
+      "style": "立绘",
+      "label": "侧耳听安可",
+      "image": "ShigureKiraEncoreV7.png",
+      "screen": [0.546875, 0.37109375, 0.16015625, 0.03190104],
+      "head": [0.47851563, 0.1328125],
+      "framing": [1.02660879, -0.00772787]
     },
     {
       "id": "shigurekira-chibi-standing",
