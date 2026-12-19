@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { copyFile, mkdtemp, readFile, rmdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readSyncFolder, readSyncPack, syncFileName, roleSyncFileName, listSyncRoles } from './sync-pack.mjs';
+import { queueMessage } from './web-outbox.mjs';
 
 const directory = process.argv[2];
 if (!directory) throw new Error('请指定 scripts/Test.ps1 -Checks ChatCheck -KeepArtifacts 输出的 Test artifacts 目录。');
@@ -21,6 +22,13 @@ assert.equal(roleSyncFileName(role.characterId), 'sparxie-chat-sync-test-importe
 assert.deepEqual(await listSyncRoles({ async *values() { yield { kind: 'file', name: syncFileName }; yield { kind: 'file', name: roleSyncFileName(role.characterId) }; } }), ['sparxie', 'test-imported']);
 const first = initial.conversations.find(({ title }) => title === '双端实验');
 assert.ok(first);
+let payload;
+const requestId = await queueMessage({ async getDirectoryHandle(name) {
+  assert.equal(name, 'web-outbox');
+  return { async getFileHandle(file) { assert.match(file, /^[0-9a-f]{32}\.json$/); return { async createWritable() { return { async write(value) { payload = JSON.parse(value); }, async close() {} }; } }; } };
+} }, initial.characterId, first.id, '网页请求');
+assert.equal(payload.Id, requestId);
+assert.equal(payload.Text, '网页请求');
 assert.equal(first.turns.length, 1);
 assert.equal(first.turns[0].User, '第一轮');
 assert.equal(first.turns[0].Assistant, '开始');

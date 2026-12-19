@@ -50,6 +50,8 @@ internal static class ChatCheck
             TestRetrievedMemory();
             TestPersonalizedTopics();
             TestKnowledgeTransfer();
+            Await(TestGroupAndStreaming());
+            Await(TestWebOutbox());
             Require(ChatHistoryWindow.Matches(new ChatTurn { User = "科研项目", Assistant = "收到", TimeUtc = DateTimeOffset.Now.ToString("o") }, "科研", DateTime.Today),
                 "History search matches keyword and local day");
             Await(TestStickers());
@@ -710,6 +712,54 @@ internal static class ChatCheck
         model.Calls.Last().SetResult("好的。");
         await request;
         return system;
+    }
+
+    static async Task TestWebOutbox()
+    {
+        string folder = Path.Combine(root, "web-outbox-check");
+        string exchange = Path.Combine(folder, "exchange");
+        string queue = Path.Combine(exchange, "web-outbox");
+        Directory.CreateDirectory(queue);
+        var storage = new ChatStorage(Path.Combine(folder, "chat"));
+        storage.SaveSettings(Config());
+        var id = Guid.NewGuid().ToString("N");
+        File.WriteAllText(Path.Combine(queue, id + ".json"), ChatStorage.Json().Serialize(new ChatWebRequest { Version = 1, Id = id,
+            CharacterId = ChatCharacter.DefaultId, ConversationId = storage.DefaultBackupId(), Text = "网页来的消息", CreatedUtc = DateTimeOffset.UtcNow.ToString("o") }));
+        var model = new ControlledModel();
+        using (var session = new ChatSession(storage, model))
+        {
+            var processing = session.ProcessWebMessageAsync(exchange);
+            for (int attempt = 0; attempt < 100 && model.Calls.Count == 0 && !processing.IsCompleted; attempt++) await Task.Delay(20);
+            Require(model.Calls.Count == 1 && model.Messages[0].Last().content == "网页来的消息", "Web outbox reaches the ordinary chat model");
+            model.Calls[0].SetResult("桌宠回复");
+            Require(await processing && session.History.Any(turn => turn.Id == id && turn.Assistant == "桌宠回复"), "Outbox message persists and publishes with its stable ID");
+            Require(!await session.ProcessWebMessageAsync(exchange) && model.Calls.Count == 1, "Repeating outbox processing does not regenerate completed messages");
+            session.ClearHistory();
+            Require(!await session.ProcessWebMessageAsync(exchange), "Deleted web messages do not reappear from an old queue");
+        }
+        Console.WriteLine("PASS browser outbox, model dispatch, synchronization, stable IDs and tombstone deduplication");
+    }
+
+    static async Task TestGroupAndStreaming()
+    {
+        var storage = new ChatStorage(Path.Combine(root, "group-test"));
+        var first = new ChatCharacter("first-role", "甲");
+        var second = new ChatCharacter("second-role", "乙");
+        var group = await new ChatGroupService(storage).RunAsync(first, second, "科研趣事", (character, messages, token) =>
+        {
+            if (character.Id == second.Id) Require(messages.Any(message => message.content.Contains("甲角色回复")), "Second role receives only the exchange context");
+            return Task.FromResult(character.Id == first.Id ? "甲角色回复" : "乙角色回复");
+        }, null, CancellationToken.None);
+        Require(group.Turns.Count == 2 && storage.Read<ChatGroupRecord>(Path.Combine("groups", group.Id, "history.json"), true).Turns.Count == 2,
+            "Two-role exchange is independently persisted");
+        var parts = new List<string>();
+        using (var handler = new FixtureHandler { Response = "data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"世界\"}}]}\n\ndata: [DONE]\n\n" })
+        using (var model = new ChatModelClient(handler))
+        {
+            string reply = await model.ReplyStreamingAsync(Config(), new[] { new ChatMessage("user", "你好") }, parts.Add, CancellationToken.None);
+            Require(reply == "你好世界" && parts.SequenceEqual(new[] { "你好", "你好世界" }), "Streaming SSE deltas accumulate and complete");
+        }
+        Console.WriteLine("PASS separate multi-role exchange and real streaming decoder");
     }
 
     static void TestKnowledgeTransfer()

@@ -19,6 +19,7 @@ internal sealed class ChatSettings
     public int HistoryRounds { get; set; }
     public int AutoHideSeconds { get; set; }
     public int TimeoutSeconds { get; set; }
+    public bool StreamReplies { get; set; }
     public bool DefaultUseUserProfile { get; set; }
     public bool FullWindow { get; set; }
     public ChatProactiveSettings Proactive { get; set; }
@@ -165,6 +166,7 @@ internal sealed class ChatStorage
     internal static JavaScriptSerializer Json() { return new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 }; }
 
     internal ChatTopicLibrary OpenTopicLibrary() { return new ChatTopicLibrary(Path.Combine(root, "topic-library")); }
+    internal ChatStorage OpenCharacterStorage(ChatCharacter character) { return character.OpenStorage(root); }
 
     internal FileStream OpenBackupLock()
     {

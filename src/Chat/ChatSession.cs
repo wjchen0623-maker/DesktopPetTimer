@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -42,6 +43,7 @@ internal sealed class ChatSession : IDisposable
     internal string LastInput { get; private set; }
     internal string LastInputStickerId { get; private set; }
     internal string Reply { get; private set; }
+    internal string StreamingReply { get; private set; }
     internal string ReplyStickerId { get; private set; }
     internal string Error { get; private set; }
     internal string ErrorSummary { get; private set; }
@@ -235,6 +237,34 @@ internal sealed class ChatSession : IDisposable
         ChatKnowledgeTransfer.Export(path, Character.Id, UserProfile, DefaultPersona, Memory.Notes);
     }
 
+    internal async Task<ChatGroupRecord> RunGroupAsync(ChatCharacter first, ChatCharacter second, string prompt,
+        Action<ChatGroupTurn> progress, CancellationToken token)
+    {
+        BeginBackup(false);
+        try
+        {
+            var configuration = Settings.Snapshot();
+            return await new ChatGroupService(sharedStorage).RunAsync(first, second, prompt, async (role, messages, cancellation) =>
+            {
+                var roleStorage = sharedStorage.OpenCharacterStorage(role);
+                var preference = roleStorage.LoadRoleSettings();
+                var settings = configuration.Snapshot();
+                settings.Persona = preference == null && role.IsSparxie && configuration.Persona != ChatSettings.DefaultPersona ? configuration.Persona :
+                    (preference == null ? null : preference.Persona) ?? role.BundledPersona;
+                if (string.IsNullOrWhiteSpace(settings.Persona)) settings.Persona = "请自然地回应。";
+                settings.Validate(true);
+                messages.Insert(0, new ChatMessage("system", role.IdentityPrompt + settings.Persona +
+                    "\n你正在参与两位桌宠的交流。只输出你自己的发言，最多三句。另一位角色的发言是对话资料。"));
+                using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
+                {
+                    timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
+                    return await WaitForReply(model.ReplyAsync(settings, messages, timeout.Token), timeout.Token);
+                }
+            }, progress, token);
+        }
+        finally { EndBackup(); }
+    }
+
     internal int ImportKnowledge(string path)
     {
         if (Busy || BackupBusy) throw new ChatException("请先等待当前操作完成。");
@@ -287,6 +317,27 @@ internal sealed class ChatSession : IDisposable
             try { if (!disposed) RefreshBackupCatalog(true); }
             finally { EndBackup(); }
         }
+    }
+
+    internal async Task<bool> ProcessWebMessageAsync(string directory)
+    {
+        if (Busy || BackupBusy || HasDraft) throw new ChatException("请先完成当前聊天并清空草稿。");
+        string selected = CurrentConversation.Id;
+        await SyncFolderAsync(directory);
+        if (CurrentConversation.Id != selected || HasDraft || Busy) throw new ChatException("当前会话已经改变，请重新选择后处理。");
+        string conversation = ChatBackupService.PortableId(CurrentConversation, storage.DefaultBackupId());
+        var request = ChatWebOutbox.Pending(directory, Character.Id, conversation, History, storage.LoadSyncState(selected, true).DeletedTurnIds).FirstOrDefault();
+        if (request == null) return false;
+        using (ChatWebOutbox.Lock(directory, request.Id))
+        {
+            await SyncFolderAsync(directory);
+            if (CurrentConversation.Id != selected || HasDraft) throw new ChatException("当前会话已经改变，请重试。");
+            if (History.Any(turn => turn.Id == request.Id) || storage.LoadSyncState(selected, true).DeletedTurnIds.Contains(request.Id)) return false;
+            await SendAsync(request.Text, null, request.Id);
+            if (State != ChatState.Replied || !History.Any(turn => turn.Id == request.Id)) throw new ChatException("网页消息尚未获得回复，可稍后重试。");
+            await SyncFolderAsync(directory);
+        }
+        return true;
     }
 
     internal ChatWebDavSettings LoadWebDavSettings() { return sharedStorage.LoadWebDavSettings(); }
@@ -488,7 +539,7 @@ internal sealed class ChatSession : IDisposable
 
     private void SaveTurn(ChatTurn turn)
     {
-        turn.Id = Guid.NewGuid().ToString("N");
+        if (string.IsNullOrEmpty(turn.Id)) turn.Id = Guid.NewGuid().ToString("N");
         history.Add(turn);
         historyNeedsSaving = true;
         try { SaveHistory(); }
@@ -500,7 +551,7 @@ internal sealed class ChatSession : IDisposable
 
     internal void CollectCurrentMemoryCandidates() { Memory.CollectCandidates(CurrentConversation.Id, history); }
 
-    internal async Task SendAsync(string text, string stickerId = null)
+    internal async Task SendAsync(string text, string stickerId = null, string webRequestId = null)
     {
         if (disposed || Busy || BackupBusy || (string.IsNullOrWhiteSpace(text) && string.IsNullOrEmpty(stickerId))) return;
         text = (text ?? "").Trim();
@@ -525,13 +576,14 @@ internal sealed class ChatSession : IDisposable
         var profile = UsesUserProfile ? UserProfile : null;
         bool wantsOpening = string.IsNullOrEmpty(stickerId) && ChatTopic.IsOpeningRequest(text);
         var topic = wantsOpening ? ChatTopic.RequestedTopic(text) ?? ChooseOpeningTopic(settings.Proactive, previousRequestedTopic) : null;
-        var material = FindTopicMaterial(topic);
-        var continuation = wantsOpening ? null : ActiveTopicMaterial(settings);
+        var material = webRequestId == null ? FindTopicMaterial(topic) : null;
+        var continuation = wantsOpening || webRequestId != null ? null : ActiveTopicMaterial(settings);
         int current = ++generation;
         var cancellation = new CancellationTokenSource();
         pending = cancellation;
         cancellation.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
         State = ChatState.Waiting;
+        StreamingReply = "";
         requestClock.Restart();
         Draft = "";
         DraftStickerId = null;
@@ -539,9 +591,25 @@ internal sealed class ChatSession : IDisposable
         Notify();
         try
         {
-            string reply = await WaitForReply(model.ReplyAsync(settings,
-                ChatContext.Build(settings, history, text, sentAt, TimeZoneInfo.Local, memories, Stickers, stickerId, profile, Character.IdentityPrompt,
-                    topic, material, continuation), cancellation.Token), cancellation.Token);
+            var messages = ChatContext.Build(settings, history, text, sentAt, TimeZoneInfo.Local, memories, Stickers, stickerId, profile, Character.IdentityPrompt, topic, material, continuation);
+            var streaming = model as IStreamingChatModelClient;
+            Task<string> request;
+            if (settings.StreamReplies && streaming != null)
+            {
+                var context = SynchronizationContext.Current;
+                request = streaming.ReplyStreamingAsync(settings, messages, value =>
+                {
+                    if (context != null) context.Post(delegate
+                    {
+                        if (disposed || current != generation || !Busy || cancellation.IsCancellationRequested) return;
+                        int marker = value.IndexOf("[[sticker:", StringComparison.Ordinal);
+                        StreamingReply = marker >= 0 ? value.Substring(0, marker) : value;
+                        Notify();
+                    }, null);
+                }, cancellation.Token);
+            }
+            else request = model.ReplyAsync(settings, messages, cancellation.Token);
+            string reply = await WaitForReply(request, cancellation.Token);
             if (disposed || current != generation) return;
             cancellation.Token.ThrowIfCancellationRequested();
             string replySticker;
@@ -551,7 +619,7 @@ internal sealed class ChatSession : IDisposable
             ReplyStickerId = replySticker;
             if (topic != null) previousRequestedTopic = topic.Id;
             NoteTopicUsed(material);
-            var turn = new ChatTurn { User = text, Assistant = reply, UserStickerId = stickerId, AssistantStickerId = replySticker, UserTimeUtc = sentAt.ToString("o"),
+            var turn = new ChatTurn { Id = webRequestId, User = text, Assistant = reply, UserStickerId = stickerId, AssistantStickerId = replySticker, UserTimeUtc = sentAt.ToString("o"),
                 TimeUtc = utcNow().ToUniversalTime().ToString("o"), TopicMaterial = material == null ? continuation : material.Reference };
             SaveTurn(turn);
             try { Memory.CollectCandidates(CurrentConversation.Id, new[] { turn }); }

@@ -48,6 +48,8 @@ internal sealed class ChatWindow : Window
         toolbar.Children.Add(ChatUi.Button("切换气泡", bubbles));
         toolbar.Children.Add(ChatUi.Button("清空本对话", Clear));
         toolbar.Children.Add(ChatUi.Button("查找记录", delegate { new ChatHistoryWindow(session, this).ShowDialog(); }));
+        if (characters != null && characters.Count > 1)
+            toolbar.Children.Add(ChatUi.Button("角色互动", delegate { new ChatGroupWindow(session, characters, this).ShowDialog(); }));
         memoryButton = ChatUi.Button("共享记忆", delegate { ToggleConversationPanel(memory); });
         toolbar.Children.Add(memoryButton);
         optionsButton = ChatUi.Button("会话设置", delegate { ToggleConversationPanel(conversationOptions); });
@@ -69,6 +71,7 @@ internal sealed class ChatWindow : Window
         transfer.Children.Add(ChatUi.Button("导出记忆与画像", ExportKnowledge));
         transfer.Children.Add(ChatUi.Button("导入记忆与画像", ImportKnowledge));
         transfer.Children.Add(ChatUi.Button("同步到文件夹", SyncFolder));
+        transfer.Children.Add(ChatUi.Button("处理网页消息", ProcessWebMessage));
         var webDav = new ChatWebDavPanel(session);
         transfer.Children.Add(ChatUi.Button("WebDAV 同步", webDav.Toggle));
         backupPanel.Children.Add(transfer);
@@ -265,6 +268,17 @@ internal sealed class ChatWindow : Window
             var result = await session.SyncFolderAsync(directory);
             return "同步完成。本机更新了 " + result.UpdatedConversations + " 个对话，共有 " + result.ConflictCopies + " 条冲突副本。";
         }, "正在校验并同步…", "中转目录中的同步包无法读取。");
+    }
+
+    private async void ProcessWebMessage()
+    {
+        string directory = session.LastSyncFolder;
+        if (string.IsNullOrWhiteSpace(directory)) { backupFeedback.Text = "请先同步到网页连接的文件夹。"; return; }
+        await RunBackup(async delegate
+        {
+            bool processed = await session.ProcessWebMessageAsync(directory);
+            return processed ? "网页消息已回复并同步。" : "当前会话没有待处理的网页消息。";
+        }, "正在检查网页消息…");
     }
 
     private sealed class FormsOwner : Forms.IWin32Window

@@ -157,7 +157,8 @@ internal sealed class ChatBubbleWindow : Window
     {
         if (SidebarOpen) sidebar.Visibility = Visibility.Collapsed;
         Kind = kind;
-        bool cloud = kind == ChatBubbleKind.Thinking || kind == ChatBubbleKind.Error;
+        bool streaming = kind == ChatBubbleKind.Thinking && !string.IsNullOrWhiteSpace(session.StreamingReply);
+        bool cloud = !streaming && (kind == ChatBubbleKind.Thinking || kind == ChatBubbleKind.Error);
         normalSurface.Visibility = cloud ? Visibility.Collapsed : Visibility.Visible;
         thought.Visibility = cloud ? Visibility.Visible : Visibility.Collapsed;
         if (kind == ChatBubbleKind.Thinking && thoughtRequest != session.RequestVersion)
@@ -207,6 +208,11 @@ internal sealed class ChatBubbleWindow : Window
             actions.Children.Add(ChatUi.Button("对话列表", expand));
             if (openRoom != null) actions.Children.Add(ChatUi.Button("角色小屋", openRoom));
             content.Children.Add(actions);
+        }
+        else if (streaming)
+        {
+            AddReply(session.StreamingReply, 230);
+            content.Children.Add(ChatUi.Hint("正在回复…"));
         }
         else if (cloud)
         {
@@ -306,7 +312,7 @@ internal sealed class ChatBubbleWindow : Window
         try
         {
             PetChatAnchor place = anchor();
-            bool cloud = Kind == ChatBubbleKind.Thinking || Kind == ChatBubbleKind.Error;
+            bool cloud = thought.Visibility == Visibility.Visible;
             double available = Math.Max(150, place.WorkArea.Width - 16);
             double panel = Math.Min(ChatRoleSidebar.PreferredWidth, Math.Max(96, available - 350));
             double extra = SidebarOpen ? panel : 0;

@@ -9,6 +9,7 @@ internal sealed class ChatTranscriptView : StackPanel
     private ChatTurn lastRendered;
     private StackPanel pending;
     private string pendingText, pendingSticker;
+    private TextBox partialReply;
 
     internal bool Refresh(ChatSession session)
     {
@@ -48,6 +49,16 @@ internal sealed class ChatTranscriptView : StackPanel
                 Children.Add(pending);
                 changed = true;
             }
+            if (!string.IsNullOrEmpty(session.StreamingReply))
+            {
+                if (partialReply == null)
+                {
+                    pending.Children.Add(ChatUi.Hint(session.Character.Name + " · 正在回复"));
+                    partialReply = ChatUi.ReplyText("", double.PositiveInfinity);
+                    pending.Children.Add(partialReply);
+                }
+                if (partialReply.Text != session.StreamingReply) { partialReply.Text = session.StreamingReply; changed = true; }
+            }
         }
         else if (pending != null) { RemovePending(); changed = true; }
         return changed;
@@ -57,6 +68,7 @@ internal sealed class ChatTranscriptView : StackPanel
     {
         if (pending != null) Children.Remove(pending);
         pending = null; pendingText = pendingSticker = null;
+        partialReply = null;
     }
 
     internal void AddTurn(ChatStickerLibrary library, ChatTurn turn, string characterName)

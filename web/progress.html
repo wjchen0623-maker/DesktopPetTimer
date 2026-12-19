@@ -26,33 +26,33 @@
         <div class="stage-header"><span class="number">P1</span><h3>素材话题的连续对话</h3><span class="badge done">框架已验证</span></div>
         <p>让桌宠以生活素材开场后，可以正常理解用户的追问，并遵守素材授权。</p>
         <ul><li>同一会话内承接素材开场及后续回复。</li><li>切换话题、关闭来源或改变模型时重新判断授权。</li><li>验证跨会话隔离、本地记录及同步边界。</li></ul>
-        <div class="record">已支持授权内的连续问答、来源及模型许可复核、换题结束连续上下文、素材派生消息留在本机。ChatCheck、ChatTimeCheck、ReminderChatCheck 通过。</div>
+        <div class="record">已支持授权内的连续问答、来源及模型许可复核、换题结束连续上下文、素材派生消息留在本机。ChatCheck、ChatTimeCheck、ReminderChatCheck 通过。Git 7e6079d。</div>
       </article>
       <article class="stage" id="p2">
         <div class="stage-header"><span class="number">P2</span><h3>长期记忆</h3><span class="badge done">框架已验证</span></div>
         <p>让重要内容能够跨越数百至上千轮对话被重新检索。</p>
         <ul><li>候选记忆提取、用户确认、去重、更新及删除。</li><li>基于当前消息的相关性检索和上下文预算。</li><li>会话授权、重启持久化、长期历史验证。</li></ul>
-        <div class="record">明确偏好及记忆请求的本地候选提取、历史扫描、确认、忽略、修改与相关性检索已接入共享记忆。聊天和时间专项通过。复杂语义提取与摘要留待细化。</div>
+        <div class="record">明确偏好及记忆请求的本地候选提取、历史扫描、确认、忽略、修改与相关性检索已接入共享记忆。聊天和时间专项通过。Git 6f5e462。复杂语义提取与摘要留待细化。</div>
       </article>
       <article class="stage" id="p3">
         <div class="stage-header"><span class="number">P3</span><h3>用户画像与主动搭话智能</h3><span class="badge done">框架已验证</span></div>
         <ul><li>基础画像候选及用户编辑。</li><li>结合已授权画像、近期历史与兴趣选择话题。</li><li>话题反馈、自然语言开题、空闲时机改进。</li></ul>
-        <div class="record">已接入画像候选补充、独立的个性化搭话授权、兴趣关键词选题、接受邀请的持久反馈及更多明确开题表达。聊天与日程聊天检查通过。长期习惯推断仍待进一步细化。</div>
+        <div class="record">已接入画像候选补充、独立的个性化搭话授权、兴趣关键词选题、接受邀请的持久反馈及更多明确开题表达。聊天与日程聊天检查通过。Git 2d575bb。长期习惯推断仍待进一步细化。</div>
       </article>
       <article class="stage" id="p4">
         <div class="stage-header"><span class="number">P4</span><h3>记录查看与表情包</h3><span class="badge done">框架已验证</span></div>
         <ul><li>旧消息分页、关键词与日期查找。</li><li>角色专属表情接口、导入及语义匹配。</li></ul>
-        <div class="record">完整窗口已支持旧记录每页 100 轮、日期/关键词筛选。角色可用自己的 Q 版图或通过 chatStickers 声明表情语义映射。聊天和角色包检查通过。表情美术数量可持续扩充。</div>
+        <div class="record">完整窗口已支持旧记录每页 100 轮、日期/关键词筛选。角色可用自己的 Q 版图或通过 chatStickers 声明表情语义映射。聊天和角色包检查通过。Git dd8603b。表情美术数量可持续扩充。</div>
       </article>
       <article class="stage" id="p5">
         <div class="stage-header"><span class="number">P5</span><h3>外部生活素材</h3><span class="badge done">导入框架已验证</span></div>
         <ul><li>统一来源发现、导入、去重、权限及停用框架。</li><li>平台授权与实际数据接入，如 QQ 空间。</li></ul>
-        <div class="record">已增加版本化 JSON 素材包、独立来源列表、手动启停；同来源稳定条目 ID 重复导入可去重。ChatCheck 通过。平台采集需选择授权数据源后联调。</div>
+        <div class="record">已增加版本化 JSON 素材包、独立来源列表、手动启停；同来源稳定条目 ID 重复导入可去重。ChatCheck 通过。Git 798af78。平台采集需选择授权数据源后联调。</div>
       </article>
       <article class="stage" id="p6">
-        <div class="stage-header"><span class="number">P6</span><h3>跨端与多角色扩展</h3><span class="badge working">进行中</span></div>
+        <div class="stage-header"><span class="number">P6</span><h3>跨端与多角色扩展</h3><span class="badge done">本地框架已验证</span></div>
         <ul><li>记忆、画像、角色设置的同步权限与冲突处理。</li><li>网页角色选择、聊天、学校云盘 WebDAV 联调。</li><li>模型接口扩展、流式回复及多桌宠互动框架。</li></ul>
-        <div class="record">已验证记忆、画像、角色默认性格的独立资料包导入导出（补充本机空白资料，记忆重新按会话授权）。网页已支持发现多个角色同步包及角色切换，桌宠生成的真实测试同步包解析通过。继续推进模型与多角色互动；网页发消息和科大云盘的实际联调仍待完成。</div>
+        <div class="record">已验证资料包交换、网页多角色读取（Git d84af49）、网页待发消息经桌宠回复并同步、两角色独立互动、可选 SSE 流式回复。聊天、时间、日程、角色包及网页同步包检查通过。后续联调包括科大云盘实服、多设备自动资料同步、浏览器原生写权限复验和网页独立在线模型连接。</div>
       </article>
     </section>
     <footer>进度页文件位于项目 web/progress.html。每阶段以实际验证及 Git 提交为准。</footer>

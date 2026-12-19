@@ -18,6 +18,7 @@ const routes = new Map([
   ['/app.mjs', [file('./app.mjs'), 'text/javascript; charset=utf-8']],
   ['/folder-connection.mjs', [file('./folder-connection.mjs'), 'text/javascript; charset=utf-8']],
   ['/sync-pack.mjs', [file('./sync-pack.mjs'), 'text/javascript; charset=utf-8']],
+  ['/web-outbox.mjs', [file('./web-outbox.mjs'), 'text/javascript; charset=utf-8']],
   ['/assets/icon.png', [asset('../Assets/Shared/AppIcon.png', '../Assets/AppIcon.png'), png]],
   ['/assets/happy.png', [chibi('ChibiHappy'), png]], ['/assets/grumpy.png', [chibi('ChibiAngry'), png]],
   ['/assets/uneasy.png', [chibi('ChibiUneasy'), png]], ['/assets/hello.png', [chibi('ChibiStanding'), png]]

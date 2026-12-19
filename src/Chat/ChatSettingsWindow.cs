@@ -17,6 +17,7 @@ internal sealed class ChatSettingsWindow : Window
     private readonly Button fetch, test;
     private readonly CheckBox proactiveEnabled, defaultUseProfile, personalizedOpenings;
     private readonly CheckBox reminderTopics, historyTopics, modelGreetings;
+    private readonly CheckBox streamReplies;
     private readonly Dictionary<string, CheckBox> proactiveTopics = new Dictionary<string, CheckBox>();
     private readonly TextBox proactiveInterval, proactiveLimit, quietStart, quietEnd, customTopic;
     private readonly IChatModelClient modelClient;
@@ -89,6 +90,8 @@ internal sealed class ChatSettingsWindow : Window
         connection.Children.Add(availableModels);
         connection.Children.Add(ChatUi.Hint("模型列表不可用时可手动填写。测试对话会向接口发送一条简短请求。"));
         timeout = AddNumber(connection, "请求超时（秒）", settings.TimeoutSeconds);
+        streamReplies = new CheckBox { Content = "流式回复（接口需支持 SSE）", IsChecked = settings.StreamReplies };
+        connection.Children.Add(streamReplies);
         timeout.ToolTip = "等待模型回复的最长时间，可填 10–180 秒。";
         connection.Children.Add(ChatUi.Hint("本次输入、人设、近期记录及电脑时间/时区会发送到配置的接口。聊天记录保存在本机，密钥由当前 Windows 用户加密保存。"));
         AddHeading(body, "默认性格 · 当前角色");
@@ -211,7 +214,7 @@ internal sealed class ChatSettingsWindow : Window
         int seconds;
         if (!int.TryParse(timeout.Text, out seconds)) throw new ChatException("请求超时需要填写整数。");
         var settings = new ChatSettings { ServiceUrl = address.Text.Trim(), ApiKey = key.Password.Trim(), Model = modelName.Text.Trim(),
-            TimeoutSeconds = seconds };
+            TimeoutSeconds = seconds, StreamReplies = streamReplies.IsChecked == true };
         settings.ValidateConnection(false);
         return settings;
     }
@@ -268,7 +271,10 @@ internal sealed class ChatSettingsWindow : Window
             cancellation.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
             if (conversation)
             {
-                await modelClient.ReplyAsync(settings, new[] { new ChatMessage("user", "请只回复：连接成功。") }, cancellation.Token);
+                var messages = new[] { new ChatMessage("user", "请只回复：连接成功。") };
+                var streaming = modelClient as IStreamingChatModelClient;
+                if (settings.StreamReplies && streaming != null) await streaming.ReplyStreamingAsync(settings, messages, null, cancellation.Token);
+                else await modelClient.ReplyAsync(settings, messages, cancellation.Token);
                 if (!closed) status.Text = "连接成功，模型已返回回复。点击保存后即可开始聊天。";
             }
             else

@@ -1,5 +1,6 @@
 import { readSyncFolder, readSyncPack, syncFileName, listSyncRoles } from './sync-pack.mjs';
 import { loadRememberedFolder, saveRememberedFolder } from './folder-connection.mjs';
+import { queueMessage } from './web-outbox.mjs';
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -7,7 +8,7 @@ const ui = {
   status: $('status'), source: $('source'),
   search: $('search'), count: $('count'), list: $('conversations'), listEmpty: $('list-empty'), intro: $('intro'), introTitle: $('empty-title'),
   guide: $('guide'), conversation: $('conversation'), title: $('conversation-title'), turnCount: $('turn-count'), transcript: $('transcript'),
-  earlier: $('load-earlier'), messages: $('message-list')
+  earlier: $('load-earlier'), messages: $('message-list'), composer: $('web-composer'), webMessage: $('web-message'), webSend: $('web-send')
 };
 const chunkSize = 100;
 const canChooseFolder = typeof window.showDirectoryPicker === 'function';
@@ -50,6 +51,7 @@ function updateButtons() {
   ui.disconnect.hidden = !state.folder;
   ui.disconnect.disabled = state.busy;
   ui.role.disabled = state.busy;
+  ui.webSend.disabled = state.busy;
 }
 
 function setBusy(busy) {
@@ -142,6 +144,7 @@ function renderTranscript(scroll = 'keep') {
   const item = state.snapshot?.conversations.find(({ id }) => id === state.activeId);
   ui.intro.hidden = Boolean(item);
   ui.conversation.hidden = !item;
+  ui.composer.hidden = !item || !state.folder || !state.snapshotFromFolder;
   if (!item) {
     ui.guide.hidden = Boolean(state.snapshot);
     ui.introTitle.textContent = state.snapshot ? '同步包中还没有对话' : '在网页里查看桌宠的聊天记录';
@@ -322,6 +325,19 @@ ui.refresh.addEventListener('click', () => {
   refreshFolder({ askForAccess: true });
 });
 ui.role.addEventListener('change', () => refreshFolder());
+ui.webSend.addEventListener('click', async () => {
+  if (!state.folder || !state.snapshotFromFolder || !state.activeId || state.busy) return;
+  const text = ui.webMessage.value.trim();
+  if (!text) return;
+  setBusy(true);
+  try {
+    if (await state.folder.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error('提交消息需要该文件夹的写入授权。');
+    await queueMessage(state.folder, state.snapshot.characterId, state.activeId, text);
+    ui.webMessage.value = '';
+    feedback('待发消息已写入文件夹。请在桌宠对应会话处理网页消息。');
+  } catch (error) { feedback(error.message || '待发消息暂未保存。', true); }
+  finally { setBusy(false); }
+});
 ui.search.addEventListener('input', renderList);
 ui.earlier.addEventListener('click', () => {
   state.visibleTurns += chunkSize;
