@@ -153,7 +153,16 @@ internal static class CharacterThemeCheck
         Require(invalid, "不能引用未定义的日程特效");
         Require(gray.Accent != mint.Accent && gray.Portrait != mint.Portrait && timer.Icon == gray.Portrait &&
             Math.Abs(gray.Accent.R-gray.Accent.B) <= 25,"同 ID 更新与灰阶回退");
-        Console.WriteLine("PASS 无主题角色包、灰阶角色、同 ID 更新、既有控件实时刷新");
+        typeof(PetWindow).GetMethod("OpenReminders",Member).Invoke(pet,null);
+        var dialog = (ReminderDialog)typeof(PetWindow).GetField("reminderDialog",Member).GetValue(pet);
+        Pump();
+        Visuals(dialog).OfType<Button>().Single(btn=>Equals(btn.Content,"历史日程")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        var side = (Window)typeof(ReminderDialog).GetField("allWindow",Member).GetValue(dialog);
+        Require(side.IsVisible && side.Icon == gray.Portrait &&
+            Visuals(side).OfType<Button>().Any(btn=>Equals(btn.Content,"备份与恢复")),"新导入角色共用历史和备份入口");
+        dialog.Close();
+        Console.WriteLine("PASS 无主题角色包、灰阶角色、同 ID 更新、既有控件及日程备份实时刷新");
         thought.Close(); reminder.Close();
     }
 

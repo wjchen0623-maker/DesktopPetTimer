@@ -166,7 +166,7 @@ internal sealed partial class ReminderDialog
         side.Closed += delegate
         {
             allWindow = null; allRows = null;
-            historySource = null; restorableIds = null; historyScroll = null; historySearch = null;
+            historySource = historyMatches = null; restorableIds = null; historyScroll = null; historySearch = null;
             historyPeriod = historyResult = null; historyCount = historyFeedback = null;
         };
         side.SizeChanged += delegate { PositionAllEvents(); };

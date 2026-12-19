@@ -33,6 +33,7 @@ internal static class ReminderDialogCheck
             SaveAndEdit();
             FoldedList();
             HistoryDetails();
+            BackupInteraction();
             app.Shutdown();
             Console.WriteLine("All reminder dialog checks passed.");
             return 0;
@@ -585,6 +586,71 @@ internal static class ReminderDialogCheck
             Console.WriteLine("PASS 历史入口、空状态、实时归档、展开详情、跨日、分批查看及重启");
         }
         finally { pet.Close(); Pump(50); }
+    }
+
+    private static void BackupInteraction()
+    {
+        string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"merge-ui");
+        var pet = new PetWindow(Path.Combine(folder,"prefs.txt")) { ShowActivated = false };
+        pet.Show(); Pump(80);
+        try
+        {
+            var now = DateTime.Now;
+            var active = (List<ReminderEvent>)Get(pet,"reminderEvents");
+            var store = (ReminderStore)Get(pet,"reminderStore");
+            var existing = new ReminderEvent { Title = "本机记录", LocalStart = now.AddHours(2),
+                LocalEnd = now.AddHours(3), LocalRemindAt = now.AddHours(2) };
+            active.Add(existing);
+            Require(store.TrySave(active),"本地样本");
+            var other = new ReminderStore(Path.Combine(folder,"source"));
+            var source = new List<ReminderEvent> { existing.Clone() };
+            foreach (var title in new[] { "准备组会", "整理笔记", "提交报告" })
+            {
+                var start = now.AddDays(source.Count == 1 ? 1 : -3);
+                source.Add(new ReminderEvent { Title = title, LocalStart = start, LocalEnd = start.AddHours(1), LocalRemindAt = start });
+            }
+            string path = Path.Combine(folder,"preview.json");
+            Require(other.ExportBackup(path,source,DateTimeOffset.Now),"准备恢复预览");
+            Invoke(pet,"OpenReminders"); Pump(80);
+            var dialog = (ReminderDialog)Get(pet,"reminderDialog");
+            ((TextBox)Get(dialog,"title")).Text = "还在编辑的日程";
+            Click(dialog,"历史日程"); Pump(60);
+            var side = (Window)Get(dialog,"allWindow");
+            foreach (var look in PetAppearance.All.GroupBy(a=>a.Character.id).Select(g=>g.First()))
+            {
+                Invoke(pet,"SetAppearance",look); Pump(40);
+                Require(side.Icon == CharacterTheme.Current.Style.Portrait &&
+                    Descendants(side).OfType<Button>().Any(button=>Equals(button.Content,"备份与恢复")),
+                    "历史与备份跟随 " + look.Character.id);
+            }
+            var plan = store.PreviewBackup(path,active,DateTimeOffset.Now,TimeZoneInfo.Local);
+            Require(plan != null && plan.History.Count == 2 && plan.Active.Count == 1 && plan.Skipped == 1,"预览合并统计");
+            var previewMethod = typeof(ReminderDialog).GetMethod("MergeWindow",Flags);
+            foreach (bool confirm in new[] { false,true })
+            {
+                var viewer = (Window)previewMethod.Invoke(dialog,new object[] { side,plan });
+                viewer.ContentRendered += delegate {
+                    Require(Descendants(viewer).OfType<CheckBox>().Single().IsChecked != true,"默认保留本机时段");
+                    if (!confirm) Render(viewer,"history-preview.png");
+                    Click(viewer,confirm ? "确认恢复" : "取消");
+                };
+                Require(viewer.ShowDialog() == confirm,"确认与取消按钮");
+                Pump(80);
+                Require(active.Count == (confirm ? 2 : 1) && store.ReadHistory().Count == (confirm ? 2 : 0) &&
+                    Descendants(side).OfType<Expander>().Count() == (confirm ? 2 : 0) &&
+                    ((TextBox)Get(dialog,"title")).Text == "还在编辑的日程", "导入刷新且不清空表单，取消无改动");
+            }
+            Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate {
+                var menu = side.OwnedWindows.OfType<Window>().Single(window=>window.Title == "备份与恢复");
+                Render(menu,"history-backup.png");
+                Require(Descendants(menu).OfType<Button>().Any(button=>Equals(button.Content,"导出列表") && button.IsEnabled),
+                    "存在匹配项时 CSV 可用");
+                menu.Close();
+            }));
+            Click(side,"备份与恢复"); Pump(60);
+            Console.WriteLine("PASS 六个角色共用历史、备份菜单、预览取消、确认合并与草稿保护");
+        }
+        finally { pet.Close(); Pump(60); }
     }
 
     private static void Render(FrameworkElement element, string name)

@@ -49,7 +49,17 @@ internal sealed partial class ReminderDialog
         tools.Children.Add(filters);
         historyCount = new TextBlock { FontSize = 12, Margin = new Thickness(2,9,0,0),
             Foreground = (Brush)FindResource("Muted") };
-        tools.Children.Add(historyCount);
+        var summary = new DockPanel();
+        if (backupStore != null)
+        {
+            var backup = new Button { Content = "备份与恢复", FontSize = 12, Padding = new Thickness(8,3,8,3),
+                Margin = new Thickness(5,5,0,0), ToolTip = "备份日程、从 JSON 合并恢复或导出筛选结果" };
+            backup.Click += delegate { BackupWindow().ShowDialog(); };
+            DockPanel.SetDock(backup,Dock.Right);
+            summary.Children.Add(backup);
+        }
+        summary.Children.Add(historyCount);
+        tools.Children.Add(summary);
         historyFeedback = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed,
             Margin = new Thickness(2,5,0,0), FontSize = 12 };
         tools.Children.Add(historyFeedback);
@@ -115,8 +125,10 @@ internal sealed partial class ReminderDialog
             if (result == "可恢复提醒") return restorableIds.Contains(item.Id);
             return result == "全部结果" || entry.Outcome == (result == "未确认" ? "完成情况未确认" : result);
         }).ToList();
+        historyMatches = matches;
         allRows.Children.Clear();
-        historyCount.Text = string.Format("匹配 {0} / {1} 项  ·  按归档时间倒序", matches.Count, historySource.Count);
+        historyCount.Text = string.Format("匹配 {0} / {1} 项  ·  最近归档优先", matches.Count, historySource.Count);
+        historyCount.TextWrapping = TextWrapping.Wrap;
         if (matches.Count == 0)
         {
             allRows.Children.Add(new TextBlock { Text = historyReadError ?? (historySource.Count == 0 ?

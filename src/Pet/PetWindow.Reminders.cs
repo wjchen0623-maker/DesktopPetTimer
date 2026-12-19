@@ -307,6 +307,7 @@ internal sealed partial class PetWindow
             Owner = this,
             Topmost = Topmost
         };
+        dialog.AttachBackup(reminderStore, CheckReminders);
         reminderDialog = dialog;
         dialog.SetHistoryError(reminderStore.HistoryError);
         PetDialogPlacement.Place(dialog, ChatAnchor());
