@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>刻晴 · 步幅与腿部比例对照</title>
+<style>
+:root{color-scheme:dark;--bg:#15151e;--panel:#222330;--crop:#2c2c3d;--ink:#f5f2fb;--dim:#b7b6cc;--color:#cfbcff;--stroke:#ffffff1c;--pressed:#41375f}
+:root.light{color-scheme:light;--bg:#eeedf2;--panel:#fcfbfd;--crop:#e5e2ea;--ink:#29273b;--dim:#635e71;--color:#6642a7;--stroke:#37304c24;--pressed:#e9e0fb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{max-width:1500px;margin:auto;padding:26px 32px 32px}
+header,nav,.tools,.choice,.line,footer{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header,.line,footer{justify-content:space-between}header{padding-bottom:18px;border-bottom:1px solid var(--stroke)}
+h1,h2,p{margin:0}h1{font-size:25px;letter-spacing:1px;font-weight:600}h1 b{color:var(--color);margin:0 .45em;font-weight:400}
+button,select,a{color:inherit;font:inherit}button,select{border-radius:8px;cursor:pointer;background:var(--panel);border:1px solid var(--stroke);padding:7px 13px}
+button:hover,select:hover,.card:hover{border-color:var(--color)}button:focus-visible,select:focus-visible{outline:2px solid var(--color);outline-offset:2px}
+button[aria-pressed=true]{color:var(--color);background:var(--pressed);font-weight:600;border-color:var(--color)}
+.tools{gap:16px;font-size:14px;margin:18px 0}.choice{gap:7px}label,.tools span,footer,.hint{color:var(--dim)}label{display:flex;align-items:center;gap:8px}
+.spacer{flex:1}.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.card{display:block;width:100%;padding:0;overflow:hidden;border:1px solid var(--stroke);border-radius:15px;background:var(--panel);text-align:left;cursor:zoom-in}
+.head{display:flex;align-items:center;gap:10px;padding:15px 16px 0;font-weight:600;font-size:18px}
+.code{color:var(--color);font:600 16px/1.2 Consolas,monospace;padding:3px 7px;background:var(--pressed);border-radius:5px}
+.sub{display:block;font-size:13px;padding:6px 16px 4px;color:var(--dim);font-weight:400}
+svg{display:block;width:100%;height:auto;overflow:hidden}
+.crop{background:var(--crop);border-top:1px solid var(--stroke)}
+.mainview{padding:6px 0 10px}
+footer{font-size:13px;margin-top:18px}footer a{color:var(--color);text-underline-offset:3px}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--stroke);border-radius:16px;width:min(94vw,1100px);padding:14px 20px;max-height:96vh}
+dialog::backdrop{background:#080812c9}dialog h2{font-size:18px}dialog svg{max-height:76vh}dialog .line{gap:6px}
+[hidden]{display:none !important}
+.sheet header,.sheet .tools,.sheet footer{display:none}.sheet main{padding:20px}.sheet .card{cursor:default}.sheet .cards{gap:12px}
+@media(max-width:1040px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}main{padding:20px}.tools{gap:10px}.spacer{display:none}.head{font-size:16px}}
+@media(max-width:700px){main{padding:12px}nav{gap:6px}button,select{padding:7px 9px}.cards{gap:8px}.head{padding:10px 9px 0;font-size:14px;gap:5px}.code{font-size:13px;padding:2px 4px}.sub{font-size:12px;line-height:1.5;padding:5px 9px;min-height:45px}h1{font-size:20px}.tools{font-size:13px}}
+
+.mainview{padding:10px 0 6px}
+#grid .card{align-self:start}
+.head{font-size:clamp(14px,1.35vw,19px)}.small{font-size:13px;color:var(--dim)}
+#top{display:flex;flex-wrap:wrap;gap:16px;margin-bottom:10px}
+p.note{margin-top:14px;color:var(--dim);font-size:14px;line-height:1.65}
+input{accent-color:var(--color);width:17px;height:17px}
+.sheet .note,.sheet #top{display:none}
+#large svg{max-height:74vh}
+@media(max-width:700px){.tools{gap:8px}.sub{min-height:0}.head{flex-wrap:wrap}.mainview{padding-top:6px}}
+
+#pair{position:relative;margin:12px auto;background:var(--crop);border-radius:14px;overflow:hidden;touch-action:none;cursor:ew-resize;user-select:none}
+#pair>div{background:var(--crop);pointer-events:none}
+#pair>div:last-of-type{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--amount)) 0 0)}
+#pair i{position:absolute;top:0;bottom:0;width:1px;left:var(--amount);background:#efdaaf;pointer-events:none}
+#pair i:after{content:'‹  ›';display:grid;place-items:center;border:1px solid #fff5ceaa;border-radius:15px;width:38px;height:25px;background:#312b41;color:#fff5ce;position:absolute;left:-20px;bottom:5%;font-style:normal}
+#slide{width:100%;margin:0;cursor:ew-resize}
+dialog{width:min(95vw,840px)}dialog .line{justify-content:space-between}
+dialog label{font-size:14px}dialog select{max-width:31vw}
+dialog a{font-size:14px;color:var(--color)}.notice{color:var(--dim);font-size:13px;margin-top:6px}
+@media(max-width:700px){dialog{padding:10px}dialog .line{font-size:12px}dialog select{max-width:27vw}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>刻晴<b>✦</b>侧步与腿线</h1>
+<nav aria-label="选择视角"><button data-mode="legs">腰胯与腿</button><button data-mode="full">全身</button><button data-mode="shoe">脚踝与落脚</button></nav></header>
+<div class="tools">
+  <label><input type="checkbox" id="marks">显示裙边、膝下和脚踝参考线</label>
+  <label>读数<select id="reading"><option>00:25:00</option><option>23:59:59</option><option>00:00:00</option><option value="">空屏</option></select></label>
+  <span class="spacer"></span><div class="choice"><span>背景</span><button id="dark">深色</button><button id="light">浅色</button></div>
+  <button id="compare">滑动对比</button>
+</div>
+<section class="cards" id="grid" aria-label="四稿同尺寸对照"></section>
+<p class="note">点击任一稿与 C 对比。可用「滑动对比」先看步幅接近的 L1 和 L3。标注以 1024 × 1536 原图为准，横向距离按左脚踝相对 C 的位移估算，方向为画面右侧。参考线仅表示轮廓位置。</p>
+<footer><span>选稿页模拟读数，正式桌宠保持原样。</span><a href="../Assets/Characters/keqing/Previews/KeqingV9Runtime.png">查看桌宠窗口实测图 ↗</a><a href="刻晴第八版头脸与紫晶表对照.html">头脸和表盘对照 ↗</a></footer>
+</main>
+<dialog id="overlay" aria-label="滑动对比两稿">
+<div class="line"><label>左<select id="before"></select></label><label>右<select id="after"></select></label><button id="close">关闭 ×</button></div>
+<div id="pair"><div id="right"></div><div id="left"></div><i></i></div>
+<input id="slide" type="range" min="0" max="100" value="50" aria-label="左稿覆盖比例">
+<div class="line"><a id="sourceL" target="_blank" rel="noopener">左侧原图 ↗</a><button id="swap">交换两稿</button><a id="sourceR" target="_blank" rel="noopener">右侧原图 ↗</a></div>
+<p class="notice">拖动分割线，或使用滑块的方向键。Home 和 End 可快速切换两张整图。</p>
+</dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const data={
+ C:['原站姿','KeqingV8/KeqingRefinedV8.png','原脚位 · 前裙边不变',638,811,1067],
+ L1:['适度侧迈','KeqingV9/KeqingModerateV9.png','向外 57 px · 前裙边不变',695,811,1069],
+ L2:['大步侧迈','KeqingV9/KeqingWideV9.png','向外 114 px · 前裙边不变',752,811,1067],
+ L3:['侧迈与腿线','KeqingV9/KeqingLengthV9.png','向外 54 px · 前裙边上提约 23 px',692,788,1046]
+};
+const src=key=>'../Assets/Characters/keqing/Sources/Static/'+data[key][1];
+const views={legs:[170,575,738,960],full:[0,0,1024,1536],shoe:[305,1140,590,396]};
+let view='legs';
+const q=new URLSearchParams(location.search);
+if(q.has('sheet'))document.documentElement.classList.add('sheet');
+for(const id of ['before','after']){
+  for(const [key,row] of Object.entries(data))$(id).add(new Option(key+' · '+row[0],key));
+}
+$('before').value='L1';$('after').value='L3';
+function guides(k){
+  if(!$('marks').checked)return '';
+  const [,,,ankle,hem,knee]=data[k];
+  return '<g fill="none" stroke="#56e3e0" stroke-width="4">'+
+    '<path stroke-dasharray="9 7" d="M215 '+hem+' H443 M215 '+knee+' H443"/>'+
+    '<circle cx="443" cy="'+hem+'" r="7"/><circle cx="443" cy="'+knee+'" r="7"/>'+
+    '<path d="M438 1342 V1368 M438 1355 H'+ankle+' M'+ankle+' 1342 V1368"/>'+
+    '<path stroke-dasharray="6 5" stroke="#e2ad60" d="M638 1270 V1430"/></g>';
+}
+function art(k){
+  return '<svg viewBox="'+views[view].join(' ')+'" aria-hidden="true"><image href="'+src(k)+'" width="1024" height="1536"/>'+
+  '<text x="792" y="417" font-weight="bold" font-size="51" text-anchor="middle" font-family="Consolas, monospace" fill="#EBD9FF">'+$('reading').value+'</text>'+guides(k)+'</svg>';
+}
+function draw(){
+  $('grid').replaceChildren();
+  for(const key of Object.keys(data)){
+    const button=document.createElement('button');
+    button.className='card';
+    button.innerHTML='<span class="head"><span class="code">'+key+'</span>'+data[key][0]+'</span><span class="sub">'+data[key][2]+'</span><div class="mainview">'+art(key)+'</div>';
+    button.onclick=()=>{ $('before').value=key==='C'?'L1':'C';$('after').value=key;openPair() };
+    $('grid').append(button);
+  }
+}
+function place(){
+  $('pair').style.setProperty('--amount',$('slide').value+'%');
+}
+function sizePair(){
+  const [,,w,h]=views[view];
+  $('pair').style.width='min(100%, '+Math.max(80,(innerHeight-235)*w/h)+'px)';
+}
+function updatePair(){
+  const a=$('before').value,b=$('after').value;
+  $('left').innerHTML=art(a);$('right').innerHTML=art(b);
+  $('sourceL').href=src(a);$('sourceR').href=src(b);
+  sizePair();place();
+}
+function openPair(){
+  $('slide').value=50;updatePair();$('overlay').showModal();$('slide').focus();
+}
+function move(e){
+  const box=$('pair').getBoundingClientRect();
+  $('slide').value=Math.round(100*(e.clientX-box.left)/box.width);
+  place();
+}
+$('pair').onpointerdown=e=>{$('pair').setPointerCapture(e.pointerId);move(e)};
+$('pair').onpointermove=e=>{if($('pair').hasPointerCapture(e.pointerId))move(e)};
+$('swap').onclick=()=>{const a=$('before').value;$('before').value=$('after').value;$('after').value=a;updatePair()};
+$('before').onchange=$('after').onchange=updatePair;
+$('slide').oninput=place;
+$('close').onclick=()=>$('overlay').close();
+$('compare').onclick=openPair;
+window.addEventListener('resize',sizePair);
+function theme(on){
+  document.documentElement.classList.toggle('light',on);
+  $('light').setAttribute('aria-pressed',on);$('dark').setAttribute('aria-pressed',!on);
+}
+$('light').onclick=()=>theme(true);$('dark').onclick=()=>theme(false);theme(q.has('light'));
+$('marks').onchange=$('reading').onchange=draw;
+const tabs=document.querySelectorAll('[data-mode]');
+tabs.forEach(b=>b.onclick=()=>location.hash=b.dataset.mode);
+function navigate(){
+  if($('overlay').open)$('overlay').close();
+  const key=location.hash.slice(1);view=Object.hasOwn(views,key)?key:'legs';
+  tabs.forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===view));
+  $('reading').parentElement.hidden=view!=='full';
+  draw();
+}
+window.onhashchange=navigate;navigate();
+if(q.has('compare'))openPair();
+</script>
+</body>
+</html>
