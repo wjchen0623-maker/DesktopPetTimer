@@ -392,7 +392,20 @@ internal static class ReminderDialogCheck
         }
         Require(!((TextBlock)Get(dialog,"error")).IsVisible, "修正周期后清除过期错误");
         Render(dialog,"cycle-month.png");
-        dialog.Activate(); count.Focus(); Enter(dialog); Pump(80);
+        dialog.Activate(); Pump(60);
+        var minute = Descendants((ReminderDateTimeInput)Get(dialog,"end")).OfType<TextBox>().Last();
+        minute.Focus(); Press(minute,Key.Right);
+        Require(every.IsKeyboardFocused,"结束分钟向右进入周期");
+        Press(every,Key.Up);
+        Require(every.Text == "2","上键改变周期间隔");
+        Press(every,Key.Down); Press(every,Key.Right);
+        Require(count.IsKeyboardFocused,"周期向右进入次数");
+        Press(count,Key.Right);
+        var hour = Descendants((ReminderDateTimeInput)Get(dialog,"remind")).OfType<TextBox>().First();
+        Require(hour.IsKeyboardFocused,"次数向右进入定点时刻");
+        Press(hour,Key.Left);
+        Require(count.IsKeyboardFocused,"定点向左回到次数");
+        Enter(dialog); Pump(80);
         var first = store.Load().Single();
         Require(first.Recurrence.Total == 5 && unit.SelectedIndex == 0 && !preview.IsVisible,"回车保存并重置周期");
         Click(dialog,"编辑");

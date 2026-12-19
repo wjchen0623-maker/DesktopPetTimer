@@ -20,7 +20,7 @@ internal sealed partial class ReminderDialog
         var to = new ReminderDateTimeInput(false, "免打扰结束", NumberFontSize);
         from.Text = TimeSpan.FromMinutes(hours.StartMinute).ToString(@"hh\:mm");
         to.Text = TimeSpan.FromMinutes(hours.EndMinute).ToString(@"hh\:mm");
-        ReminderDateTimeInput.Connect(new[] { from, to });
+        ReminderDateTimeInput.Connect(from, to);
         row.Children.Add(from);
         row.Children.Add(new TextBlock { Text = " 至 ", VerticalAlignment = VerticalAlignment.Center });
         row.Children.Add(to);

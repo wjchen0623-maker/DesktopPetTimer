@@ -220,7 +220,7 @@ internal sealed partial class ReminderDialog : Window
         askLead = NumberBox("30", "询问提前分钟数");
         askLead.MaxLength = 6;
         askLead.Width = lead.Width;
-        ReminderDateTimeInput.Connect(new[] { dateText, start, end, remind }, lead, repeat, askLead);
+        ReminderDateTimeInput.Connect(dateText, start, end, cycleEvery, cycleCount, remind, lead, repeat, askLead);
         NumberInputKeys.Step(lead, () => 0, () => ReminderEvent.MaxLeadMinutes / LeadFactor);
         NumberInputKeys.Step(repeat, () => DailyInterval ? 1 : ReminderEvent.MinRepeatMinutes,
             () => DailyInterval ? ReminderEvent.MaxRepeatDays : ReminderEvent.MaxRepeatMinutes);

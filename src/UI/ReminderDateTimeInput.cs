@@ -92,9 +92,11 @@ internal sealed class ReminderDateTimeInput : Border
         }
     }
 
-    internal static void Connect(ReminderDateTimeInput[] fields, params TextBox[] offsets)
+    internal static void Connect(params FrameworkElement[] fields)
     {
-        NumberInputKeys.Connect(fields.SelectMany(field => field.parts).Concat(offsets).ToArray());
+        // 保留表单的视觉顺序。方向键导航只访问当前可见的数字框。
+        NumberInputKeys.Connect(fields.SelectMany(field => field is ReminderDateTimeInput
+            ? ((ReminderDateTimeInput)field).parts : new[] { (TextBox)field }).ToArray());
     }
 
     private void Adjust(int index, int amount)
