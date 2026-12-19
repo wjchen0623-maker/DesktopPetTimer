@@ -51,8 +51,7 @@ internal sealed partial class ReminderStore
         return WithWriteLock(delegate {
             var history = ReadHistory();
             var entry = history.Find(row => row.Event.Id == original.Event.Id);
-            if (entry == null || entry.ResultUtcTicks != original.ResultUtcTicks || entry.Outcome != original.Outcome ||
-                entry.Event.Updated != original.Event.Updated || entry.ArchivedUtcTicks != original.ArchivedUtcTicks)
+            if (!SameHistoryVersion(entry,original))
             { SaveError = "这项历史已变化，请查看最新结果。"; return false; }
             var evt = entry.Event.ToEvent();
             var queued = active.Find(item => item.Id == entry.Event.Id);
