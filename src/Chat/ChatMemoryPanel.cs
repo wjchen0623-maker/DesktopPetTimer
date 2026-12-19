@@ -14,6 +14,10 @@ internal sealed class ChatMemoryPanel : ScrollViewer
     private readonly StackPanel entries;
     private readonly StackPanel candidates;
     private readonly TextBlock feedback;
+    private readonly CheckBox automaticAnalysis;
+    private readonly TextBox summary;
+    private readonly TextBlock analysisStatus;
+    private ChatMemoryAnalysisState displayedAnalysis;
     private string conversationId;
     private IList<ChatConversation> catalog;
     private IList<ChatMemoryCandidate> displayedCandidates;
@@ -53,6 +57,21 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         {
             if (TryUpdate(session.CollectCurrentMemoryCandidates)) RefreshCandidates();
         }));
+        body.Children.Add(ChatUi.Hint("模型分析与会话摘要 · 每批最多 24 轮，调用已配置的模型，会消耗 API 额度。"));
+        automaticAnalysis = new CheckBox { Content = "空闲时自动分析（每满24轮、至少间隔30分钟）" };
+        automaticAnalysis.Click += delegate
+        {
+            if (!TryUpdate(delegate { session.SetAutomaticMemoryAnalysis(automaticAnalysis.IsChecked == true); }))
+                automaticAnalysis.IsChecked = session.CurrentOptions.AutomaticMemoryAnalysis;
+        };
+        body.Children.Add(automaticAnalysis);
+        body.Children.Add(ChatUi.Button("模型分析下一批", Analyze));
+        analysisStatus = ChatUi.Hint(""); body.Children.Add(analysisStatus);
+        summary = ChatUi.Input("", true, 100); summary.MaxLength = ChatMemoryAnalysisBatch.SummaryLimit; body.Children.Add(summary);
+        var summaryActions = new WrapPanel { Margin = new Thickness(0, 6, 0, 6) };
+        summaryActions.Children.Add(ChatUi.Button("确认并使用摘要", delegate { if (TryUpdate(delegate { session.SaveApprovedSummary(summary.Text); })) RefreshAnalysis(); }, true));
+        summaryActions.Children.Add(ChatUi.Button("停用摘要", delegate { if (TryUpdate(delegate { session.SaveApprovedSummary(""); })) RefreshAnalysis(); }));
+        body.Children.Add(summaryActions);
         candidates = new StackPanel();
         body.Children.Add(candidates);
         entries = new StackPanel();
@@ -66,6 +85,7 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         {
             if (!ReferenceEquals(displayedCandidates, library.Candidates)) RefreshCandidates();
             if (!ReferenceEquals(displayedNotes, library.Notes)) RefreshNotes();
+            if (!ReferenceEquals(displayedAnalysis, session.MemoryAnalysis)) RefreshAnalysis();
             return;
         }
         conversationId = id;
@@ -76,6 +96,28 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         source.SelectedItem = sources.FirstOrDefault(item => item.Id == (previous == null ? null : previous.Id)) ?? sources[0];
         feedback.Visibility = Visibility.Collapsed;
         RefreshCandidates();
+        RefreshAnalysis();
+    }
+
+    private void RefreshAnalysis()
+    {
+        displayedAnalysis = session.MemoryAnalysis;
+        automaticAnalysis.IsChecked = session.CurrentOptions.AutomaticMemoryAnalysis;
+        summary.Text = displayedAnalysis.Draft ?? displayedAnalysis.Approved ?? "";
+        analysisStatus.Text = "已分析 " + (displayedAnalysis.AnalyzedKeys == null ? 0 : displayedAnalysis.AnalyzedKeys.Count) + " 轮 · " +
+            (string.IsNullOrEmpty(session.ApprovedMemorySummary) ? "摘要尚未授权或需重新分析" : "本会话已使用确认摘要");
+    }
+
+    private async void Analyze()
+    {
+        analysisStatus.Text = "正在分析历史记录…";
+        try
+        {
+            bool result = await session.AnalyzeMemoryAsync();
+            RefreshCandidates(); RefreshAnalysis();
+            if (!result) analysisStatus.Text = "当前没有待分析的记录，或另有请求正在处理。";
+        }
+        catch (Exception error) { analysisStatus.Text = error is ChatException ? error.Message : "分析未完成，可以稍后重试。"; }
     }
 
     private void RefreshCandidates()

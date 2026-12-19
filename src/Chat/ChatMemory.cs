@@ -123,10 +123,24 @@ internal sealed class ChatMemoryLibrary
 
     private static int Relevance(string text, string query)
     {
+        query = query ?? "";
         var keywords = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int index = 0; index + 1 < query.Length; index++)
             if (char.IsLetterOrDigit(query[index]) && char.IsLetterOrDigit(query[index + 1])) keywords.Add(query.Substring(index, 2));
         return keywords.Count(keyword => text.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0);
+    }
+
+    internal void AddAnalysisCandidates(string conversationId, ChatMemoryAnalysisBatch batch, ChatMemoryAnalysisReply result)
+    {
+        var updated = new List<ChatMemoryCandidate>(Candidates);
+        foreach (var item in result.Candidates)
+        {
+            string text = item.Text.Trim();
+            if (updated.Any(candidate => candidate.ConversationId == conversationId && candidate.Text == text) || Notes.Any(note => note.Text == text)) continue;
+            updated.Add(new ChatMemoryCandidate { Id = Guid.NewGuid().ToString("N"), Text = text, ConversationId = conversationId,
+                TurnId = batch.Turns[batch.Keys.IndexOf(item.Key)].Id ?? item.Key });
+        }
+        if (updated.Count != Candidates.Count) SaveCandidates(updated);
     }
 
     // Initial local extractor. Only explicit first-person preferences or requests to remember become candidates.

@@ -23,6 +23,7 @@ internal sealed class ChatController : IDisposable
     private ChatTopicReference openingMaterial;
     private string openingConversation;
     private readonly DispatcherTimer proactiveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+    private readonly DispatcherTimer memoryTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
     private ChatBubbleWindow bubble;
     private ChatWindow full;
     private ChatSettingsWindow settings;
@@ -55,12 +56,14 @@ internal sealed class ChatController : IDisposable
         pet.LocationChanged += OnMoved;
         pet.SizeChanged += OnSized;
         proactiveTimer.Tick += async delegate { await CheckProactiveAsync(); };
+        memoryTimer.Tick += async delegate { await CheckMemoryAnalysisAsync(); };
         SyncProactiveTimer();
+        SyncMemoryTimer();
     }
 
     internal void Open()
     {
-        if (disposed || session.BackupBusy) return;
+        if (disposed || session.BackupBusy && !session.CancelMemoryAnalysis()) return;
         PauseProactive();
         visible = true;
         useFull = session.Settings.FullWindow;
@@ -69,7 +72,7 @@ internal sealed class ChatController : IDisposable
 
     internal void OpenSettings()
     {
-        if (disposed || session.BackupBusy) return;
+        if (disposed || session.BackupBusy && !session.CancelMemoryAnalysis()) return;
         PauseProactive();
         if (settings != null)
         {
@@ -97,6 +100,7 @@ internal sealed class ChatController : IDisposable
     {
         if (disposed) return;
         SyncProactiveTimer();
+        SyncMemoryTimer();
         if (visible && !alertActive) Present(false, false);
     }
 
@@ -157,6 +161,23 @@ internal sealed class ChatController : IDisposable
     private void DeferOpening(int intervals = 1)
     {
         nextOpening = session.Now.AddMinutes(session.Settings.Proactive.IntervalMinutes * intervals);
+    }
+
+    private void SyncMemoryTimer()
+    {
+        if (session.CurrentOptions.AutomaticMemoryAnalysis) memoryTimer.Start();
+        else memoryTimer.Stop();
+    }
+
+    internal async Task CheckMemoryAnalysisAsync()
+    {
+        if (disposed || !memoryTimer.IsEnabled || visible || alertActive || session.Busy || session.BackupBusy || session.HasDraft || openingRequest != null || opening != null ||
+            (settings != null && settings.IsVisible) || getAvailability() != ProactiveAvailability.Ready) return;
+        try { await session.AnalyzeMemoryAsync(true); }
+        catch (ChatException) { }
+        catch (OperationCanceledException) { }
+        catch (System.IO.IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private ProactiveAvailability GetOpeningAvailability()
@@ -264,7 +285,7 @@ internal sealed class ChatController : IDisposable
     private void SwitchToFull() { useFull = true; visible = true; Present(true, false); }
     internal void OpenConversationList()
     {
-        if (disposed || session.BackupBusy) return;
+        if (disposed || session.BackupBusy && !session.CancelMemoryAnalysis()) return;
         PauseProactive();
         SwitchToFull();
     }
@@ -325,6 +346,7 @@ internal sealed class ChatController : IDisposable
         disposed = true;
         PauseProactive();
         proactiveTimer.Stop();
+        memoryTimer.Stop();
         session.Changed -= OnChanged;
         pet.Closing -= OnPetClosing;
         pet.LocationChanged -= OnMoved;

@@ -48,6 +48,7 @@ internal static class ChatCheck
             Await(TestSharedMemory());
             Await(TestLongHistoryMemory());
             TestRetrievedMemory();
+            Await(TestMemoryAnalysis());
             TestPersonalizedTopics();
             TestKnowledgeTransfer();
             Await(TestGroupAndStreaming());
@@ -798,6 +799,39 @@ internal static class ChatCheck
         Console.WriteLine("PASS personalized topic ranking, feedback, explicit topic requests and contextual opening");
     }
 
+    static async Task TestMemoryAnalysis()
+    {
+        var storage = new ChatStorage(Path.Combine(root, "memory-analysis"));
+        storage.SaveSettings(Config());
+        var history = Enumerable.Range(0, 25).Select(i => new ChatTurn { Id = Guid.NewGuid().ToString("N"), User = "科研项目" + i, Assistant = "进展讨论" }).ToList();
+        history.Insert(0, new ChatTurn { Id = Guid.NewGuid().ToString("N"), User = "受限素材", Assistant = "私密回复", LocalOnlyOpening = true });
+        storage.SaveHistory(history);
+        var model = new ControlledModel();
+        var clock = new DateTimeOffset(2026, 6, 14, 14, 0, 0, TimeSpan.Zero);
+        using (var session = new ChatSession(storage, model, () => clock))
+        {
+            Require(!await session.AnalyzeMemoryAsync(true) && model.Calls.Count == 0, "Automatic analysis is off by default");
+            session.SetAutomaticMemoryAnalysis(true);
+            var batch = new ChatMemoryAnalysisBatch(session.History, session.MemoryAnalysis);
+            Task<bool> analysis = session.AnalyzeMemoryAsync(true);
+            Require(model.Calls.Count == 1 && !model.Messages[0].Last().content.Contains("受限素材"), "Restricted history is excluded from the authorized analysis batch");
+            model.Calls[0].SetResult(ChatStorage.Json().Serialize(new ChatMemoryAnalysisReply { Summary = "已经讨论了多个科研项目。", Candidates =
+                new List<ChatMemoryAnalysisItem> { new ChatMemoryAnalysisItem { Key = batch.Keys[0], Text = "用户在讨论科研项目" } } }));
+            Require(await analysis && session.Memory.Candidates.Count == 1 && session.ApprovedMemorySummary == null,
+                "Model analysis persists a candidate and a draft summary without silently authorizing either");
+            session.SaveApprovedSummary("经过用户核对的科研摘要");
+            string prompt = ChatContext.Build(Config(), session.History, "最近进展", clock, TimeZoneInfo.Utc, summary: session.ApprovedMemorySummary)[0].content;
+            Require(prompt.Contains("经过用户核对的科研摘要") && !await session.AnalyzeMemoryAsync(true), "Confirmed summary enters context; the automatic analysis is rate-limited and incremental");
+        }
+        using (var refreshed = new ChatSession(storage, new ControlledModel()))
+        {
+            Require(refreshed.ApprovedMemorySummary == "经过用户核对的科研摘要" && refreshed.CurrentOptions.AutomaticMemoryAnalysis, "Summary and consent survive restart");
+            refreshed.ClearHistory();
+            Require(refreshed.ApprovedMemorySummary == null, "Clearing history invalidates the derived summary");
+        }
+        Console.WriteLine("PASS incremental semantic memory analysis, privacy, approval, pacing and persistence");
+    }
+
     static void TestRetrievedMemory()
     {
         var storage = new ChatStorage(Path.Combine(root, "retrieval-memory"));
@@ -1479,24 +1513,25 @@ internal static class ChatCheck
         var memory = (ChatMemoryPanel)Get(conversationWindow, "memory");
         ((TextBox)Get(memory, "editor")).Text = "讨论实验时先看对照组。";
         ClickButton(memory, "添加记忆"); Pump(20);
-        var permission = LogicalDescendants(memory).OfType<CheckBox>().Single();
+        var permission = LogicalDescendants(memory).OfType<CheckBox>().Single(item =>
+            System.Windows.Automation.AutomationProperties.GetName(item) == "讨论实验时先看对照组。");
         Require(permission.IsChecked == false, "A new note is unchecked in the UI");
         permission.IsChecked = true;
         permission.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         SaveImage(conversationWindow, "chat-shared-memory.png");
         picker.SelectedIndex = 0; Pump(30);
-        Require(LogicalDescendants(memory).OfType<CheckBox>().Single().IsChecked == false, "The memory panel follows the new conversation's permissions");
+        Require(LogicalDescendants(memory).OfType<CheckBox>().Single(item => System.Windows.Automation.AutomationProperties.GetName(item) == "讨论实验时先看对照组。").IsChecked == false, "The memory panel follows the new conversation's permissions");
         Require(fullInput.Text == "默认对话留着的草稿" && session.History.Count == 3, "The picker restores the previous conversation");
         var sources = (ComboBox)Get(memory, "source");
         sources.SelectedIndex = 1;
-        var inherited = LogicalDescendants(memory).OfType<CheckBox>().Single();
+        var inherited = LogicalDescendants(memory).OfType<CheckBox>().Single(item => System.Windows.Automation.AutomationProperties.GetName(item) == "讨论实验时先看对照组。");
         inherited.IsChecked = true;
         inherited.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Require(session.Memory.ForConversation(ChatStorage.DefaultConversationId).Contains("讨论实验时先看对照组。"),
             "A memory can be selected from a named conversation and enabled in the current one");
         sources.SelectedIndex = 0;
         picker.SelectedIndex = 1; Pump(20);
-        Require(LogicalDescendants(memory).OfType<CheckBox>().Single().IsChecked == true, "Selecting the original conversation restores its checkmark");
+        Require(LogicalDescendants(memory).OfType<CheckBox>().Single(item => System.Windows.Automation.AutomationProperties.GetName(item) == "讨论实验时先看对照组。").IsChecked == true, "Selecting the original conversation restores its checkmark");
         ((TextBox)Get(memory, "editor")).Text = "闲聊时称我为搭档。";
         ClickButton(memory, "添加并用于本对话"); Pump(20);
         Require(session.Memory.ForConversation(session.CurrentConversation.Id).Contains("闲聊时称我为搭档。") &&

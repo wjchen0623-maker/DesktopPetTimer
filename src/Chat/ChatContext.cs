@@ -12,7 +12,7 @@ internal static class ChatContext
     internal static IList<ChatMessage> Build(ChatSettings settings, IList<ChatTurn> history, string input,
         DateTimeOffset sentAt, TimeZoneInfo zone, IList<string> memories = null, ChatStickerLibrary stickers = null,
         string inputStickerId = null, ChatUserProfile profile = null, string identity = null,
-        ChatTopic topic = null, ChatTopicSelection material = null, ChatTopicReference continuation = null)
+        ChatTopic topic = null, ChatTopicSelection material = null, ChatTopicReference continuation = null, string summary = null)
     {
         string prompt = identity + settings.Persona + "\n你正在桌面宠物中与用户聊天。请直接输出回复正文，不要附加内部分析或动作标记。" +
             "\n【客户端时间信息】\n本次用户消息发送时的电脑时间：" + LocalTime(sentAt, zone) +
@@ -39,6 +39,9 @@ internal static class ChatContext
         available -= profileContext.Length;
         string memoryContext = MemoryContext(memories, available);
         available -= memoryContext.Length;
+        string summaryContext = string.IsNullOrWhiteSpace(summary) ? "" : "\n【用户已确认的本会话历史摘要】\n" + ChatStorage.Json().Serialize(summary);
+        if (summaryContext.Length > available) summaryContext = "";
+        available -= summaryContext.Length;
         var selected = new List<ChatTurn>();
         var messages = new List<ChatMessage>();
         for (int index = last; index >= 0 && selected.Count < settings.HistoryRounds; index--)
@@ -54,7 +57,7 @@ internal static class ChatContext
             if (!turn.IsOpening) messages.Insert(0, new ChatMessage("user", user));
             available -= length;
         }
-        var system = new StringBuilder(prompt).Append(profileContext).Append(memoryContext);
+        var system = new StringBuilder(prompt).Append(profileContext).Append(memoryContext).Append(summaryContext);
         if (selected.Count > 0) system.Append('\n').Append(previous);
         for (int index = 0; index < selected.Count; index++)
             system.Append('\n').Append(TurnTime(index + 1, selected[index], zone));

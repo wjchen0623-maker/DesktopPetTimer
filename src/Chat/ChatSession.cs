@@ -19,6 +19,7 @@ internal sealed class ChatSession : IDisposable
     private readonly List<ChatTurn> history;
     private readonly IList<ChatTurn> historyView;
     private CancellationTokenSource pending;
+    private CancellationTokenSource analysisRequest;
     private readonly Stopwatch requestClock = new Stopwatch();
     private int generation;
     private bool disposed, historyNeedsSaving;
@@ -49,6 +50,7 @@ internal sealed class ChatSession : IDisposable
     internal string ErrorSummary { get; private set; }
     internal string Notice { get; private set; }
     internal ChatMemoryLibrary Memory { get; private set; }
+    internal ChatMemoryAnalysisState MemoryAnalysis { get; private set; }
     internal ChatStickerLibrary Stickers { get; private set; }
     internal ChatTopicLibrary TopicLibrary { get; private set; }
     internal ChatConversation CurrentConversation { get; private set; }
@@ -86,6 +88,7 @@ internal sealed class ChatSession : IDisposable
         Conversations = conversations.AsReadOnly();
         CurrentConversation = FindConversation(storage.LoadActiveConversation()) ?? conversations[0];
         CurrentOptions = storage.LoadConversationOptions(CurrentConversation.Id);
+        MemoryAnalysis = storage.LoadMemoryAnalysis(CurrentConversation.Id);
         history = storage.LoadHistory(CurrentConversation.Id);
         historyView = history.AsReadOnly();
         RestoreDraft(storage.LoadDraftState(CurrentConversation.Id));
@@ -152,6 +155,7 @@ internal sealed class ChatSession : IDisposable
         if (Busy) CancelRequest();
         CurrentConversation = next;
         CurrentOptions = options;
+        MemoryAnalysis = storage.LoadMemoryAnalysis(next.Id);
         history.Clear();
         history.AddRange(nextHistory);
         RestoreDraft(nextDraft);
@@ -200,13 +204,80 @@ internal sealed class ChatSession : IDisposable
         SaveConversationOptions(CurrentOptions.Persona, CurrentOptions.UseUserProfile, !enabled);
     }
 
-    private void SaveConversationOptions(string persona, bool? enabled, bool? blockReminderOpenings = null)
+    private void SaveConversationOptions(string persona, bool? enabled, bool? blockReminderOpenings = null, bool? autoAnalysis = null)
     {
         var options = new ChatConversationOptions { Persona = persona, UseUserProfile = enabled,
-            BlockReminderOpenings = blockReminderOpenings ?? CurrentOptions.BlockReminderOpenings };
+            BlockReminderOpenings = blockReminderOpenings ?? CurrentOptions.BlockReminderOpenings,
+            AutomaticMemoryAnalysis = autoAnalysis ?? CurrentOptions.AutomaticMemoryAnalysis };
         storage.SaveConversationOptions(CurrentConversation.Id, options);
         CurrentOptions = options;
         Notify();
+    }
+
+    internal void SetAutomaticMemoryAnalysis(bool enabled)
+    {
+        SaveConversationOptions(CurrentOptions.Persona, CurrentOptions.UseUserProfile, autoAnalysis: enabled);
+        if (!enabled && analysisRequest != null) analysisRequest.Cancel();
+    }
+
+    internal string ApprovedMemorySummary { get { return ChatMemoryAnalysisBatch.ApprovedSummary(History, MemoryAnalysis); } }
+
+    internal bool CancelMemoryAnalysis()
+    {
+        if (analysisRequest == null) return false;
+        analysisRequest.Cancel();
+        return true;
+    }
+
+    internal void SaveApprovedSummary(string text)
+    {
+        if (BackupBusy) throw new ChatException("请等待当前分析结束。");
+        text = (text ?? "").Trim();
+        if (text.Length > ChatMemoryAnalysisBatch.SummaryLimit) throw new ChatException("摘要最多 1200 字。");
+        var batch = new ChatMemoryAnalysisBatch(History, MemoryAnalysis);
+        if (text.Length > 0 && batch.Prefix.Count == 0) throw new ChatException("摘要对应的记录已经变化，请重新分析。");
+        var updated = new ChatMemoryAnalysisState { AnalyzedKeys = MemoryAnalysis.AnalyzedKeys, Draft = text.Length == 0 ? MemoryAnalysis.Draft : text,
+            Approved = text, ApprovedKeys = text.Length > 0 ? batch.Prefix : new List<string>(), LastAutomaticAttemptUtc = MemoryAnalysis.LastAutomaticAttemptUtc };
+        SaveAnalysis(updated);
+        Notify();
+    }
+
+    private void SaveAnalysis(ChatMemoryAnalysisState state)
+    {
+        storage.SaveMemoryAnalysis(CurrentConversation.Id, state);
+        MemoryAnalysis = state;
+    }
+
+    internal async Task<bool> AnalyzeMemoryAsync(bool automatic = false)
+    {
+        if (disposed || Busy || BackupBusy) return false;
+        var batch = new ChatMemoryAnalysisBatch(History, MemoryAnalysis);
+        if (batch.Turns.Count == 0 || (automatic && (!CurrentOptions.AutomaticMemoryAnalysis || !batch.AutomaticDue(MemoryAnalysis, Now)))) return false;
+        var settings = ConversationSettings();
+        settings.Validate(true);
+        string conversation = CurrentConversation.Id;
+        BeginBackup(false);
+        using (var request = new CancellationTokenSource())
+        {
+            analysisRequest = request;
+            try
+            {
+                if (automatic)
+                {
+                    MemoryAnalysis.LastAutomaticAttemptUtc = Now.ToUniversalTime().ToString("o");
+                    SaveAnalysis(MemoryAnalysis);
+                }
+                request.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
+                var response = await WaitForReply(model.ReplyAsync(settings, batch.Messages(), request.Token), request.Token);
+                if (disposed || CurrentConversation.Id != conversation || request.IsCancellationRequested) return false;
+                var result = batch.Parse(response);
+                Memory.AddAnalysisCandidates(conversation, batch, result);
+                SaveAnalysis(new ChatMemoryAnalysisState { AnalyzedKeys = batch.Prefix.Concat(batch.Keys).ToList(), Draft = result.Summary,
+                    Approved = MemoryAnalysis.Approved, ApprovedKeys = MemoryAnalysis.ApprovedKeys, LastAutomaticAttemptUtc = MemoryAnalysis.LastAutomaticAttemptUtc });
+                return true;
+            }
+            finally { analysisRequest = null; EndBackup(); }
+        }
     }
 
     internal void SaveUserProfile(ChatUserProfile profile)
@@ -404,6 +475,7 @@ internal sealed class ChatSession : IDisposable
             Conversations = conversations.AsReadOnly();
             CurrentConversation = next;
             CurrentOptions = options;
+            if (next.Id != selected) MemoryAnalysis = storage.LoadMemoryAnalysis(next.Id);
             Stickers = stickers;
             if (reloadHistory)
             {
@@ -591,7 +663,8 @@ internal sealed class ChatSession : IDisposable
         Notify();
         try
         {
-            var messages = ChatContext.Build(settings, history, text, sentAt, TimeZoneInfo.Local, memories, Stickers, stickerId, profile, Character.IdentityPrompt, topic, material, continuation);
+            var messages = ChatContext.Build(settings, history, text, sentAt, TimeZoneInfo.Local, memories, Stickers, stickerId, profile, Character.IdentityPrompt, topic, material, continuation,
+                ApprovedMemorySummary);
             var streaming = model as IStreamingChatModelClient;
             Task<string> request;
             if (settings.StreamReplies && streaming != null)
@@ -698,6 +771,11 @@ internal sealed class ChatSession : IDisposable
         Stop();
         storage.RecordClearedTurns(CurrentConversation.Id, history);
         history.Clear();
+        if (analysisRequest != null) analysisRequest.Cancel();
+        MemoryAnalysis = new ChatMemoryAnalysisState();
+        try { SaveAnalysis(MemoryAnalysis); }
+        catch (IOException) { Notice = "会话摘要已停用，摘要文件暂时无法更新。"; }
+        catch (UnauthorizedAccessException) { Notice = "会话摘要已停用，摘要文件暂时无法更新。"; }
         historyNeedsSaving = true;
         try { SaveHistory(); }
         catch (IOException) { Notice = "记录已从对话中清空，磁盘文件暂时无法更新。"; }
@@ -711,6 +789,7 @@ internal sealed class ChatSession : IDisposable
     private void Notify() { if (Changed != null) Changed(this, EventArgs.Empty); }
     public void Dispose()
     {
+        if (analysisRequest != null) analysisRequest.Cancel();
         Stop();
         SaveDraft();
         disposed = true;

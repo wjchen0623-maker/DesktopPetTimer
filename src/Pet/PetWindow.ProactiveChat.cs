@@ -18,7 +18,16 @@ internal sealed partial class PetWindow
 
     private void RestoreProactiveChat()
     {
-        try { if (new ChatStorage(ChatFolder).HasProactiveConsent()) EnsureChatController(); }
+        try
+        {
+            var root = new ChatStorage(ChatFolder);
+            var role = new ChatStorage(Path.Combine(ChatFolder, "characters", "role-" + appearance.Character.id), appearance.Character.id);
+            string active = role.LoadActiveConversation();
+            System.Guid activeId;
+            if (active != ChatStorage.DefaultConversationId && !System.Guid.TryParseExact(active, "N", out activeId)) active = ChatStorage.DefaultConversationId;
+            if (root.HasProactiveConsent() || role.LoadConversationOptions(active).AutomaticMemoryAnalysis)
+                EnsureChatController();
+        }
         catch (ChatException) { }
         catch (IOException) { }
         catch (System.UnauthorizedAccessException) { }

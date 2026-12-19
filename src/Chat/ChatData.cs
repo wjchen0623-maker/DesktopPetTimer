@@ -131,6 +131,7 @@ internal sealed class ChatRoleSettings
 
 internal sealed class ChatConversationOptions
 {
+    public bool AutomaticMemoryAnalysis { get; set; }
     public string Persona { get; set; }
     public bool? UseUserProfile { get; set; }
     public bool BlockReminderOpenings { get; set; }
@@ -354,6 +355,16 @@ internal sealed class ChatStorage
     internal void SaveConversationOptions(string id, ChatConversationOptions options)
     {
         Write(ConversationFile(id, "conversation-settings.json"), Json().Serialize(options));
+    }
+
+    internal ChatMemoryAnalysisState LoadMemoryAnalysis(string id)
+    {
+        return Read<ChatMemoryAnalysisState>(ConversationFile(id, "memory-analysis.json")) ?? new ChatMemoryAnalysisState();
+    }
+
+    internal void SaveMemoryAnalysis(string id, ChatMemoryAnalysisState state)
+    {
+        Write(ConversationFile(id, "memory-analysis.json"), Json().Serialize(state));
     }
 
     internal ChatUserProfile LoadUserProfile()
