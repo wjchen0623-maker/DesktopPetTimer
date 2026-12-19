@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>刻晴与时雨绮罗 · 桌宠立绘复盘</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--back:#12131c;--panel:#1d1f2c;--line:#353849;--ink:#f6f4fc;--sub:#bfc1d3;--violet:#c6acf9;--aqua:#83dfec;--gold:#ffd28b}
+body{margin:0;background:var(--back);color:var(--ink);font:16px/1.72 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main,nav{width:min(1160px,92%);margin:auto}
+nav,.flex{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+nav{padding:18px 0;border-bottom:1px solid var(--line);font-size:14px}
+nav a{margin-left:15px;text-decoration:none;color:var(--sub)}
+nav b,small,.tag{font-size:13px;letter-spacing:.065em;color:var(--c,var(--violet));font-weight:600}
+h1,h2,h3,p,figure{margin:0}
+h1{font-size:clamp(30px,4vw,48px);line-height:1.3;margin:27px 0 9px;letter-spacing:.01em}
+h2{font-size:clamp(22px,2.7vw,30px);line-height:1.4;margin:5px 0 0}
+h3{font-size:18px;color:var(--ink);line-height:1.55}
+a{color:var(--c,var(--violet));text-underline-offset:4px;text-decoration-thickness:1px}
+p{color:var(--sub)}
+strong{color:var(--ink)}
+header p{font-size:17px}
+section{margin-top:32px;padding-top:26px;border-top:1px solid var(--line)}
+#kira{--c:var(--aqua)}
+.grid{display:grid;gap:16px;align-items:start;margin:20px 0 14px;grid-template-columns:repeat(3,minmax(0,1fr))}
+figure{min-width:0}
+.media{display:flex;align-items:center;justify-content:center;position:relative;background:#26283a;border-radius:13px;overflow:hidden}
+.paper{background:#fff}
+.media img,.media svg{display:block;width:100%;height:100%;object-fit:contain}
+.stand .media{height:clamp(360px,39vw,472px)}
+.media .marks{position:absolute;inset:0;overflow:visible;pointer-events:none}
+label{cursor:pointer;display:inline-flex;align-items:center;gap:8px;color:var(--ink);font-size:14px;background:#272939;padding:6px 13px;border-radius:25px}
+input{accent-color:var(--c,var(--violet));width:17px;height:17px;margin:0}
+section:not(:has(input:checked)) .marks{display:none}
+figcaption{padding:10px 2px 0;color:var(--sub);font-size:14px}
+figcaption b{display:block;color:var(--ink);font-size:16px;margin-bottom:2px}
+.marks text{font-family:"Microsoft YaHei UI",sans-serif;paint-order:stroke;stroke:#151624;stroke-width:9px;stroke-linejoin:round;font-weight:600}
+.marks path,.marks circle{vector-effect:non-scaling-stroke;stroke-width:2}
+.marks path{stroke-linecap:round;stroke-linejoin:round}
+.note{padding:16px 22px;background:var(--panel);border-left:3px solid var(--c,var(--violet));border-radius:0 9px 9px 0;font-size:15px}
+.note p+p{margin-top:8px}
+.gold{color:var(--gold)}.blue{color:var(--aqua)}
+.faces .media{aspect-ratio:1.2}
+.tags{font-size:14px;line-height:2;margin-top:12px;display:flex;gap:4px 22px;flex-wrap:wrap}
+.tags a{display:inline-block}
+.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.four .media{height:270px}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:17px;margin:18px 0}
+article{padding:19px 21px;background:var(--panel);border-radius:11px}
+article h3{margin:6px 0}
+article p{font-size:15px}
+footer{border-top:1px solid var(--line);margin:28px 0;padding-top:15px;font-size:13px;color:var(--sub)}
+summary{cursor:pointer;color:var(--c,var(--violet));font-weight:600}
+details{margin:14px 0}
+@media(max-width:780px){.grid,.trio{grid-template-columns:1fr 1fr}.stand figure:last-child,.faces figure:last-child{grid-column:1/-1}.faces figure:last-child .media{max-height:330px}nav a{margin:0 12px 0 0}section{margin-top:22px}.four .media{height:220px}}
+@media(max-width:510px){.grid,.trio{grid-template-columns:1fr}.stand .media{height:435px}.four .media{height:280px}header p{font-size:15px}.note{padding:14px}.flex{gap:14px}.tags{gap:3px 12px}}
+@media print{section{break-inside:avoid}nav,label{display:none}*{print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<nav><b>桌宠计时器　/　美术研究　03</b><div><a href="#keqing">站姿</a><a href="#kira">表情</a><a href="#art">二创</a><a href="#plan">下一稿</a></div></nav>
+<main>
+<header>
+<h1>刻晴的站姿，绮罗的笑</h1>
+<p>同一张脸、同一套衣服，换了动作，观感就会变。对照第三版持表立绘，看看一张适合在桌面停留半小时的画需要什么。</p>
+</header>
+<section id="keqing">
+<div class="flex"><div><small>01　/　刻晴</small><h2>先看她把重量放在哪只脚上</h2></div>
+<label><input type="checkbox" checked>显示腰、腿和脚的辅助线</label></div>
+<div class="grid stand">
+<figure><a class="media paper" href="../Assets/Characters/keqing/Sources/References/KeqingOfficialFullBody.jpg"><img src="../Assets/Characters/keqing/Sources/References/KeqingOfficialFullBody.jpg" alt="刻晴全身立绘，躯干略转，一腿弯曲，双马尾向两侧打开"></a>
+<figcaption><b>原作全身图　·　观察转向</b>发尾很宽，躯干仍然轻盈。肩线斜着穿过上身，腰收向一侧，近腿与远腿前后错开。这个瞬间不适合直接当双脚着地的模板。</figcaption></figure>
+<figure><a class="media" href="../Assets/Characters/keqing/Sources/Static/KeqingStanding-v3.png"><img src="../Assets/Characters/keqing/Sources/Static/KeqingStanding-v3.png" alt="第三版桌宠，指示中线仅根据轮廓测得">
+<svg class="marks" viewBox="0 0 1024 1536" aria-hidden="true">
+<g fill="none" stroke="#ffce78"><path d="M520 302V1058" stroke-dasharray="6 5"/><path d="M445 498H594 M520 498H859"/><circle cx="520" cy="498" r="10" fill="#ffce78"/></g>
+<g fill="none" stroke="#84ede8"><path d="M97 881H602M480 816V990" stroke-dasharray="5 4"/><path d="M408 881L419 1024 412 1158 428 1333 429 1468 M552 881L560 1024 608 1160 648 1333 673 1468"/>
+<g fill="#84ede8"><circle cx="480" cy="881" r="10"/><circle cx="408" cy="881" r="8"/><circle cx="552" cy="881" r="8"/><circle cx="419" cy="1024" r="7"/><circle cx="560" cy="1024" r="7"/><circle cx="428" cy="1333" r="7"/><circle cx="648" cy="1333" r="7"/></g></g>
+<g font-size="40"><text x="723" y="476" fill="#ffce78">腰线中点</text><text x="45" y="939" fill="#84ede8">两腿中点</text></g>
+</svg></a><figcaption><b>桌宠第三版　·　观察错位感</b>从领口到束腰接近正面。裙下两条腿整体靠画面左侧，右小腿又斜向外，裙面却很平。视线走到表和裙子就断了。</figcaption></figure>
+<figure><a class="media paper" href="../Assets/Characters/keqing/Sources/References/KeqingOfficialCard.jpg"><img src="../Assets/Characters/keqing/Sources/References/KeqingOfficialCard.jpg" alt="刻晴角色卡，手臂屈起，发束与躯干分离"></a>
+<figcaption><b>原作角色卡　·　观察空隙</b>手肘、侧腰和头发之间能看见背景。看第三版时，留意同一高度的袖口、马尾、手套和横表合在一起有多宽。</figcaption></figure>
+</div>
+<div class="note">
+<p><strong>为什么会显得粗壮？</strong> 表框把两只手连成一条横带，袖口和发尾又在附近向外撑。下方的深色裙片连着深色长袜，缩小后腰和膝的转折变弱。先让手肘放松，发束绕到肘后，让腰侧透出一点背景。</p>
+<p><span class="gold">金色</span>是表上方束腰的中线，<span class="blue">青色</span>标出裙下腿部轮廓的中点和走势。在 1024 像素宽的原图上，两处中心横坐标约为 520 和 480。这个差值只提示该检查哪里。侧身站立本来就可以偏移，隔着衣裙也不能准确定位髋关节。</p>
+</div>
+<div class="tags"><a href="https://baike.mihoyo.com/ys/obc/content/1058/detail">米哈游 · 刻晴角色资料 ↗</a><a href="https://www.bilibili.com/video/BV1Dt4y1i76t/">原神 · 七星之玉衡 ↗</a><a href="https://sketchfab.com/3d-models/fanart-keqing-51a6ba364a35453b9bea2b78b223202e">Jinbao · 二创模型索引（未核验模型）↗</a></div>
+</section>
+<section id="kira">
+<div class="flex"><div><small>02　/　时雨绮罗</small><h2>同样是笑，她在跟谁做什么？</h2></div>
+<label><input type="checkbox">显示眼睛与表盘的方向</label></div>
+<div class="grid faces">
+<figure><a class="media" href="../Assets/Characters/shigurekira/Sources/References/skin-yujinye-jiemu-ingame-closeup-1874.jpg"><svg viewBox="565 49 765 638" role="img" aria-label="游戏中另一套服装的绮罗，伸手轻笑"><image href="../Assets/Characters/shigurekira/Sources/References/skin-yujinye-jiemu-ingame-closeup-1874.jpg" width="1874" height="1054"/></svg></a>
+<figcaption><b>游戏模型　·　向人轻笑</b>嘴角微扬，眼神有落点。点开原图，能看见她正朝人伸手。这里穿的是「于今夜揭幕」，只参考神态。</figcaption></figure>
+<figure><a class="media" href="../Assets/Characters/shigurekira/Sources/Static/ShigureKiraStanding-v3.png">
+<svg viewBox="172 57 710 592" role="img" aria-label="第三版绮罗头肩与水平表框的局部"><image href="../Assets/Characters/shigurekira/Sources/Static/ShigureKiraStanding-v3.png" width="1024" height="1536"/></svg>
+<svg class="marks" viewBox="172 57 710 592" aria-hidden="true"><path d="M342 281L686 186" stroke="#ffce78" fill="none" stroke-dasharray="7 5"/><path d="M340 603H711" stroke="#84ede8" fill="none" stroke-dasharray="7 5"/>
+<text x="669" y="164" fill="#ffce78" font-size="26">眼线</text><text x="718" y="611" fill="#84ede8" font-size="26">表框</text></svg></a>
+<figcaption><b>桌宠第三版　·　表情停在半句</b>眼线明显倾斜，嘴里露出整条亮白的上齿。肩颈和端表的手却很平静。独立看这一帧，像正在说话时突然停住。</figcaption></figure>
+<figure><a class="media" href="../Assets/Characters/shigurekira/Sources/References/official-wallpaper-sohu-1080.png"><img src="../Assets/Characters/shigurekira/Sources/References/official-wallpaper-sohu-1080.png" alt="时雨绮罗在舞台上唱歌，握着麦克风架"></a>
+<figcaption><b>原作舞台图　·　正在唱歌</b>麦架、摆动的长发、屈膝和抬起的手都解释了张口的原因。把这张脸单独挪到静止的捧表动作上，原因就消失了。</figcaption></figure>
+</div>
+<div class="note"><p><strong>默认表情像在说「我陪你」。</strong> 头回到接近正位，眼神对着用户，保留弧形刘海、内扣短发和浅蓝虹膜。上眼睑放松，脸颊带起下眼睑，嘴角轻轻上提。先遮住嘴看眼睛还笑不笑，再把手放开看全脸。</p>
+<p><strong>提醒表情像在说「做到了！」</strong> 眨眼、张口、偏头都可以用，但要有回应的对象和肩颈动作。提醒结束后回到能自然停留的表情。Q 版也区分日常与庆祝。</p></div>
+<div class="tags"><a href="https://www.bilibili.com/video/BV1XM4y1b7JF/">崩坏 3 · 糖露星霜角色预告 ↗</a><a href="https://www.youtube.com/watch?v=hAYCmSWkY-s">官方角色教学 ↗</a><a href="../Assets/Characters/shigurekira/Sources/References/official-default-fullbody-ingame.jpg">查看默认装束正面全身</a></div>
+</section>
+<section id="art"><small>03　/　参考的取舍</small><h2>一张图，只借它能回答的部分</h2>
+<div class="grid four">
+<figure><a class="media" href="../Assets/Characters/shigurekira/Sources/References/official-default-fullbody-ingame.jpg"><img src="../Assets/Characters/shigurekira/Sources/References/official-default-fullbody-ingame.jpg" alt="默认装束正面模型截图"></a><figcaption><b>游戏模型　/　站立</b>先看脖子怎样接到两肩，再看腿与靴子的方向。头发和披肩会改变外轮廓。</figcaption></figure>
+<figure><a class="media" href="../Assets/Characters/shigurekira/Sources/References/official-shanliang-sohu-750.png"><svg viewBox="83 21 607 575" role="img" aria-label="糖露星霜宣传图头部"><image href="../Assets/Characters/shigurekira/Sources/References/official-shanliang-sohu-750.png" width="750" height="1437"/></svg></a><figcaption><b>宣传图　/　辨识度</b>辨认绮罗靠额前的弧线、两层颊发与眼型。小小的笑也能保留她的自信。</figcaption></figure>
+<figure><a class="media" href="../Assets/Characters/shigurekira/Sources/References/fanart-tanglu-xingshuang-huashi6-1600.jpg"><img src="../Assets/Characters/shigurekira/Sources/References/fanart-tanglu-xingshuang-huashi6-1600.jpg" alt="舞台同人插画，绮罗转身持麦向观众伸手"></a><figcaption><b>舞台二创　/　连贯性</b>绮罗转肩、伸手、看向观众，眼神和动作有共同目标。图源记录署名 BENZILLI，未核实首发页。</figcaption></figure>
+<figure><a class="media" href="../Assets/Characters/shigurekira/Sources/Static/ShigureKiraStanding-v3.png"><img src="../Assets/Characters/shigurekira/Sources/Static/ShigureKiraStanding-v3.png" alt="绮罗第三版持表全身"></a><figcaption><b>桌宠第三版　/　长时间观看</b>和旁边的舞台图对比。试着用手挡住脸，看看身体说的是「正在唱」还是「安静等你」。</figcaption></figure>
+</div>
+<h3>刻晴的四幅同人图</h3>
+<p>在 <a href="https://www.pixivision.net/zh-tw/a/8076">pixivision 璃月特辑①</a> 的七七与达达利亚之间可以连续查看。下方链接打开作者作品页。</p>
+<div class="grid four">
+<article><a href="https://www.pixiv.net/artworks/103941551">ファルまろ ↗</a><h3>刻晴さん2</h3><p>手指挑起一束发丝。顺着手套边缘看，能分清哪些指尖压在发束上，哪些藏在后面。</p></article>
+<article><a href="https://www.pixiv.net/artworks/103979247">YuRi ↗</a><h3>Keqing</h3><p>肩在前，脸转回来，剑斜穿画面。留意目光和躯干可以朝向不同方向，脖子仍然接得上。</p></article>
+<article><a href="https://www.pixiv.net/artworks/102921653">Vardan ↗</a><h3>劍出，影隨——</h3><p>横剑把视线带向双手，腰线仍可辨。画持表时也要给手指留边，不能让道具替身体决定宽度。</p></article>
+<article><a href="https://www.pixiv.net/artworks/96570128">Tteul_rie ↗</a><h3>Keqing</h3><p>散开的头发与手臂之间透出背景，人物轮廓轻巧。服装不同，只研究留白。</p></article>
+</div>
+</section>
+<section id="plan"><small>04　/　下一稿的顺序</small><h2>三次小检查，再决定要不要精画</h2>
+<div class="trio">
+<article><small>先站稳</small><h3>只画头、胸、胯和四肢</h3><p>刻晴先试双脚自然分担重量，再试一条腿承重。用简单体块连起胸、骨盆和两条腿。镜像看一遍，能指认重心和膝盖朝向，再盖上裙子。</p></article>
+<article><small>再认人</small><h3>同一角度比较三张脸</h3><p>绮罗固定发型、脸型与头颈，比较平静注视、眼带笑意、轻轻露齿。先选适合陪伴的神情，再安排打招呼和提醒。</p></article>
+<article><small>最后持表</small><h3>道具跟着手走</h3><p>把空表框放到掌心，交代拇指压边和手指托底。先遮表看腰胯，再显示时间。分别在实际桌宠大小和小屋预览大小下检查脸、腿和读数。</p></article>
+</div>
+<p>绘画方法可对照 Clip Studio 的<a href="https://www.clipstudio.net/how-to-draw/archives/156164">站姿与承重</a>和<a href="https://www.clipstudio.net/how-to-draw/archives/157239">眉眼、脸颊与嘴角</a>教程。图中的辅助线只解释可见轮廓，不代表精确的骨架测量。</p>
+</section>
+<footer>第三版对应 Git 版本 f9f397b。点击图像可打开完整原图。本页只用于立绘评审，未更换程序素材。原作图片与游戏截图沿用本机资料，部分来自转载。<a href="../Assets/Characters/keqing/Sources/References/参考来源.md">刻晴图源</a>　<a href="../Assets/Characters/shigurekira/Sources/References/参考来源.md">时雨绮罗图源</a></footer>
+</main>
+</body>
+</html>
