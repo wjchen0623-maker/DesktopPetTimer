@@ -13,16 +13,22 @@
     <small id="sync" role="status">正在读取本地进度</small>
   </header>
   <section class="banner">
-    <div><small id="stage" data-preview data-gallery data-acceptance></small><h1>日程提醒开发进度</h1><p id="note"></p></div>
+    <div><small id="stage" data-preview data-gallery data-acceptance data-review></small><h1>日程提醒开发进度</h1><p id="note"></p></div>
     <div class="meter"><span id="count"></span> 项已完成<progress aria-label="问题修复进度" id="bar" max="5" value="0"></progress></div>
   </section>
   <div class="columns">
     <section>
       <div class="line"><h2>本阶段任务</h2><button type="button" id="toggle">全部展开</button></div>
       <div id="issues"></div>
+      <section id="review" hidden>
+        <div class="line"><h2>专项复查</h2><button type="button" id="review-toggle">全部展开</button></div>
+        <p>基于 3111493 与本机程序比对。12 项常规检查通过。以下条目来自合成日程测试和代码复查，按处理顺序排列，单独跟踪。</p>
+        <div id="findings"></div>
+      </section>
       <div id="history"></div>
     </section>
     <aside>
+      <a id="review-link" href="#review" hidden>查看专项复查 ↓</a>
       <h2 id="roadmap-title">后续计划</h2>
       <ol id="roadmap"></ol>
       <p>所有阶段共用系统规则，内置角色和新导入角色均可接入。</p>
@@ -35,13 +41,19 @@
 const byId = id => document.getElementById(id);
 const node = (tag, text) => Object.assign(document.createElement(tag), {textContent:text});
 let last = "";
-function updateButton() {
-  byId("toggle").textContent = document.querySelector("#issues details:not([open])") ? "全部展开" : "全部收起";
+function bindToggle(id, target) {
+  const update = () => {
+    byId(id).textContent = byId(target).querySelector("details:not([open])") ? "全部展开" : "全部收起";
+  };
+  byId(id).onclick = () => {
+    const open = !!byId(target).querySelector("details:not([open])");
+    for (const row of byId(target).querySelectorAll("details")) row.open = open;
+  };
+  byId(target).addEventListener("toggle", update, true);
+  return update;
 }
-byId("toggle").onclick = () => {
-  const open = !!document.querySelector("#issues details:not([open])");
-  for (const row of document.querySelectorAll("#issues details")) row.open = open;
-};
+const updateButton = bindToggle("toggle", "issues");
+const updateReview = bindToggle("review-toggle", "findings");
 window.showProgress = data => {
   byId("sync").textContent = "更新于 " + data.updated;
   const version = JSON.stringify(data);
@@ -55,7 +67,7 @@ window.showProgress = data => {
     const row = document.createElement("details");
     row.id = "phase-" + phase + "-item-" + i;
     row.open = byId(row.id)?.open ?? (state === "处理中");
-    row.ontoggle = updateButton;
+
     row.dataset.state = state;
     const summary = document.createElement("summary");
     summary.append(node("span", number(i+1)), node("strong", title), node("b", state));
@@ -86,6 +98,10 @@ window.showProgress = data => {
   });
   byId("history").replaceChildren(...history.reverse());
   byId("issues").replaceChildren(...rows);
+  const review = data.review || [];
+  byId("review").hidden = byId("review-link").hidden = !review.length;
+  byId("findings").replaceChildren(...render(review, "review"));
+  updateReview();
   byId("roadmap").replaceChildren(...(data.checks || data.phases).map(([title, content]) => {
     const li = document.createElement("li");
     li.append(node("strong", title), node("p", content));
