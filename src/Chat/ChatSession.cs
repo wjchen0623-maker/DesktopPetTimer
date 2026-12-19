@@ -373,6 +373,17 @@ internal sealed class ChatSession : IDisposable
         catch (UnauthorizedAccessException) { return null; }
     }
 
+    private ChatTopicReference ActiveTopicMaterial(ChatSettings settings)
+    {
+        if (settings.HistoryRounds == 0 || history.Count == 0) return null;
+        var reference = history[history.Count - 1].TopicMaterial;
+        if (reference == null) return null;
+        try { return TopicLibrary.CanContinue(reference, settings.Endpoint(false).IsLoopback) ? reference : null; }
+        catch (ChatException) { return null; }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
     private void NoteTopicUsed(ChatTopicSelection material)
     {
         if (material == null) return;
@@ -457,8 +468,10 @@ internal sealed class ChatSession : IDisposable
         DateTimeOffset sentAt = utcNow().ToUniversalTime();
         var memories = Memory.ForConversation(CurrentConversation.Id);
         var profile = UsesUserProfile ? UserProfile : null;
-        var topic = string.IsNullOrEmpty(stickerId) && ChatTopic.IsOpeningRequest(text) ? ChatTopic.Next(settings.Proactive, previousRequestedTopic) : null;
+        bool wantsOpening = string.IsNullOrEmpty(stickerId) && ChatTopic.IsOpeningRequest(text);
+        var topic = wantsOpening ? ChatTopic.Next(settings.Proactive, previousRequestedTopic) : null;
         var material = FindTopicMaterial(topic);
+        var continuation = wantsOpening ? null : ActiveTopicMaterial(settings);
         int current = ++generation;
         var cancellation = new CancellationTokenSource();
         pending = cancellation;
@@ -473,7 +486,7 @@ internal sealed class ChatSession : IDisposable
         {
             string reply = await WaitForReply(model.ReplyAsync(settings,
                 ChatContext.Build(settings, history, text, sentAt, TimeZoneInfo.Local, memories, Stickers, stickerId, profile, Character.IdentityPrompt,
-                    topic, material), cancellation.Token), cancellation.Token);
+                    topic, material, continuation), cancellation.Token), cancellation.Token);
             if (disposed || current != generation) return;
             cancellation.Token.ThrowIfCancellationRequested();
             string replySticker;
@@ -484,7 +497,7 @@ internal sealed class ChatSession : IDisposable
             if (topic != null) previousRequestedTopic = topic.Id;
             NoteTopicUsed(material);
             SaveTurn(new ChatTurn { User = text, Assistant = reply, UserStickerId = stickerId, AssistantStickerId = replySticker, UserTimeUtc = sentAt.ToString("o"),
-                TimeUtc = utcNow().ToUniversalTime().ToString("o"), TopicMaterial = material == null ? null : material.Reference });
+                TimeUtc = utcNow().ToUniversalTime().ToString("o"), TopicMaterial = material == null ? continuation : material.Reference });
             State = ChatState.Replied;
         }
         catch (OperationCanceledException)

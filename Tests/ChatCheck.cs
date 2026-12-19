@@ -605,14 +605,19 @@ internal static class ChatCheck
             await requested;
             Require(session.History.Single().TopicMaterial.Title == sample.Title && library.Select(study, true, clock) == null,
                 "The accepted reply retains its source and the same material is skipped for seven days");
+            requested = session.SendAsync("为什么？");
+            Require(model.Messages.Last().Any(message => message.content.Contains(localReply)),
+                "A follow-up receives the authorized material opening in the current conversation");
+            model.Calls.Last().SetResult("素材相关的后续解释");
+            await requested;
+            Require(session.History.Last().TopicMaterial != null, "Material-derived follow-ups retain the same local-only scope");
 
             clock = clock.AddDays(8);
             config.ServiceUrl = "https://example.invalid/v1";
             session.SaveSettings(config);
-            requested = session.SendAsync("按我的偏好开个话题");
-            Require(model.Messages.Last()[0].content.Contains(study.Label) &&
-                model.Messages.Last().All(message => !message.content.Contains(sample.Excerpt) && !message.content.Contains(localReply)),
-                "An external model without permission receives the preset only and cannot receive a stored material-derived reply");
+            requested = session.SendAsync("继续解释一下");
+            Require(model.Messages.Last().All(message => !message.content.Contains(sample.Excerpt) && !message.content.Contains(localReply) && !message.content.Contains("素材相关的后续解释")),
+                "An external model without permission cannot receive any stored material-derived turn");
             model.Calls.Last().SetResult("简单聊聊最近的科研进展？");
             await requested;
             Require(session.History.Last().TopicMaterial == null, "Preset fallback produces a normal chat turn");
@@ -628,7 +633,7 @@ internal static class ChatCheck
                 "Material metadata does not change the normal portable turn fingerprint");
             backup.Turns.Add(new ChatTurn { Id = Guid.NewGuid().ToString("N"), User = "同步消息", Assistant = "收到", TimeUtc = clock.ToString("o") });
             role.ApplySyncedConversation(session.CurrentConversation.Id, backup);
-            Require(role.LoadHistory().Count == 3 && role.LoadHistory().Any(turn => turn.TopicMaterial != null),
+            Require(role.LoadHistory().Count == 4 && role.LoadHistory().Count(turn => turn.TopicMaterial != null) == 2,
                 "Applying a merged conversation keeps device-local topics in history");
         }
         Console.WriteLine("PASS topic-library persistence, source consent, tags, cooldown, explicit opening and local-only history");

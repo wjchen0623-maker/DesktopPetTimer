@@ -38,9 +38,19 @@ internal sealed class ChatTopicMaterial
 
 internal sealed class ChatTopicReference
 {
+    public string SourceId { get; set; }
+    public string MaterialId { get; set; }
     public string Source { get; set; }
     public string Title { get; set; }
     public string Url { get; set; }
+
+    internal bool Matches(ChatTopicReference other)
+    {
+        if (other == null) return false;
+        if (!string.IsNullOrEmpty(SourceId) && !string.IsNullOrEmpty(other.SourceId))
+            return SourceId == other.SourceId && MaterialId == other.MaterialId;
+        return Source == other.Source && Title == other.Title && Url == other.Url;
+    }
 }
 
 internal sealed class ChatTopicSelection
@@ -53,7 +63,7 @@ internal sealed class ChatTopicSelection
     {
         SourceId = sourceId;
         Material = material;
-        Reference = new ChatTopicReference { Source = sourceName, Title = material.Title, Url = material.Url };
+        Reference = new ChatTopicReference { SourceId = sourceId, MaterialId = material.Id, Source = sourceName, Title = material.Title, Url = material.Url };
     }
 }
 
@@ -180,6 +190,33 @@ internal sealed class ChatTopicLibrary
             }
         }
         return best;
+    }
+
+    internal bool CanContinue(ChatTopicReference reference, bool localModel)
+    {
+        var settings = LoadSettings();
+        if (reference == null || !settings.Enabled || (!localModel && !settings.AllowExternalModel)) return false;
+        if (!string.IsNullOrEmpty(reference.SourceId))
+        {
+            var source = LoadSource(reference.SourceId);
+            return source != null && source.Enabled && LoadItems(reference.SourceId).Any(item => item != null && item.Id == reference.MaterialId);
+        }
+        // Older saved invitations contain display metadata only. Accept a unique match to a currently enabled source.
+        var folder = Path.Combine(root, "sources");
+        if (!Directory.Exists(folder)) return false;
+        int matches = 0;
+        bool enabled = false;
+        foreach (var path in Directory.GetDirectories(folder))
+        {
+            string id = Path.GetFileName(path);
+            if (!ValidSourceId(id) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) continue;
+            var source = LoadSource(id);
+            if (source == null || source.Name != reference.Source) continue;
+            int found = LoadItems(id).Count(item => item != null && item.Title == reference.Title && item.Url == reference.Url);
+            matches += found;
+            if (found > 0 && source.Enabled) enabled = true;
+        }
+        return matches == 1 && enabled;
     }
 
     internal void MarkUsed(ChatTopicSelection selection, DateTimeOffset now)

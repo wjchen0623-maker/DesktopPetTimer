@@ -12,7 +12,7 @@ internal static class ChatContext
     internal static IList<ChatMessage> Build(ChatSettings settings, IList<ChatTurn> history, string input,
         DateTimeOffset sentAt, TimeZoneInfo zone, IList<string> memories = null, ChatStickerLibrary stickers = null,
         string inputStickerId = null, ChatUserProfile profile = null, string identity = null,
-        ChatTopic topic = null, ChatTopicSelection material = null)
+        ChatTopic topic = null, ChatTopicSelection material = null, ChatTopicReference continuation = null)
     {
         string prompt = identity + settings.Persona + "\n你正在桌面宠物中与用户聊天。请直接输出回复正文，不要附加内部分析或动作标记。" +
             "\n【客户端时间信息】\n本次用户消息发送时的电脑时间：" + LocalTime(sentAt, zone) +
@@ -27,8 +27,12 @@ internal static class ChatContext
             prompt += ChatStickerLibrary.ResponseGuide;
             input = stickers.Describe(input, inputStickerId);
         }
+        int protectedStart = history.Count;
+        if (continuation != null)
+            while (protectedStart > 0 && continuation.Matches(history[protectedStart - 1].TopicMaterial) && !history[protectedStart - 1].LocalOnlyOpening)
+                protectedStart--;
         int last = history.Count - 1;
-        while (last >= 0 && !history[last].IncludedInModelHistory) last--;
+        while (last >= 0 && last < protectedStart && !history[last].IncludedInModelHistory) last--;
         string previous = settings.HistoryRounds > 0 && last >= 0 ? PreviousTime(history[last], sentAt, zone) : "";
         int available = CharacterBudget - prompt.Length - input.Length - previous.Length - 1;
         string profileContext = ProfileContext(profile, available);
@@ -40,7 +44,7 @@ internal static class ChatContext
         for (int index = last; index >= 0 && selected.Count < settings.HistoryRounds; index--)
         {
             ChatTurn turn = history[index];
-            if (!turn.IncludedInModelHistory) continue;
+            if (index < protectedStart && !turn.IncludedInModelHistory) continue;
             string user = stickers == null ? turn.User : stickers.Describe(turn.User, turn.UserStickerId);
             string assistant = stickers == null ? turn.Assistant : stickers.Describe(turn.Assistant, turn.AssistantStickerId);
             int length = user.Length + assistant.Length + TurnTime(1, turn, zone).Length + 1;
