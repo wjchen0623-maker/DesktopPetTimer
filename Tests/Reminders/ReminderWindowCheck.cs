@@ -122,7 +122,7 @@ internal static class ReminderWindowCheck
             Call(pet, "SetEffect", wing);
             Require(ReferenceEquals(Get(Get(pet, "effectsWindow"), "effect"), wing) && Get(pet, "reminderBubble") == bubble,
                 "日程提醒期间换角色和特效，保留同一张待响应卡片");
-            Require(ReminderTextOf(pet).Contains("完成了吗"), "气泡使用完成询问句式");
+            Require(ReminderTextOf(pet).Contains("到时间") && !ReminderTextOf(pet).Contains("完成了吗"), "第一档只提示到点");
             Require(ReminderTextOf(pet).Contains(evt.LocalStart.ToString("H:mm")), "气泡包含时间点");
 
             // 点人物应只确认提醒，不打开计时设置、不打开聊天。
@@ -492,8 +492,8 @@ internal static class ReminderWindowCheck
                 Get(pet, "reminderPreview") == preview, "开发预览换人时同步换特效");
             Require(!(bool)Get(pet, "reminderShowing") && Get(pet, "reminderOccurrence") == null, "预览不建立真实提醒状态");
             Require(((System.Collections.Generic.List<ReminderEvent>)Get(pet, "reminderEvents")).Count == events, "预览不修改日程数据");
-            Require(string.Join(" ", Descendants(preview).OfType<TextBlock>().Select(item => item.Text)).Contains("完成了吗"),
-                "预览气泡使用正式提问文案");
+            string text = string.Join(" ", Descendants(preview).OfType<TextBlock>().Select(item => item.Text));
+            Require(text.Contains("开始") && !text.Contains("完成了吗"), "预览使用正式提前提醒文案");
             ClickSprite(pet);
             Pump(250);
             Require(Get(pet, "reminderPreview") == null && Get(pet, "effectsWindow") == null, "点击人物关闭预览与特效");

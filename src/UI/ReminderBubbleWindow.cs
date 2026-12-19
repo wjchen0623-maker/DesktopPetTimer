@@ -126,7 +126,7 @@ internal sealed class ReminderBubbleWindow : Window
         saveError.Visibility = Visibility.Visible;
     }
 
-    internal void SetText(string heading, string message, string detail)
+    internal void SetText(string heading, string message, string detail, bool clearError = true)
     {
         if (studyPause!=null)
         {
@@ -137,6 +137,6 @@ internal sealed class ReminderBubbleWindow : Window
         messageText.Text = message;
         detailText.Text = detail;
         detailText.Visibility = string.IsNullOrEmpty(detail) ? Visibility.Collapsed : Visibility.Visible;
-        saveError.Visibility = Visibility.Collapsed;
+        if (clearError) saveError.Visibility = Visibility.Collapsed;
     }
 }

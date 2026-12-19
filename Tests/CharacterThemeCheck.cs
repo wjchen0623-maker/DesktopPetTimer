@@ -99,6 +99,11 @@ internal static class CharacterThemeCheck
         var mint = CharacterTheme.Current.Style;
         Pump();
         Require(Visuals(card).OfType<TextBlock>().Any(t => t.Text == "样本通知·" + evt.Title) && card.Icon == mint.Portrait, "导入角色即时接管已展示的日程卡");
+        var checkAt = typeof(PetWindow).GetMethod("CheckRemindersAt", Member);
+        checkAt.Invoke(pet, new object[] { new DateTimeOffset(eventStart) });
+        Require(Visuals(card).OfType<TextBlock>().Any(t => t.Text == "样本到点·" + evt.Title) && evt.LastFiredUtcTicks == fired,
+            "导入角色在同一张卡上切换阶段台词，不重复触发");
+        checkAt.Invoke(pet, new object[] { DateTimeOffset.Now });
         var hint = pet.ReminderHint(true,false);
         Require(hint != null && hint.Greeting == "样本邀约·" + evt.Title && pet.ClaimReminderHint(hint), "新角色使用自身日程开场");
         var chatRole = (ChatCharacter)typeof(PetWindow).GetMethod("DescribeChatCharacter",BindingFlags.Static|BindingFlags.NonPublic)
@@ -168,7 +173,7 @@ internal static class CharacterThemeCheck
         {
             using (var writer = new StreamWriter(archive.CreateEntry("pet.json").Open()))
                 writer.Write("{\"version\":1,\"id\":\"sample\",\"name\":\"取色样本\",\"chatPersona\":\"样本性格\"," +
-                    (voice ? "\"reminderVoice\":{\"reminder\":\"样本通知·{title}\",\"upcoming\":\"样本邀约·{title}\"}," : "") +
+                    (voice ? "\"reminderVoice\":{\"reminder\":\"样本通知·{title}\",\"starting\":\"样本到点·{title}\",\"upcoming\":\"样本邀约·{title}\"}," : "") +
                     "\"poses\":[{\"id\":\"standing\",\"style\":\"立绘\",\"label\":\"站姿\",\"image\":\"Art.png\",\"screen\":[0.4,0.4,0.2,0.1],\"head\":[0.5,0.2]}]}");
             using (var bitmap = new System.Drawing.Bitmap(1024,1536))
             using (var graphics = System.Drawing.Graphics.FromImage(bitmap))

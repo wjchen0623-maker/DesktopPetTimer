@@ -3,11 +3,14 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 
+internal enum ReminderPhase { Advance, Starting, Ongoing, Ended }
+
 /// <summary>调度器判定为“此刻应当展示”的一条提醒。</summary>
 internal sealed class ReminderOccurrence
 {
     internal ReminderEvent Event;
     internal ReminderOccurrenceKind Kind;
+    internal ReminderPhase Phase;
     /// <summary>实际展示时刻（UTC），也是提醒点的身份。</summary>
     internal DateTimeOffset Due;
     /// <summary>本次消费掉的重复提醒槽位（UTC ticks）；0 表示没有。</summary>
@@ -184,39 +187,57 @@ internal static class ReminderSchedule
         long reminderSlotTicks, long askSlotTicks, DateTimeOffset now, TimeZoneInfo zone)
     {
         string startClock = evt.LocalStart.ToString("H:mm", CultureInfo.CurrentCulture);
+        DateTimeOffset start = ToUtc(evt.LocalStart, zone), end = ToUtc(evt.LocalEnd, zone);
+        DateTime today = TimeZoneInfo.ConvertTime(now, zone).Date;
+        string when = evt.LocalStart.Date == today ? "今天 " + startClock : evt.LocalStart.ToString("M/d H:mm", CultureInfo.CurrentCulture);
         var occurrence = new ReminderOccurrence
         {
             Event = evt,
             Kind = kind,
+            Phase = now < start ? ReminderPhase.Advance :
+                now - start < TimeSpan.FromMinutes(1) && (now < end || end == start) ? ReminderPhase.Starting :
+                now < end ? ReminderPhase.Ongoing : ReminderPhase.Ended,
             Due = at,
             ReminderSlotTicks = reminderSlotTicks,
             AskSlotTicks = askSlotTicks
         };
-        switch (kind)
+        if (kind == ReminderOccurrenceKind.Ask && evt.AskTiming != ReminderAskTiming.BeforeStart)
         {
-            case ReminderOccurrenceKind.Ask:
-                if (evt.AskTiming == ReminderAskTiming.BeforeStart && now < ToUtc(evt.LocalStart, zone))
-                {
-                    occurrence.AsksPreparation = true;
-                    occurrence.Heading = "开始前询问";
-                    occurrence.Message = string.Format("{0} 开始的「{1}」，准备好了吗？", evt.LocalStart.ToString("M/d H:mm"), evt.Title);
-                    occurrence.Detail = DescribeTiming(evt, now, zone);
+            occurrence.Heading = "完成询问";
+            occurrence.Message = string.Format("{0} 的「{1}」完成了吗？", when, evt.Title);
+            occurrence.Detail = evt.LocalEnd > evt.LocalStart ? "这段时间的事，做完了就告诉我。" : "到点了，完成了就告诉我。";
+        }
+        else if (kind == ReminderOccurrenceKind.Ask && now < start)
+        {
+            occurrence.AsksPreparation = true;
+            occurrence.Heading = "开始前询问";
+            occurrence.Message = string.Format("{0} 开始的「{1}」，准备好了吗？", when, evt.Title);
+            occurrence.Detail = FormatTimeUntilStart(start - now) + "开始。";
+        }
+        else
+        {
+            // 迟到的准备询问按实际进度提示，仍消费原询问点。
+            occurrence.Heading = kind == ReminderOccurrenceKind.Snooze ? "再次提醒" : "日程提醒";
+            switch (occurrence.Phase)
+            {
+                case ReminderPhase.Advance:
+                    occurrence.Message = string.Format("「{0}」将在{1}开始。", evt.Title, when);
+                    occurrence.Detail = FormatTimeUntilStart(start - now) + "开始。";
                     break;
-                }
-                occurrence.Heading = "完成询问";
-                occurrence.Message = string.Format("{0} 的{1}完成了吗？", evt.LocalStart.Date == TimeZoneInfo.ConvertTime(now, zone).Date ? "今天 " + startClock : evt.RangeText(), evt.Title);
-                occurrence.Detail = evt.LocalEnd > evt.LocalStart ? "这段时间的事，做完了就告诉我。" : "到点了，完成了就告诉我。";
-                break;
-            case ReminderOccurrenceKind.Snooze:
-                occurrence.Heading = "再次提醒";
-                occurrence.Message = string.Format("{0} 要做的{1}完成了吗？", startClock, evt.Title);
-                occurrence.Detail = "按你的设置，再提醒你一次。";
-                break;
-            default:
-                occurrence.Heading = "日程提醒";
-                occurrence.Message = string.Format("{0} 要做的{1}完成了吗？", startClock, evt.Title);
-                occurrence.Detail = DescribeTiming(evt, now, zone);
-                break;
+                case ReminderPhase.Starting:
+                    occurrence.Message = string.Format("{0} 的「{1}」到时间了。", when, evt.Title);
+                    occurrence.Detail = now < end ? "现在进行中。" : "";
+                    break;
+                case ReminderPhase.Ongoing:
+                    occurrence.Message = string.Format("{0} 开始的「{1}」正在进行。", when, evt.Title);
+                    occurrence.Detail = "计划于 " + evt.LocalEnd.ToString(evt.LocalEnd.Date == today ? "H:mm" : "M/d H:mm",
+                        CultureInfo.CurrentCulture) + " 结束。";
+                    break;
+                default:
+                    occurrence.Message = string.Format("{0} 的「{1}」已过预定时间。", when, evt.Title);
+                    occurrence.Detail = "原定时间 " + evt.RangeText();
+                    break;
+            }
         }
         if (ReminderStore.Study(evt))
         {
@@ -233,14 +254,9 @@ internal static class ReminderSchedule
         return occurrence;
     }
 
-    private static string DescribeTiming(ReminderEvent evt, DateTimeOffset now, TimeZoneInfo zone)
+    internal static ReminderOccurrence Refresh(ReminderOccurrence item, DateTimeOffset now, TimeZoneInfo zone)
     {
-        if (evt.Level == ReminderLevel.AtTime) return "到点提醒。";
-        DateTimeOffset start = ToUtc(evt.LocalStart, zone);
-        DateTimeOffset end = ToUtc(evt.LocalEnd, zone);
-        if (now < start) return FormatTimeUntilStart(start - now) + "开始。";
-        if (now < end) return "现在进行中。";
-        return "时间已经过去了。";
+        return Build(item.Event, item.Kind, item.Due, item.ReminderSlotTicks, item.AskSlotTicks, now, zone);
     }
 
     internal static string FormatTimeUntilStart(TimeSpan remaining)

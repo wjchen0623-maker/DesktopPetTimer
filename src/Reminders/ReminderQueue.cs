@@ -48,8 +48,7 @@ internal sealed class ReminderQueue
         {
             var previous = interrupted.OrderByDescending(item => item.Event.Important).First();
             interrupted.Remove(previous);
-            next = ReminderSchedule.Build(previous.Event, previous.Kind, previous.Due, previous.ReminderSlotTicks,
-                previous.AskSlotTicks, now, zone);
+            next = ReminderSchedule.Refresh(previous, now, zone);
             resumed = true;
         }
         if (next != null) displayedAt = now;

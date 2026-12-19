@@ -21,6 +21,7 @@ internal static class ReminderCheck
             AtTimeOnlyFiresOnce();
             RepeatCadenceAndAcknowledge();
             RemainingTimeText();
+            PhaseAwareMessages();
             SnoozeCreatesOneNewPoint();
             LongGapKeepsOnlyLatest();
             DoneClosesFutureReminders();
@@ -185,6 +186,39 @@ internal static class ReminderCheck
         Require(due.Kind == ReminderOccurrenceKind.Ask && due.Message.Contains("准备"), "提前询问独立跨日");
         ReminderSchedule.MarkShown(evt, due, At(2, 23, 35));
         Require(ReminderSchedule.Evaluate(new[] { evt }, At(3, 0, 10), Zone).Single().Kind == ReminderOccurrenceKind.Reminder, "提前询问保留后续定点");
+    }
+
+    private static void PhaseAwareMessages()
+    {
+        var evt = EventAt(Local(4, 15, 0), Local(4, 16, 0), ReminderLevel.Repeat);
+        evt.Title = "会议";
+        var voice = new ReminderVoice { advance = "提前·{title}", starting = "到点·{title}", ongoing = "进行·{title}",
+            ended = "已过·{title}", reminder = "通用·{title}", ask = "询问·{title}" };
+        voice.Validate();
+        var early = ReminderSchedule.Evaluate(new[] { evt }, At(4, 14, 0), Zone).Single();
+        Require(early.Message.Contains("15:00") && early.Message.Contains("会议") && !early.Message.Contains("完成") &&
+            early.Detail.Contains("1h") && voice.Message(early) == "提前·会议", "14:00 提醒 15:00 会议时使用提前文案");
+        Require(new ReminderVoice { reminder = "旧版·{title}" }.Message(early) == "旧版·会议" &&
+            new ReminderVoice().Message(early) == early.Message, "保留旧角色通用台词，缺省使用系统文案");
+        var start = ReminderSchedule.Refresh(early, At(4, 15, 0), Zone);
+        var ongoing = ReminderSchedule.Refresh(early, At(4, 15, 5), Zone);
+        var late = ReminderSchedule.Refresh(early, At(4, 16, 0), Zone);
+        Require(start.Message.Contains("到时间") && voice.Message(start) == "到点·会议" &&
+            ongoing.Message.Contains("正在进行") && ongoing.Detail.Contains("16:00") && voice.Message(ongoing) == "进行·会议" &&
+            late.Message.Contains("已过") && voice.Message(late) == "已过·会议", "到点、进行中、补发文案按实际时间切换");
+        evt.Level = ReminderLevel.AtTime;
+        evt.LocalRemindAt = Local(3, 23, 50);
+        var cross = ReminderSchedule.Evaluate(new[] { evt }, At(3, 23, 50), Zone).Single();
+        Require(cross.Message.Contains("12/4") && cross.Detail.Contains("开始"), "跨天提前定点显示日期与剩余时间");
+        ReminderSchedule.Snooze(evt, At(4, 14, 0), 10);
+        var snooze = ReminderSchedule.Evaluate(new[] { evt }, At(4, 14, 10), Zone).Single();
+        Require(snooze.Heading == "再次提醒" && snooze.Message.Contains("将") && !snooze.Message.Contains("完成"), "稍后到期仍未开始时不问完成");
+        evt.Level = ReminderLevel.RepeatWithAsk;
+        evt.AskTiming = ReminderAskTiming.BeforeStart;
+        var caughtUp = ReminderSchedule.Evaluate(new[] { evt }, At(4, 15, 15), Zone).Single();
+        Require(caughtUp.AskSlotTicks > 0 && !caughtUp.AsksPreparation && voice.Message(caughtUp) == "进行·会议" &&
+            !caughtUp.Message.Contains("完成"), "错过准备询问后不改问完成情况");
+        Console.WriteLine("PASS 分阶段默认文案、跨日、稍后、错过准备询问、角色模板和回退");
     }
 
     private static void RemainingTimeText()

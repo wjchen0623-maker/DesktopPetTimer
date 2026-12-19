@@ -86,7 +86,20 @@ internal sealed partial class PetWindow
         bool resumed;
         var occurrence = reminderQueue.Select(reminderEvents, reminderOccurrence, now, TimeZoneInfo.Local,
             reminderStore.QuietHours, out resumed);
-        if (occurrence == reminderOccurrence) return;
+        if (occurrence == reminderOccurrence)
+        {
+            if (occurrence != null)
+            {
+                var refreshed = ReminderSchedule.Refresh(occurrence, now, TimeZoneInfo.Local);
+                if (refreshed.Message != occurrence.Message || refreshed.Detail != occurrence.Detail ||
+                    refreshed.Heading != occurrence.Heading || refreshed.Phase != occurrence.Phase)
+                {
+                    reminderOccurrence = refreshed;
+                    reminderBubble.SetText(refreshed.Heading, ReminderMessage(refreshed), refreshed.Detail, false);
+                }
+            }
+            return;
+        }
         if (occurrence == null) { EndReminder(); return; }
         if (reminderPreviewing) CloseReminderPreview();
         if (previewing) StopAlert();
@@ -166,8 +179,9 @@ internal sealed partial class PetWindow
         reminderPreviewing = true;
         RestoreForAlert();
         StartReminderVisuals();
-        var sample = new ReminderEvent { Title = "整理实验记录", LocalStart = DateTime.Today.AddHours(15), LocalEnd = DateTime.Today.AddHours(16) };
-        previewOccurrence = ReminderSchedule.Build(sample, ReminderOccurrenceKind.Reminder, DateTimeOffset.Now, 0, 0, DateTimeOffset.Now, TimeZoneInfo.Local);
+        DateTimeOffset now = DateTimeOffset.Now;
+        var sample = new ReminderEvent { Title = "整理实验记录", LocalStart = now.LocalDateTime.AddMinutes(30), LocalEnd = now.LocalDateTime.AddMinutes(90) };
+        previewOccurrence = ReminderSchedule.Build(sample, ReminderOccurrenceKind.Reminder, now, 0, 0, now, TimeZoneInfo.Local);
         var bubble = new ReminderBubbleWindow("日程提醒（预览）", ReminderMessage(previewOccurrence),
             "开发预览：不会保存，也不会真正提醒。", CloseReminderPreview, CloseReminderPreview, CloseReminderPreview)
         { Owner = this, Topmost = true };

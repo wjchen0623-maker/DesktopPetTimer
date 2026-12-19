@@ -6,6 +6,10 @@ using System.Text.RegularExpressions;
 internal sealed class ReminderVoice
 {
     public string reminder { get; set; }
+    public string advance { get; set; }
+    public string starting { get; set; }
+    public string ongoing { get; set; }
+    public string ended { get; set; }
     public string ask { get; set; }
     public string beforeStart { get; set; }
     public string snooze { get; set; }
@@ -16,7 +20,7 @@ internal sealed class ReminderVoice
 
     internal void Validate()
     {
-        foreach (string line in new[] { reminder, ask, beforeStart, snooze, upcoming, followUp })
+        foreach (string line in new[] { reminder, advance, starting, ongoing, ended, ask, beforeStart, snooze, upcoming, followUp })
         {
             if (line == null) continue;
             PetPackAssets.Require(line.Length <= 120 && line.Contains("{title}") &&
@@ -27,10 +31,13 @@ internal sealed class ReminderVoice
 
     internal string Message(ReminderOccurrence item)
     {
-        string template = reminder;
-        if (item.Kind == ReminderOccurrenceKind.Snooze) template = snooze;
-        if (item.Kind == ReminderOccurrenceKind.Ask)
-            template = item.AsksPreparation ? beforeStart : ask;
+        string template = item.Phase == ReminderPhase.Advance ? advance :
+            item.Phase == ReminderPhase.Starting ? starting : item.Phase == ReminderPhase.Ongoing ? ongoing : ended;
+        if (item.Kind == ReminderOccurrenceKind.Snooze) template = snooze ?? template;
+        else if (item.AsksPreparation) template = beforeStart;
+        else if (item.Kind == ReminderOccurrenceKind.Ask && item.Event.AskTiming != ReminderAskTiming.BeforeStart)
+            template = ask;
+        else template = template ?? reminder;
         return Format(template, item.Event.Title, item.Event.LocalStart, item.Event.LocalEnd) ?? item.Message;
     }
 
