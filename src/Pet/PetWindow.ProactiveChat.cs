@@ -82,6 +82,8 @@ internal sealed partial class PetWindow
 
     private void RebindChatAfterAppearance()
     {
+        if (dialogRoles != null) dialogRoles.Close();
+        var settings = chat == null ? null : chat.DetachSettings();
         if (chat != null)
         {
             chat.Dispose();
@@ -89,6 +91,11 @@ internal sealed partial class PetWindow
         }
         RefreshReminderText();
         RestoreProactiveChat();
+        if (settings != null)
+        {
+            EnsureChatController();
+            chat.AttachSettings(settings);
+        }
     }
 
     private ProactiveAvailability GetProactiveAvailability()

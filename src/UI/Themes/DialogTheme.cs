@@ -69,8 +69,26 @@ internal static class DialogTheme
         close.Click += delegate { window.Close(); };
         DockPanel.SetDock(close, Dock.Right);
         heading.Children.Add(close);
-        heading.Children.Add(Portrait(compact ? 28 : 34));
-        heading.Children.Add(new TextBlock { Text = window.Title, FontSize = compact ? 16 : 18, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        // Only the main, modeless dialogs can change role. Modal editors belong to their original session.
+        if (window is TimerDialog || window is AppearanceDialog || window is ReminderDialog ||
+            window is ChatSettingsWindow || window is ChatWindow)
+        {
+            var avatar = new Button { Style = (Style)window.FindResource("RoleAvatarButton") };
+            if (compact) avatar.Width = avatar.Height = 34;
+            header.Padding = compact ? new Thickness(10, 6, 10, 6) : new Thickness(16, 13, 16, 13);
+            avatar.Click += delegate
+            {
+                Window owner = window.Owner;
+                while (owner != null && !(owner is PetWindow)) owner = owner.Owner;
+                if (owner != null) ((PetWindow)owner).ToggleDialogRoles(window, avatar);
+            };
+            heading.Children.Add(avatar);
+        }
+        else heading.Children.Add(Portrait(compact ? 28 : 34));
+        var title = new TextBlock { FontSize = compact ? 16 : 18, FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        title.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding("Title") { Source = window });
+        heading.Children.Add(title);
         header.Child = heading;
         header.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
         {

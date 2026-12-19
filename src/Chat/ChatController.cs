@@ -83,21 +83,37 @@ internal sealed class ChatController : IDisposable
             if (!settings.IsVisible) settings.Show();
             settings.Activate(); return;
         }
-        settings = new ChatSettingsWindow(session, client, delegate(ChatSettings value, string persona)
-        {
-            session.SaveSettings(value, persona);
-            useFull = value.FullWindow;
-        });
-        settings.Owner = full != null && full.IsVisible ? (Window)full : pet;
-        settings.Topmost = anchor().Topmost;
-        settings.Closed += delegate
-        {
-            settings = null;
-            if (visible && !alertActive) Present(false, true);
-        };
+        AttachSettings(new ChatSettingsWindow(session, client));
         PetDialogPlacement.Place(settings, anchor());
         settings.Show();
         settings.Activate();
+    }
+
+    // Keep the editor (including unsaved global fields) alive when a role switch replaces this controller.
+    internal ChatSettingsWindow DetachSettings()
+    {
+        var editor = settings;
+        if (editor == null) return null;
+        settings = null;
+        editor.Closed -= SettingsClosed;
+        if (editor.Owner != pet) editor.Owner = pet;
+        return editor;
+    }
+
+    internal void AttachSettings(ChatSettingsWindow editor)
+    {
+        settings = editor;
+        editor.BindCharacter(session, client);
+        editor.Owner = full != null && full.IsVisible ? (Window)full : pet;
+        editor.Topmost = anchor().Topmost;
+        editor.Closed += SettingsClosed;
+    }
+
+    private void SettingsClosed(object sender, EventArgs e)
+    {
+        if (settings.Saved) useFull = session.Settings.FullWindow;
+        settings = null;
+        if (visible && !alertActive && !disposed) Present(false, true);
     }
 
     private void OnChanged(object sender, EventArgs e)
@@ -122,6 +138,7 @@ internal sealed class ChatController : IDisposable
                 full.Closed += delegate { full = null; if (useFull) visible = false; };
                 PetDialogPlacement.Place(full, anchor());
                 full.Show();
+                if (settings != null && settings.IsVisible) settings.Owner = full;
             }
             else if (!full.IsVisible) full.Show();
             if (focus) full.FocusInput();

@@ -22,20 +22,20 @@ internal sealed class ChatSettingsWindow : Window
     private readonly CheckBox streamReplies;
     private readonly Dictionary<string, CheckBox> proactiveTopics = new Dictionary<string, CheckBox>();
     private readonly TextBox proactiveInterval, proactiveLimit, quietStart, quietEnd, customTopic;
-    private readonly IChatModelClient modelClient;
-    private readonly Action<ChatSettings, string> save;
-    private readonly string legacyPersona;
+    private IChatModelClient modelClient;
+    private ChatSession activeSession;
+    private readonly Dictionary<ChatCharacter, string> drafts = new Dictionary<ChatCharacter, string>();
+    private readonly Button saveButton;
+    internal bool Saved { get; private set; }
     private CancellationTokenSource operation;
     private bool closed;
 
-    internal ChatSettingsWindow(ChatSession session, IChatModelClient modelClient, Action<ChatSettings, string> save)
+    internal ChatSettingsWindow(ChatSession session, IChatModelClient modelClient)
     {
         var settings = session.Settings;
-        var character = session.Character;
+        activeSession = session;
         this.modelClient = modelClient;
-        this.save = save;
-        legacyPersona = settings.Persona;
-        Title = "聊天设置 · " + character.Name;
+        Title = "聊天设置 · " + session.Character.Name;
         Width = 680;
         Height = 578;
         ResizeMode = ResizeMode.NoResize;
@@ -65,7 +65,7 @@ internal sealed class ChatSettingsWindow : Window
                 page.Visibility = (ChatSettingsPage)page.Tag == selected ? Visibility.Visible : Visibility.Collapsed;
         }, delegate(string[] order)
         {
-            try { session.SaveSettingsTabOrder(order); }
+            try { activeSession.SaveSettingsTabOrder(order); }
             catch (IOException) { status.Text = "标签顺序未能保存，请检查聊天数据目录是否可写。"; }
             catch (UnauthorizedAccessException) { status.Text = "标签顺序未能保存，请检查聊天数据目录的访问权限。"; }
         });
@@ -74,7 +74,7 @@ internal sealed class ChatSettingsWindow : Window
         layout.Children.Add(tabs);
         var footer = new DockPanel { Margin = new Thickness(3, 8, 3, 0) };
         DockPanel.SetDock(footer, Dock.Bottom);
-        var saveButton = ChatUi.Button("保存设置", Save, true);
+        saveButton = ChatUi.Button("保存设置", Save, true);
         saveButton.Width = 146;
         saveButton.Margin = new Thickness(10, 0, 0, 0);
         DockPanel.SetDock(saveButton, Dock.Right);
@@ -117,7 +117,7 @@ internal sealed class ChatSettingsWindow : Window
         Divider(connection);
         connection.Children.Add(ChatUi.Hint("本次输入、人设、近期记录及电脑时间和时区会发送到配置的接口。聊天记录保存在本机，密钥由当前 Windows 用户加密保存。"));
 
-        var reset = ChatUi.Button("恢复默认人设", delegate { persona.Text = character.BundledPersona; });
+        var reset = ChatUi.Button("恢复默认人设", delegate { persona.Text = activeSession.Character.BundledPersona; });
         AddHeading(body, "默认性格 · 当前角色", reset);
         persona = ChatUi.Input(session.DefaultPersona, true, 124);
         persona.MaxLength = ChatSettings.PersonaLimit;
@@ -260,6 +260,25 @@ internal sealed class ChatSettingsWindow : Window
         return field;
     }
 
+    internal void BindCharacter(ChatSession next, IChatModelClient client)
+    {
+        if (activeSession == next) return;
+        if (operation != null) operation.Cancel();
+        if (persona.Text != activeSession.DefaultPersona) drafts[activeSession.Character] = persona.Text;
+        activeSession = next;
+        modelClient = client;
+        Title = "聊天设置 · " + next.Character.Name;
+        // Every new session describes its character with a fresh object. Match drafts by stable ID.
+        var previous = drafts.Keys.FirstOrDefault(c => c.Id == next.Character.Id);
+        persona.Text = previous == null ? next.DefaultPersona : drafts[previous];
+        if (previous != null) drafts.Remove(previous);
+        persona.ScrollToHome();
+        status.Text = "";
+        saveButton.Content = drafts.Count == 0 ? "保存设置" : "保存全部设置";
+        saveButton.ToolTip = drafts.Count == 0 ? null : "同时保存其他角色的人设修改：" +
+            string.Join("、", drafts.Keys.Select(c => c.Name));
+    }
+
     private ChatSettings ReadConnection()
     {
         int seconds;
@@ -283,7 +302,7 @@ internal sealed class ChatSettingsWindow : Window
                 throw new ChatException("历史轮数和停留时间需要填写整数。");
             settings.HistoryRounds = history;
             settings.AutoHideSeconds = hide;
-            settings.Persona = legacyPersona;
+            settings.Persona = activeSession.Settings.Persona;
             settings.FullWindow = mode.SelectedIndex == 1;
             settings.DefaultUseUserProfile = defaultUseProfile.IsChecked == true;
             settings.ValidateDialogue();
@@ -313,6 +332,7 @@ internal sealed class ChatSettingsWindow : Window
     private async void RunConnection(bool conversation)
     {
         if (operation != null) return;
+        var started = activeSession;
         var cancellation = new CancellationTokenSource();
         operation = cancellation;
         fetch.IsEnabled = test.IsEnabled = false;
@@ -327,25 +347,25 @@ internal sealed class ChatSettingsWindow : Window
                 var streaming = modelClient as IStreamingChatModelClient;
                 if (settings.StreamReplies && streaming != null) await streaming.ReplyStreamingAsync(settings, messages, null, cancellation.Token);
                 else await modelClient.ReplyAsync(settings, messages, cancellation.Token);
-                if (!closed) status.Text = "连接成功，模型已返回回复。点击保存后即可开始聊天。";
+                if (!closed && started == activeSession) status.Text = "连接成功，模型已返回回复。点击保存后即可开始聊天。";
             }
             else
             {
                 IList<string> models = await modelClient.ModelsAsync(settings, cancellation.Token);
-                if (closed) return;
+                if (closed || started != activeSession) return;
                 availableModels.ItemsSource = models;
                 availableModels.Visibility = models.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
                 status.Text = models.Count > 0 ? "已获取模型，请从列表中选择，或手动填写名称。" : "没有获取到模型，请手动填写名称。";
             }
         }
-        catch (OperationCanceledException) { if (!closed) status.Text = "请求已取消或超时，请检查接口后重试。"; }
-        catch (Exception e) { if (!closed) status.Text = e is ChatException ? e.Message : "连接未能完成，请检查接口地址和密钥。"; }
+        catch (OperationCanceledException) { if (!closed && started == activeSession) status.Text = "请求已取消或超时，请检查接口后重试。"; }
+        catch (Exception e) { if (!closed && started == activeSession) status.Text = e is ChatException ? e.Message : "连接未能完成，请检查接口地址和密钥。"; }
         finally { operation = null; cancellation.Dispose(); if (!closed) fetch.IsEnabled = test.IsEnabled = true; }
     }
 
     private void Save()
     {
-        try { save(Read(), persona.Text); Close(); }
+        try { activeSession.SaveSettings(Read(), persona.Text, drafts); Saved = true; Close(); }
         catch (Exception e) { status.Text = e is ChatException ? e.Message : "设置未能保存，请检查数据目录是否可写。"; }
     }
 }

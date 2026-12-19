@@ -160,9 +160,10 @@ internal static class InteractionCheck
         var tray = (System.Windows.Forms.NotifyIcon)Get(pet, "tray");
         Call(tray, "ShowContextMenu"); Pump(35);
         Require(menu.IsOpen && !tray.ContextMenuStrip.Visible, "Tray uses the same themed WPF context menu");
-        menu.IsOpen = false;
+        menu.IsOpen = false; Pump(180);
         CheckMenuAvatar(pet, menu, controller);
         CheckLayerSwitch(pet, menu, prefs);
+        CheckDialogRoles(pet);
         Console.WriteLine("PASS rendered menu, right-click cancellation, layer check and chat command");
         pet.Close(); Pump(30);
         Require(app.Windows.Count == 0, "Cleanup");
@@ -206,6 +207,105 @@ internal static class InteractionCheck
         Require(!menu.IsOpen && ((PetAppearance)Get(pet,"appearance")).Character.id == session.Character.Id &&
             (restored == null || restored.VisibleChatMode == null), "Menu switches without opening a closed chat");
         Console.WriteLine("PASS avatar sidebar, saved order, repeated opening and visible/hidden chat switching");
+    }
+
+    static void NativeClick(FrameworkElement item)
+    {
+        Mouse.Capture(Window.GetWindow(item), CaptureMode.SubTree);
+        MouseAt(item, .5, 0x200); MouseAt(item, .5, 0x201); MouseAt(item, .5, 0x202);
+    }
+
+    static ChatRoleSidebar OpenRoles(PetWindow pet, Window dialog)
+    {
+        Pump(55);
+        var avatar = Descendants(dialog).OfType<Button>().Single(b => b.Style == dialog.FindResource("RoleAvatarButton"));
+        NativeClick(avatar);
+        var side = (Window)Get(pet, "dialogRoles");
+        Require(((SolidColorBrush)dialog.FindResource("WindowFill")).Color == CharacterTheme.Current.Style.Ground,
+            "Dialog palette matches the current character: " + dialog.Title);
+        Require(side != null && side.IsVisible && side.Owner == dialog && side.Topmost == dialog.Topmost &&
+            Equals(avatar.Tag, "Open"), "Owned avatar sidebar in " + dialog.Title + " visible=" + (side != null && side.IsVisible) + " tag=" + avatar.Tag);
+        Require(side.Left + side.ActualWidth <= dialog.Left + 1 || side.Left >= dialog.Left + dialog.ActualWidth - 1,
+            "Side panel leaves dialog controls clear");
+        return (ChatRoleSidebar)side.Content;
+    }
+
+    static void PickRole(ChatRoleSidebar sidebar, ChatCharacter choice)
+    {
+        sidebar.Roles.ScrollIntoView(choice); Pump(40);
+        NativeClick((ListBoxItem)sidebar.Roles.ItemContainerGenerator.ContainerFromItem(choice));
+        Require(!sidebar.IsVisible, "Sidebar closes on selection");
+    }
+
+    static void CheckDialogRoles(PetWindow pet)
+    {
+        var timer = (TimerDialog)Get(pet, "settingsDialog");
+        var hours = (TextBox)Get(timer, "hours");
+        hours.Text = "7";
+        CallResult(pet, "StartCountdown", TimeSpan.FromHours(2));
+        object deadline = Get(pet, "deadline");
+        var sidebar = OpenRoles(pet, timer);
+        SaveDialogRoles(timer, sidebar, "timer-roles.png");
+        double before = timer.Top;
+        timer.Top += 12; Pump(40);
+        Require(Math.Abs(Window.GetWindow(sidebar).Top - timer.Top) < 2, "Sidebar tracks its dialog");
+        timer.Top = before;
+        NativeClick(sidebar.Trigger);
+        Require(!sidebar.IsVisible && timer.IsVisible, "Second avatar click closes only the panel");
+        sidebar = OpenRoles(pet, timer);
+        var first = sidebar.Roles.Items.Cast<ChatCharacter>().First(c => c.Id != (string)sidebar.Roles.SelectedValue);
+        PickRole(sidebar, first);
+        Require(((PetAppearance)Get(pet, "appearance")).Character.id == first.Id && timer.IsVisible &&
+            hours.Text == "7" && deadline.Equals(Get(pet,"deadline")), "Timer draft and running deadline survive role selection");
+        Call(pet, "OpenReminders");
+        var reminder = (Window)Get(pet, "reminderDialog");
+        sidebar = OpenRoles(pet, reminder);
+        reminder.Close(); Pump(35);
+        Require(!sidebar.IsVisible && Get(pet, "dialogRoles") == null, "Owner close cleans up panel");
+        Call(pet, "OpenAppearance");
+        var room = (Window)Get(pet, "appearanceDialog");
+        sidebar = OpenRoles(pet, room);
+        PickRole(sidebar, (ChatCharacter)sidebar.Roles.SelectedItem);
+        room.Close();
+
+        CallResult(pet, "OpenChat", true);
+        var editor = (ChatSettingsWindow)Get(Get(pet, "chat"), "settings");
+        ((ChatSettingsTabs)Get(editor, "tabs")).Select(ChatSettingsPage.Dialogue);
+        var persona = (TextBox)Get(editor, "persona");
+        var rounds = (TextBox)Get(editor, "rounds");
+        rounds.Text = "11";
+        sidebar = OpenRoles(pet, editor);
+        SaveDialogRoles(editor, sidebar, "settings-roles.png");
+        var second = sidebar.Roles.Items.Cast<ChatCharacter>().First(c => c.Id != first.Id);
+        persona.Text = "角色一草稿";
+        PickRole(sidebar, second);
+        Require(Get(Get(pet, "chat"), "settings") == editor && editor.IsVisible && persona.IsVisible &&
+            editor.Title.EndsWith(second.Name) && persona.Text != "角色一草稿" && rounds.Text == "11",
+            "Switch in place without mixing persona drafts or losing global fields");
+        persona.Text = "角色二草稿";
+        sidebar = OpenRoles(pet, editor);
+        PickRole(sidebar, sidebar.Roles.Items.Cast<ChatCharacter>().First(c => c.Id == first.Id));
+        Require(persona.Text == "角色一草稿" && editor.Title.EndsWith(first.Name), "Return to first role draft");
+        Call(editor, "Save"); Pump(40);
+        var folder = (string)typeof(PetWindow).GetProperty("ChatFolder", Flags).GetValue(pet, null);
+        Require(!editor.IsVisible && first.OpenStorage(folder).LoadRoleSettings().Persona == "角色一草稿" &&
+            second.OpenStorage(folder).LoadRoleSettings().Persona == "角色二草稿", "Save personas to separate role files");
+        Call(Get(pet, "chat"), "OpenConversationList");
+        var full = (Window)Get(Get(pet,"chat"), "full");
+        sidebar = OpenRoles(pet, full);
+        PickRole(sidebar, sidebar.Roles.Items.Cast<ChatCharacter>().First(c => c.Id == second.Id));
+        Require(((ChatController)Get(pet, "chat")).VisibleChatMode == true && deadline.Equals(Get(pet, "deadline")),
+            "Full chat mode and countdown survive");
+        Call(Get(pet, "chat"), "OpenSettings");
+        editor = (ChatSettingsWindow)Get(Get(pet, "chat"), "settings");
+        sidebar = OpenRoles(pet, editor);
+        PickRole(sidebar, sidebar.Roles.Items.Cast<ChatCharacter>().First(c => c.Id == first.Id));
+        Require(editor.IsVisible && editor.Owner == Get(Get(pet, "chat"), "full") &&
+            ((TextBox)Get(editor, "persona")).Text == "角色一草稿", "Settings follows recreated full chat owner");
+        ((TextBox)Get(editor, "persona")).Text = "未保存";
+        editor.Close();
+        Require(first.OpenStorage(folder).LoadRoleSettings().Persona == "角色一草稿", "Closing discards unsaved changes");
+        Console.WriteLine("PASS five dialog avatar buttons, active timer, role-specific drafts and explicit save");
     }
 
     static void CheckLayerSwitch(PetWindow pet, ContextMenu menu, string prefs)
@@ -541,11 +641,31 @@ internal static class InteractionCheck
         var clock = Stopwatch.StartNew();
         do { var frame = new DispatcherFrame(); Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate { frame.Continue = false; })); Dispatcher.PushFrame(frame); Thread.Sleep(5); } while (clock.ElapsedMilliseconds < ms);
     }
-    static void SaveImage(FrameworkElement element, string name)
+    static void SaveDialogRoles(Window dialog, ChatRoleSidebar sidebar, string name)
+    {
+        var side = Window.GetWindow(sidebar);
+        var sample = new Canvas { Width = dialog.ActualWidth + side.ActualWidth, Height = dialog.ActualHeight };
+        foreach (Window window in new[] { dialog, side })
+        {
+            var image = new Image { Width = window.ActualWidth, Height = window.ActualHeight, Source = Snapshot(window) };
+            Canvas.SetLeft(image, window.Left - Math.Min(dialog.Left, side.Left));
+            sample.Children.Add(image);
+        }
+        sample.Measure(new Size(sample.Width, sample.Height));
+        sample.Arrange(new Rect(sample.DesiredSize));
+        SaveImage(sample, name);
+    }
+
+    static BitmapSource Snapshot(FrameworkElement element)
     {
         element.UpdateLayout();
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(element.ActualWidth * 2), (int)Math.Ceiling(element.ActualHeight * 2), 192, 192, PixelFormats.Pbgra32);
-        bitmap.Render(element); var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        bitmap.Render(element);
+        return bitmap;
+    }
+    static void SaveImage(FrameworkElement element, string name)
+    {
+        var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(Snapshot(element)));
         using (var file = File.Create(Path.Combine(output, name))) encoder.Save(file);
     }
 }

@@ -169,10 +169,18 @@ internal sealed class ChatSession : IDisposable
         Notify();
     }
 
-    internal void SaveSettings(ChatSettings settings, string persona = null)
+    private static ChatRoleSettings PersonaFor(ChatCharacter role, string text)
+    {
+        return new ChatRoleSettings { Persona = text.Length == 0 || text == role.BundledPersona ? null : text };
+    }
+
+    internal void SaveSettings(ChatSettings settings, string persona = null,
+        IDictionary<ChatCharacter, string> otherDrafts = null)
     {
         if (persona != null) persona = persona.Trim();
         if (persona != null && persona.Length > ChatSettings.PersonaLimit) throw new ChatException("默认性格最多 4000 字。");
+        if (otherDrafts != null && otherDrafts.Any(d => d.Value.Trim().Length > ChatSettings.PersonaLimit))
+            throw new ChatException("其他角色的默认性格超过 4000 字，请切换角色后修改。");
         bool changePersona = persona != null && persona != DefaultPersona;
         sharedStorage.SaveSettings(settings);
         Settings = settings.Snapshot();
@@ -180,10 +188,13 @@ internal sealed class ChatSession : IDisposable
         {
             if (changePersona)
             {
-                var updated = new ChatRoleSettings { Persona = persona.Length == 0 || persona == Character.BundledPersona ? null : persona };
+                var updated = PersonaFor(Character, persona);
                 storage.SaveRoleSettings(updated);
                 roleSettings = updated;
             }
+            if (otherDrafts != null)
+                foreach (var draft in otherDrafts)
+                    sharedStorage.OpenCharacterStorage(draft.Key).SaveRoleSettings(PersonaFor(draft.Key, draft.Value.Trim()));
         }
         catch (IOException) { throw new ChatException("通用聊天设置已保存。默认性格保存失败，请检查角色数据文件夹后重试。"); }
         catch (UnauthorizedAccessException) { throw new ChatException("通用聊天设置已保存。默认性格保存失败，请检查角色数据文件夹的权限后重试。"); }
