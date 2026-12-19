@@ -49,7 +49,7 @@ internal sealed partial class PetWindow
         {
             var pose = pack.Appearances[0];
             return CharacterStyle.CropPortrait(pack.Assets.Thumbnail(pose.ResourceName), pose.Head);
-        });
+        }, pack);
     }
 
     private IList<ChatCharacter> AvailableChatCharacters()

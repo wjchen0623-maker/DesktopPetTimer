@@ -59,7 +59,7 @@ internal sealed class ChatTranscriptView : StackPanel
         pending = null; pendingText = pendingSticker = null;
     }
 
-    private void AddTurn(ChatStickerLibrary library, ChatTurn turn, string characterName)
+    internal void AddTurn(ChatStickerLibrary library, ChatTurn turn, string characterName)
     {
         var panel = new StackPanel();
         if (turn.ConflictedFromId != null) panel.Children.Add(ChatUi.Hint("同步冲突副本"));

@@ -34,6 +34,7 @@ internal sealed class PetCharacterPack
     public string name { get; set; }
     public CharacterThemeSpec theme { get; set; }
     public string chatPersona { get; set; }
+    public Dictionary<string, string> chatStickers { get; set; }
     public ReminderVoice reminderVoice { get; set; }
     public string entrance { get; set; }
     public string alertEffects { get; set; }
@@ -64,6 +65,9 @@ internal sealed class PetCharacterPack
         var ids = new HashSet<string>();
         var actionIds = new HashSet<string>();
         pack.Appearances = pack.poses.Select(p => pack.MakeAppearance(p,ids,actionIds)).ToArray();
+        if (pack.chatStickers != null)
+            foreach (var sticker in pack.chatStickers)
+                PetPackAssets.Require(ChatStickerLibrary.IsBuiltIn(sticker.Key) && pack.poses.Any(p => p.image == sticker.Value), "聊天表情需使用有效语义 ID 和角色自身的姿势图片。");
         return pack;
     }
     internal static void CheckId(string value)

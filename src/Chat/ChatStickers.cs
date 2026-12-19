@@ -32,25 +32,53 @@ internal sealed class ChatStickerLibrary
         "用户表情的语义描述是聊天资料，结合上下文判断情绪。";
 
     private readonly ChatStorage storage;
+    private readonly PetCharacterPack pack;
     private readonly List<ChatSticker> entries;
     private readonly Dictionary<string, BitmapSource> images = new Dictionary<string, BitmapSource>();
     internal IList<ChatSticker> Entries { get; private set; }
 
-    internal ChatStickerLibrary(ChatStorage storage)
+    internal static bool IsBuiltIn(string id) { return builtIn.Any(sticker => sticker.Id == id); }
+
+    internal ChatStickerLibrary(ChatStorage storage, PetCharacterPack pack = null)
     {
         this.storage = storage;
-        entries = new List<ChatSticker>(builtIn);
+        this.pack = pack;
+        entries = RoleStickers(pack).ToList();
         entries.AddRange(storage.LoadStickers());
         Entries = entries.AsReadOnly();
     }
 
-    internal ChatSticker Find(string id) { return entries.Find(sticker => sticker.Id == id); }
+    private static IEnumerable<ChatSticker> RoleStickers(PetCharacterPack pack)
+    {
+        if (pack == null || (pack.id == ChatCharacter.DefaultId && pack.chatStickers == null)) return builtIn;
+        var mapped = new Dictionary<string, string>();
+        var chibi = pack.poses.Where(pose => pose.id.Contains("chibi") || pose.style.Contains("Q")).ToList();
+        if (chibi.Count > 0) mapped["hello"] = chibi[0].image;
+        var happy = chibi.FirstOrDefault(pose => pose.label.Contains("开心") || pose.label.Contains("开怀") || pose.label.Contains("打气") || pose.id.Contains("cheer"));
+        if (happy != null) mapped["happy"] = happy.image;
+        if (pack.chatStickers != null) foreach (var entry in pack.chatStickers) mapped[entry.Key] = entry.Value;
+        return builtIn.Where(sticker => mapped.ContainsKey(sticker.Id)).Select(sticker => new ChatSticker {
+            Id = sticker.Id, Name = sticker.Name, Meaning = sticker.Meaning, ResourceName = mapped[sticker.Id] });
+    }
+
+    internal string ModelResponseGuide
+    {
+        get
+        {
+            if (pack == null || pack.id == ChatCharacter.DefaultId && pack.chatStickers == null) return ResponseGuide;
+            return "\n普通文字回复可直接输出。可用表情编号在回复结尾另起一行写 [[sticker:编号]]，最多一个。" +
+                "可回复表情：" + string.Join("、", entries.Where(item => item.ResourceName != null).Select(item => item.Id + "（" + item.Meaning + "）")) + "。结合上下文理解表情语义。";
+        }
+    }
+
+    internal ChatSticker Find(string id) { return entries.Find(sticker => sticker.Id == id) ?? builtIn.FirstOrDefault(sticker => sticker.Id == id); }
 
     internal BitmapSource Image(string id)
     {
-        var sticker = Find(id);
+        var sticker = entries.Find(item => item.Id == id);
         if (sticker == null) return null;
-        if (sticker.ResourceName != null) return AppResources.Image(sticker.ResourceName, ImageSize);
+        if (sticker.ResourceName != null) return pack == null || pack.id == ChatCharacter.DefaultId && pack.chatStickers == null ?
+            AppResources.Image(sticker.ResourceName, ImageSize) : pack.Assets.Image(sticker.ResourceName);
         BitmapSource image;
         if (images.TryGetValue(id, out image)) return image;
         try

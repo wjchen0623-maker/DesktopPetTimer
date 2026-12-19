@@ -47,6 +47,7 @@ internal sealed class ChatWindow : Window
         if (openRoom != null) toolbar.Children.Add(ChatUi.Button("角色小屋", openRoom));
         toolbar.Children.Add(ChatUi.Button("切换气泡", bubbles));
         toolbar.Children.Add(ChatUi.Button("清空本对话", Clear));
+        toolbar.Children.Add(ChatUi.Button("查找记录", delegate { new ChatHistoryWindow(session, this).ShowDialog(); }));
         memoryButton = ChatUi.Button("共享记忆", delegate { ToggleConversationPanel(memory); });
         toolbar.Children.Add(memoryButton);
         optionsButton = ChatUi.Button("会话设置", delegate { ToggleConversationPanel(conversationOptions); });

@@ -24,7 +24,7 @@ internal static class ChatContext
         if (topic != null) prompt += "\n用户请你开启话题。请提出一个具体、自然的问题。\n" + TopicContext(settings, topic, material);
         if (stickers != null)
         {
-            prompt += ChatStickerLibrary.ResponseGuide;
+            prompt += stickers.ModelResponseGuide;
             input = stickers.Describe(input, inputStickerId);
         }
         int protectedStart = history.Count;

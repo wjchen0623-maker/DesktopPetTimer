@@ -89,7 +89,7 @@ internal sealed class ChatSession : IDisposable
         RestoreDraft(storage.LoadDraftState(CurrentConversation.Id));
         Memory = new ChatMemoryLibrary(storage);
         UserProfile = this.sharedStorage.LoadUserProfile();
-        Stickers = new ChatStickerLibrary(storage);
+        Stickers = new ChatStickerLibrary(storage, Character.Pack);
         Notice = storage.Notice ?? this.sharedStorage.Notice;
         State = ChatState.Ready;
     }
@@ -320,7 +320,7 @@ internal sealed class ChatSession : IDisposable
             var next = updated.Find(item => item.Id == selected) ?? updated[0];
             var updatedHistory = reloadHistory ? storage.LoadHistory(next.Id) : null;
             var options = next.Id == selected ? CurrentOptions : storage.LoadConversationOptions(next.Id);
-            var stickers = new ChatStickerLibrary(storage);
+            var stickers = new ChatStickerLibrary(storage, Character.Pack);
             conversations.Clear();
             conversations.AddRange(updated);
             Conversations = conversations.AsReadOnly();

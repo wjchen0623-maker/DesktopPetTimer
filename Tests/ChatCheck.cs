@@ -49,6 +49,8 @@ internal static class ChatCheck
             Await(TestLongHistoryMemory());
             TestRetrievedMemory();
             TestPersonalizedTopics();
+            Require(ChatHistoryWindow.Matches(new ChatTurn { User = "科研项目", Assistant = "收到", TimeUtc = DateTimeOffset.Now.ToString("o") }, "科研", DateTime.Today),
+                "History search matches keyword and local day");
             Await(TestStickers());
             Await(TestBackup());
             Await(TestFolderSync());
