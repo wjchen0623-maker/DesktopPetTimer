@@ -48,6 +48,7 @@ internal static class ChatCheck
             Await(TestSharedMemory());
             Await(TestLongHistoryMemory());
             TestRetrievedMemory();
+            TestPersonalizedTopics();
             Await(TestStickers());
             Await(TestBackup());
             Await(TestFolderSync());
@@ -701,6 +702,20 @@ internal static class ChatCheck
         model.Calls.Last().SetResult("好的。");
         await request;
         return system;
+    }
+
+    static void TestPersonalizedTopics()
+    {
+        var settings = Config();
+        settings.Proactive.Topics = new[] { "life", "study", "gossip" };
+        var feedback = new Dictionary<string, int> { { "gossip", 2 } };
+        Require(ChatTopic.Personalized(settings.Proactive, null, "科技科研", feedback).Id == "study", "Topic choice uses configured interests");
+        Require(ChatTopic.Personalized(settings.Proactive, "study", "科技科研", feedback).Id == "gossip", "Choice avoids repetition and uses accepted-topic feedback");
+        var topic = ChatTopic.RequestedTopic("聊科技！");
+        Require(topic.Id == "study" && ChatTopic.IsOpeningRequest("换个话题吧"), "More natural explicit topic requests are recognized");
+        var messages = ChatContext.BuildOpening(settings, topic, profile: new ChatUserProfile { Interests = "科研" }, memories: new[] { "获准的测试记忆" });
+        Require(messages[0].content.Contains("科研") && messages[0].content.Contains("获准的测试记忆"), "Personalized request accepts verified profile and scoped memories");
+        Console.WriteLine("PASS personalized topic ranking, feedback, explicit topic requests and contextual opening");
     }
 
     static void TestRetrievedMemory()

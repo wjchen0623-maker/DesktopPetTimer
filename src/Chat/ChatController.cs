@@ -181,7 +181,7 @@ internal sealed class ChatController : IDisposable
             (!settingsNow.ReminderTopics && !settingsNow.ReminderHistoryTopics) ? null :
             hintProvider(settingsNow.ReminderTopics, settingsNow.ReminderHistoryTopics);
         if (hint != null && (claimHint == null || !claimHint(hint))) return;
-        var topic = hint == null ? ChatTopic.Next(config, previousTopic) : null;
+        var topic = hint == null ? session.ChooseOpeningTopic(config, previousTopic) : null;
         if (hint == null && topic == null) return;
         var material = session.FindTopicMaterial(topic);
         string conversation = session.CurrentConversation.Id;
@@ -230,6 +230,7 @@ internal sealed class ChatController : IDisposable
         if (text == null || !session.Settings.Proactive.Enabled) return;
         if (openingHint != null && !CanShowHint(openingHint, openingConversation)) { CloseOpening(); return; }
         bool localOnly = openingHint != null && !(openingHint.AllowModel && session.Settings.ReminderModelGreetings);
+        if (openingHint == null) session.RecordAcceptedTopic(previousTopic);
         var material = openingMaterial;
         CloseOpening();
         session.AcceptOpening(text, localOnly, material);

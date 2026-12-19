@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -59,6 +60,18 @@ internal sealed class ChatConversationPanel : ScrollViewer
         preferredName = ProfileField("希望怎样称呼", false);
         interests = ProfileField("兴趣与偏好", true);
         communication = ProfileField("交流与思考习惯", true);
+        profileEditor.Children.Add(ChatUi.Button("从已确认记忆补充兴趣候选", delegate
+        {
+            string draft = interests.Text.Trim();
+            foreach (var note in session.Memory.Notes.Where(note => note.RetrieveWhenRelevant && note.IsEnabled(session.CurrentConversation.Id)))
+            {
+                if (draft.Contains(note.Text)) continue;
+                string next = string.IsNullOrEmpty(draft) ? note.Text : draft + "\n" + note.Text;
+                if (next.Length <= ChatUserProfile.FieldLimit) draft = next;
+            }
+            interests.Text = draft;
+            feedback.Text = "请核对候选内容，再保存用户画像。";
+        }));
         var saveProfile = ChatUi.Button("保存用户画像", SaveProfile, true);
         saveProfile.HorizontalAlignment = HorizontalAlignment.Left;
         saveProfile.Margin = new Thickness(0, 6, 0, 0);

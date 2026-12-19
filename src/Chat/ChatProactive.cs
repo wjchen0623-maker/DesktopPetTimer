@@ -27,10 +27,54 @@ internal sealed class ChatTopic
         return selected[(selected.FindIndex(topic => topic.Id == previous) + 1) % selected.Count];
     }
 
+    internal static ChatTopic Personalized(ChatProactiveSettings settings, string previous, string interests, IDictionary<string, int> feedback)
+    {
+        var selected = All.Where(topic => settings.Includes(topic.Id)).ToList();
+        if (selected.Count < 2) return selected.FirstOrDefault();
+        var next = Next(settings, previous);
+        return selected.Where(topic => topic.Id != previous).OrderByDescending(topic =>
+        {
+            int accepted;
+            feedback.TryGetValue(topic.Id, out accepted);
+            return KeywordScore(topic.Id, interests) * 3 + Math.Min(5, Math.Max(0, accepted));
+        }).ThenByDescending(topic => topic == next).FirstOrDefault() ?? next;
+    }
+
+    private static int KeywordScore(string id, string interests)
+    {
+        var keywords = new Dictionary<string, string[]>
+        {
+            { "study", new[] { "科研", "学习", "技术", "科技", "编程", "科学", "实验" } },
+            { "life", new[] { "学习生活", "工作", "生活", "日常", "美食", "运动" } },
+            { "interests", new[] { "游戏", "电影", "音乐", "旅行", "娱乐", "动漫" } },
+            { "ideas", new[] { "文学", "哲学", "心理", "读书", "思考" } },
+            { "gossip", new[] { "八卦", "趣事", "见闻" } }
+        };
+        string[] words;
+        return keywords.TryGetValue(id, out words) ? words.Count(word => (interests ?? "").Contains(word)) : 0;
+    }
+
+    internal static ChatTopic RequestedTopic(string text)
+    {
+        text = text.TrimEnd('。', '！', '？', '!', '?', '.', ' ');
+        string id;
+        switch (text)
+        {
+            case "聊科技": case "聊聊科技": case "开个科技话题": id = "study"; break;
+            case "聊八卦": case "聊聊八卦": id = "gossip"; break;
+            case "聊生活": case "聊聊生活": id = "life"; break;
+            case "聊兴趣": case "聊聊娱乐": id = "interests"; break;
+            case "聊哲学": case "聊聊文学": id = "ideas"; break;
+            default: return null;
+        }
+        return All.Single(topic => topic.Id == id);
+    }
+
     internal static bool IsOpeningRequest(string text)
     {
         text = text.TrimEnd('。', '！', '？', '!', '?', '.', ' ');
-        return text == "开个话题" || text == "开个话题吧" || text == "换个话题" ||
+        return text == "开个话题" || text == "开个话题吧" || text == "换个话题" || text == "换个话题吧" ||
+            text == "找个话题" || text == "聊点什么" || text == "给我开个话题" || RequestedTopic(text) != null ||
             text == "按我的偏好开个话题" || text == "按我的偏好开个话题吧";
     }
 }
@@ -38,6 +82,7 @@ internal sealed class ChatTopic
 internal sealed class ChatProactiveSettings
 {
     public bool Enabled { get; set; }
+    public bool PersonalizedOpenings { get; set; }
     public int IntervalMinutes { get; set; }
     public int DailyLimit { get; set; }
     public int QuietStartHour { get; set; }

@@ -15,7 +15,7 @@ internal sealed class ChatSettingsWindow : Window
     private readonly TextBlock status;
     private readonly ChatSettingsTabs tabs;
     private readonly Button fetch, test;
-    private readonly CheckBox proactiveEnabled, defaultUseProfile;
+    private readonly CheckBox proactiveEnabled, defaultUseProfile, personalizedOpenings;
     private readonly CheckBox reminderTopics, historyTopics, modelGreetings;
     private readonly Dictionary<string, CheckBox> proactiveTopics = new Dictionary<string, CheckBox>();
     private readonly TextBox proactiveInterval, proactiveLimit, quietStart, quietEnd, customTopic;
@@ -123,6 +123,8 @@ internal sealed class ChatSettingsWindow : Window
         var proactive = settings.Proactive;
         proactiveEnabled = new CheckBox { Content = "开启桌宠主动搭话 · 全局", IsChecked = proactive.Enabled, Margin = new Thickness(0, 4, 0, 2) };
         proactiveOptions.Children.Add(proactiveEnabled);
+        personalizedOpenings = new CheckBox { Content = "结合已授权画像、记忆及搭话反馈", IsChecked = proactive.PersonalizedOpenings };
+        proactiveOptions.Children.Add(personalizedOpenings);
         reminderTopics = new CheckBox
         {
             Content = "允许聊天提到临近的日程",
@@ -248,7 +250,7 @@ internal sealed class ChatSettingsWindow : Window
         if (!int.TryParse(proactiveInterval.Text, out interval) || !int.TryParse(proactiveLimit.Text, out limit) ||
             !int.TryParse(quietStart.Text, out start) || !int.TryParse(quietEnd.Text, out end))
             throw new ChatException("请用整数填写主动搭话间隔、每日上限和免打扰时段。");
-        return new ChatProactiveSettings { Enabled = proactiveEnabled.IsChecked == true, IntervalMinutes = interval, DailyLimit = limit,
+        return new ChatProactiveSettings { Enabled = proactiveEnabled.IsChecked == true, PersonalizedOpenings = personalizedOpenings.IsChecked == true, IntervalMinutes = interval, DailyLimit = limit,
             QuietStartHour = start, QuietEndHour = end, CustomTopic = customTopic.Text.Trim(),
             Topics = proactiveTopics.Where(item => item.Value.IsChecked == true).Select(item => item.Key).ToArray() };
     }

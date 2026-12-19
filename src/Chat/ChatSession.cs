@@ -373,6 +373,30 @@ internal sealed class ChatSession : IDisposable
         catch (UnauthorizedAccessException) { return null; }
     }
 
+    internal ChatTopic ChooseOpeningTopic(ChatProactiveSettings settings, string previous)
+    {
+        if (!settings.PersonalizedOpenings) return ChatTopic.Next(settings, previous);
+        string interests = UsesUserProfile ? UserProfile.Interests : "";
+        try { return ChatTopic.Personalized(settings, previous, interests, storage.Read<Dictionary<string, int>>("topic-feedback.json", true) ?? new Dictionary<string, int>()); }
+        catch (ChatException) { return ChatTopic.Next(settings, previous); }
+    }
+
+    internal void RecordAcceptedTopic(string topicId)
+    {
+        if (!Settings.Proactive.PersonalizedOpenings || string.IsNullOrEmpty(topicId)) return;
+        try
+        {
+            var feedback = storage.Read<Dictionary<string, int>>("topic-feedback.json", true) ?? new Dictionary<string, int>();
+            int count;
+            feedback.TryGetValue(topicId, out count);
+            feedback[topicId] = Math.Min(5, Math.Max(0, count) + 1);
+            storage.Write("topic-feedback.json", ChatStorage.Json().Serialize(feedback));
+        }
+        catch (ChatException) { }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
     private ChatTopicReference ActiveTopicMaterial(ChatSettings settings)
     {
         if (settings.HistoryRounds == 0 || history.Count == 0) return null;
@@ -407,7 +431,9 @@ internal sealed class ChatSession : IDisposable
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
             {
                 timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
-                var messages = hint == null ? ChatContext.BuildOpening(settings, topic, Character.IdentityPrompt, material) :
+                var profile = hint == null && settings.Proactive.PersonalizedOpenings && UsesUserProfile ? UserProfile : null;
+                var memories = hint == null && settings.Proactive.PersonalizedOpenings ? Memory.ForRequest(CurrentConversation.Id, topic.Label + topic.Guide + (profile == null ? "" : profile.Interests)) : null;
+                var messages = hint == null ? ChatContext.BuildOpening(settings, topic, Character.IdentityPrompt, material, profile, memories) :
                     ChatContext.BuildReminderOpening(settings, hint, Character.IdentityPrompt);
                 var text = await WaitForReply(model.ReplyAsync(settings, messages, timeout.Token), timeout.Token);
                 text = (text ?? "").Trim();
@@ -471,7 +497,7 @@ internal sealed class ChatSession : IDisposable
         var memories = Memory.ForRequest(CurrentConversation.Id, text);
         var profile = UsesUserProfile ? UserProfile : null;
         bool wantsOpening = string.IsNullOrEmpty(stickerId) && ChatTopic.IsOpeningRequest(text);
-        var topic = wantsOpening ? ChatTopic.Next(settings.Proactive, previousRequestedTopic) : null;
+        var topic = wantsOpening ? ChatTopic.RequestedTopic(text) ?? ChooseOpeningTopic(settings.Proactive, previousRequestedTopic) : null;
         var material = FindTopicMaterial(topic);
         var continuation = wantsOpening ? null : ActiveTopicMaterial(settings);
         int current = ++generation;
