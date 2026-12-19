@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>刻晴 · 第七版选稿</title>
+<style>
+:root{color-scheme:dark;--bg:#15151e;--panel:#222330;--crop:#2c2c3d;--ink:#f5f2fb;--dim:#b7b6cc;--color:#cfbcff;--stroke:#ffffff1c;--pressed:#41375f}
+:root.light{color-scheme:light;--bg:#eeedf2;--panel:#fcfbfd;--crop:#e5e2ea;--ink:#29273b;--dim:#635e71;--color:#6642a7;--stroke:#37304c24;--pressed:#e9e0fb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{max-width:1500px;margin:auto;padding:26px 32px 32px}
+header,nav,.tools,.choice,.line,footer{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header,.line,footer{justify-content:space-between}header{padding-bottom:18px;border-bottom:1px solid var(--stroke)}
+h1,h2,p{margin:0}h1{font-size:25px;letter-spacing:1px;font-weight:600}h1 b{color:var(--color);margin:0 .45em;font-weight:400}
+button,select,a{color:inherit;font:inherit}button,select{border-radius:8px;cursor:pointer;background:var(--panel);border:1px solid var(--stroke);padding:7px 13px}
+button:hover,select:hover,.card:hover{border-color:var(--color)}button:focus-visible,select:focus-visible{outline:2px solid var(--color);outline-offset:2px}
+button[aria-pressed=true]{color:var(--color);background:var(--pressed);font-weight:600;border-color:var(--color)}
+.tools{gap:16px;font-size:14px;margin:18px 0}.choice{gap:7px}label,.tools span,footer,.hint{color:var(--dim)}label{display:flex;align-items:center;gap:8px}
+.spacer{flex:1}.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.card{display:block;width:100%;padding:0;overflow:hidden;border:1px solid var(--stroke);border-radius:15px;background:var(--panel);text-align:left;cursor:zoom-in}
+.head{display:flex;align-items:center;gap:10px;padding:15px 16px 0;font-weight:600;font-size:18px}
+.code{color:var(--color);font:600 16px/1.2 Consolas,monospace;padding:3px 7px;background:var(--pressed);border-radius:5px}
+.sub{display:block;font-size:13px;padding:6px 16px 4px;color:var(--dim);font-weight:400}
+svg{display:block;width:100%;height:auto;overflow:hidden}
+.crop{background:var(--crop);border-top:1px solid var(--stroke)}
+.mainview{padding:6px 0 10px}
+footer{font-size:13px;margin-top:18px}footer a{color:var(--color);text-underline-offset:3px}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--stroke);border-radius:16px;width:min(94vw,1100px);padding:14px 20px;max-height:96vh}
+dialog::backdrop{background:#080812c9}dialog h2{font-size:18px}dialog svg{max-height:76vh}dialog .line{gap:6px}
+[hidden]{display:none !important}
+.sheet header,.sheet .tools,.sheet footer{display:none}.sheet main{padding:20px}.sheet .card{cursor:default}.sheet .cards{gap:12px}
+@media(max-width:1040px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}main{padding:20px}.tools{gap:10px}.spacer{display:none}.head{font-size:16px}}
+@media(max-width:700px){main{padding:12px}nav{gap:6px}button,select{padding:7px 9px}.cards,.head{padding:10px 9px 0;font-size:14px;gap:5px}.code{font-size:13px;padding:2px 4px}.sub{font-size:12px;line-height:1.5;padding:5px 9px;min-height:45px}h1{font-size:20px}.tools{font-size:13px}}
+
+.mainview{padding:10px 0 6px}
+#grid .card{align-self:start}
+.head{font-size:clamp(14px,1.35vw,19px)}.small{font-size:13px;color:var(--dim)}
+#top{display:flex;flex-wrap:wrap;gap:16px;margin-bottom:10px}
+p.note{margin-top:14px;color:var(--dim);font-size:14px;line-height:1.65}
+input{accent-color:var(--color);width:17px;height:17px}
+.sheet .note,.sheet #top{display:none}
+#large svg{max-height:74vh}
+@media(max-width:700px){.tools{gap:8px}.sub{min-height:0}.head{flex-wrap:wrap}.mainview{padding-top:6px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>刻晴<b>✦</b>第七版选稿</h1>
+<nav aria-label="查看部位">
+  <button data-view="full">全身</button><button data-view="face">脸与发丝</button>
+  <button data-view="pose">肩胯与双脚</button><button data-view="detail">服饰与手部</button>
+</nav>
+</header>
+<div class="tools">
+  <label>左栏参考<select id="reference"></select></label>
+  <label id="guideBox" hidden><input id="guides" type="checkbox">标出脚踝位置</label>
+  <span class="spacer"></span>
+  <div class="choice"><span>背景</span><button id="dark">深色</button><button id="light">浅色</button></div>
+</div>
+<section class="cards" id="grid" aria-label="参考图和三张试稿"></section>
+<p id="note" class="note"></p>
+<footer>
+  <span>点击放大，左右键换稿，Esc 返回</span>
+  <a href="../Assets/Characters/keqing/Previews/KeqingV7Runtime.png">带读数的实机对照 ↗</a>
+  <a href="../Assets/Characters/keqing/Previews/KeqingV7Series.png">与火花、流萤同屏 ↗</a>
+  <a href="刻晴计时器与画风选稿.html">上轮画风与表框 ↗</a>
+</footer>
+</main>
+<dialog id="zoom" aria-labelledby="name">
+  <div class="line"><h2 id="name"></h2><button id="close">关闭 ×</button></div>
+  <div id="large"></div>
+  <div class="line"><button id="prev">← 上一张</button><a target="_blank" rel="noopener" id="open">打开原图 ↗</a><button id="next">下一张 →</button></div>
+</dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const path='../Assets/Characters/',keqing='keqing/Sources/Static/';
+const ref={
+  a0:['A0','现用立绘',keqing+'KeqingAkimboV6.png',[426,593]],
+  a1:['A1','上轮赛璐璐',keqing+'KeqingAkimboCelV6.png',[426,592]],
+  card:['参考','刻晴角色卡','keqing/Sources/References/KeqingOfficialCard.jpg'],
+  sparxie:['参考','火花','sparxie/Portraits/Standard/Pet.png'],
+  firefly:['参考','流萤','firefly/Portraits/Standard/FireflyStandingHandheld.png']
+};
+const choices=[
+  ['K1','清透冷紫',keqing+'KeqingV7/KeqingK1CoolV7.png',[451,625]],
+  ['K2','角色卡画法',keqing+'KeqingV7/KeqingK2CardV7.png',[437,637]],
+  ['K3','细线柔光',keqing+'KeqingV7/KeqingK3SilkV7.png',[440,642]]
+];
+const notes={
+ full:'三张候选均按原图比例展示，未替换现用立绘。下方实机对照由隔离的桌宠窗口绘制。',
+ face:'对照刘海的走向、上眼睑的粗细、虹膜高光和发尾的明暗。参考卡按脸部大小配准，仅用于比较画法。',
+ pose:'画面左侧是承重的右腿。标记表示原图同一高度两条腿的轮廓中心，数字为横坐标，单位为像素。两脚的朝向不同，不宜只比较鞋尖。',
+ detail:'留意手掌和表框下沿的接触、手套边缘、腰饰及裙片如何随重心转折。'
+};
+const boxes={full:'0 0 1024 1536',face:'306 0 408 364',pose:'143 250 738 1290',detail:'85 260 914 682'};
+const defaults={full:'a0',face:'card',pose:'a0',detail:'a1'};
+const query=new URLSearchParams(location.search);
+if(query.has('sheet')) document.documentElement.classList.add('sheet');
+$('guides').checked=query.has('guides');
+let mode='full',index=0;
+function group(){return [ref[$('reference').value],...choices]}
+function markup(item){
+  const card=item===ref.card, isSpark=item===ref.sparxie;
+  let box=boxes[mode];
+  if(card) box='185 259 354 316';
+  if(mode==='face'&&isSpark)box='304 0 416 371';
+  if(mode==='face'&&item===ref.firefly)box='317 0 398 355';
+  let content='<image width="'+(card?751:1024)+'" height="'+(card?1001:1536)+'" href="'+path+item[2]+'"/>';
+  if(mode==='pose'&&$('guides').checked&&item[3]){
+    for(const [which,x] of item[3].entries()){
+      const ink=which?'#ffd693':'#91f1e1';
+      const edge=which?x+105:x-105;
+      content+='<path stroke="'+ink+'" stroke-width="3" fill="none" d="M'+x+' 1355 H'+edge+'"/>'+
+      '<circle cx="'+x+'" cy="1355" r="8" fill="'+ink+'" stroke="#232333" stroke-width="3"/>'+
+      '<rect x="'+(edge-47)+'" y="1328" width="94" height="54" rx="11" fill="#202031"/>'+
+      '<text x="'+edge+'" y="1366" fill="'+ink+'" font-size="35" text-anchor="middle" font-family="Consolas">'+x+'</text>';
+    }
+  }
+  return '<svg aria-hidden="true" viewBox="'+box+'">'+content+'</svg>';
+}
+function render(){
+  $('grid').replaceChildren();
+  group().forEach((item,i)=>{
+    const btn=document.createElement('button');
+    btn.className='card';
+    btn.innerHTML='<span class="head"><span class="code">'+item[0]+'</span>'+item[1]+'</span><div class="mainview">'+markup(item)+'</div>';
+    btn.onclick=()=>{index=i;fillDialog();$('zoom').showModal()};
+    $('grid').append(btn);
+  });
+}
+function fillDialog(){
+  const item=group()[index];
+  $('name').textContent=item[0]+' · '+item[1];$('large').innerHTML=markup(item);
+  $('open').href=path+item[2];
+}
+function step(n){index=(index+n+4)%4;fillDialog()}
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);$('close').onclick=()=>$('zoom').close();
+$('zoom').onkeydown=e=>{
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();step(e.key==='ArrowLeft'?-1:1)}
+};
+function light(on){
+  document.documentElement.classList.toggle('light',on);
+  $('light').setAttribute('aria-pressed',on);$('dark').setAttribute('aria-pressed',!on);
+}
+$('light').onclick=()=>light(true);$('dark').onclick=()=>light(false);
+light(query.has('light'));
+$('guides').onchange=render;
+$('reference').onchange=()=>{defaults[mode]=$('reference').value;render()};
+const tabs=document.querySelectorAll('[data-view]');
+tabs.forEach(el=>el.onclick=()=>location.hash=el.dataset.view);
+function navigate(){
+  if($('zoom').open)$('zoom').close();
+  mode=Object.hasOwn(boxes,location.hash.slice(1))?location.hash.slice(1):'full';
+  tabs.forEach(el=>el.setAttribute('aria-pressed',el.dataset.view===mode));
+  $('guideBox').hidden=mode!=='pose';
+  $('reference').replaceChildren();
+  for(const [key,item] of Object.entries(ref)){
+    if(key==='card'&&mode!=='face')continue;
+    if(mode==='pose'&&!item[3])continue;
+    $('reference').add(new Option(item[0]+' · '+item[1],key));
+  }
+  $('reference').value=defaults[mode];
+  $('note').textContent=notes[mode];
+  render();
+}
+window.onhashchange=navigate;navigate();
+</script>
+</body>
+</html>
