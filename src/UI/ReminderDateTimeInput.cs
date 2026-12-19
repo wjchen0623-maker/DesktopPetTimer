@@ -14,7 +14,6 @@ internal sealed class ReminderDateTimeInput : Border
     private readonly TextBox[] parts;
     private readonly bool date;
     private readonly string separator;
-    private ReminderDateTimeInput previous, next;
 
     internal ReminderDateTimeInput(bool date, string label, double fontSize)
     {
@@ -97,25 +96,16 @@ internal sealed class ReminderDateTimeInput : Border
         }
     }
 
-    internal void Follow(ReminderDateTimeInput field) { previous = field; field.next = this; }
+    internal static void Connect(ReminderDateTimeInput[] fields, params TextBox[] offsets)
+    {
+        NumberInputKeys.Connect(fields.SelectMany(field => field.parts).Concat(offsets).ToArray());
+    }
 
     private void OnKey(int index, KeyEventArgs e)
     {
         if (Keyboard.Modifiers != ModifierKeys.None) return;
         var box = parts[index];
-        if (e.Key == Key.Left || e.Key == Key.Right)
-        {
-            int direction = e.Key == Key.Left ? -1 : 1;
-            int target = index + direction;
-            if (target >= 0 && target < parts.Length) parts[target].Focus();
-            else
-            {
-                var field = direction < 0 ? previous : next;
-                if (field != null && field.IsVisible) field.parts[direction < 0 ? field.parts.Length - 1 : 0].Focus();
-            }
-            e.Handled = true;
-        }
-        else if (!date && (e.Key == Key.Up || e.Key == Key.Down))
+        if (!date && (e.Key == Key.Up || e.Key == Key.Down))
         {
             int current;
             int.TryParse(box.Text, out current);

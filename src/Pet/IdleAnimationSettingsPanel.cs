@@ -47,6 +47,9 @@ internal sealed class IdleAnimationSettingsPanel : StackPanel
         inputs.Children.Add(new TextBlock { Text = "至", Margin = new Thickness(9, 0, 9, 0), VerticalAlignment = VerticalAlignment.Center });
         inputs.Children.Add(maximum);
         row.Children.Add(inputs); Children.Add(row);
+        NumberInputKeys.Connect(minimum, maximum);
+        NumberInputKeys.Step(minimum, 1, PetIdleAnimator.MaximumMinutes);
+        NumberInputKeys.Step(maximum, 1, PetIdleAnimator.MaximumMinutes);
         minimum.PreviewKeyDown += OnInputKeyDown; maximum.PreviewKeyDown += OnInputKeyDown;
         save.Click += delegate { SaveInterval(); };
         status = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0) };
@@ -110,14 +113,6 @@ internal sealed class IdleAnimationSettingsPanel : StackPanel
     {
         if (Keyboard.Modifiers != ModifierKeys.None) return;
         if (e.Key == Key.Enter) { SaveInterval(); e.Handled = true; }
-        else if (e.Key == Key.Up || e.Key == Key.Down)
-        {
-            var input = (TextBox)sender; int value;
-            if (!int.TryParse(input.Text, out value)) value = 0;
-            value = Math.Max(0, Math.Min(PetIdleAnimator.MaximumMinutes, value));
-            input.Text = Math.Max(1, Math.Min(PetIdleAnimator.MaximumMinutes, value + (e.Key == Key.Up ? 1 : -1))).ToString(CultureInfo.InvariantCulture);
-            input.SelectAll(); e.Handled = true;
-        }
     }
 
     private void ShowStatus(string message, bool error)

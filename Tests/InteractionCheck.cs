@@ -557,17 +557,58 @@ internal static class InteractionCheck
         Console.WriteLine("PASS native role drag, cancellation, saved order and new roles");
     }
 
+    static void Arrow(TextBox box, Key key)
+    {
+        var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(box), Environment.TickCount, key)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+        box.RaiseEvent(args);
+        Require(args.Handled, "Handled numeric key " + key);
+    }
+
+    static void CheckNumberFields(ChatSettingsWindow window, params string[] names)
+    {
+        var fields = names.Select(name => (TextBox)Get(window, name)).ToArray();
+        fields[0].Focus();
+        for (int i = 0; i < fields.Length; i++)
+        {
+            var field = fields[i];
+            Require(field.IsKeyboardFocused && (i == 0 || field.SelectionLength == field.Text.Length), "Select " + names[i]);
+            var original = field.Text;
+            field.Text = "11";
+            Arrow(field, Key.Up);
+            Require(field.Text == "12", "Step " + names[i]);
+            Arrow(field, Key.Down);
+            Require(field.Text == "11", "Reverse step " + names[i]);
+            field.Text = original;
+            if (fields.Length > 1) Arrow(field, Key.Right);
+        }
+        Require(fields.Last().IsKeyboardFocused, "Stop at last visible input");
+        for (int i = fields.Length - 1; i > 0; i--) Arrow(fields[i], Key.Left);
+        Require(fields[0].IsKeyboardFocused, "Back to first input");
+    }
+
     static void CheckVisibleSettings(ChatSettingsWindow window)
     {
         Console.WriteLine("Chat settings size " + window.ActualWidth + " x " + window.ActualHeight);
         Require(Math.Abs(window.ActualWidth - Math.Min(500, window.MaxWidth)) <= 1 &&
-            Math.Abs(window.ActualHeight - Math.Min(610, window.MaxHeight)) <= 1, "Portrait dimensions with DPI rounding");
+            Math.Abs(window.ActualHeight - Math.Min(570, window.MaxHeight)) <= 1, "Portrait dimensions with DPI rounding");
         var tabs = (ChatSettingsTabs)Get(window, "tabs");
         foreach (ChatSettingsPage id in Enum.GetValues(typeof(ChatSettingsPage)))
         {
             tabs.Select(id); Pump(45);
             var page = Descendants(window).OfType<ScrollViewer>().Single(v => Equals(v.Tag, id));
             SaveImage(window, "chat-page-" + id + ".png");
+            if (id == ChatSettingsPage.Connection)
+            {
+                var note = Descendants(page).OfType<TextBlock>().Single(t => t.Text.StartsWith("接口会收到"));
+                var button = (Button)Get(window, "saveButton");
+                double gap = button.TranslatePoint(new Point(), window).Y - note.TranslatePoint(new Point(0, note.ActualHeight), window).Y;
+                Console.WriteLine("Connection footer gap " + gap);
+                Require(gap >= 0 && gap <= 24, "Save button follows the privacy notice");
+                CheckNumberFields(window, "timeout");
+            }
+            if (id == ChatSettingsPage.Dialogue) CheckNumberFields(window, "rounds", "hideSeconds");
+            if (id == ChatSettingsPage.Proactive) CheckNumberFields(window, "proactiveInterval", "proactiveLimit", "quietStart", "quietEnd");
             Console.WriteLine("Settings " + id + " height " + page.ExtentHeight + "/" + page.ViewportHeight);
             Require(page.ScrollableHeight == 0 && page.ComputedVerticalScrollBarVisibility != Visibility.Visible,
                 "All controls fit the " + id + " page without vertical scrolling");
@@ -585,13 +626,18 @@ internal static class InteractionCheck
         window.Height = 544;
         var models = (ComboBox)Get(window, "availableModels");
         models.Visibility = Visibility.Visible;
+        var status = (TextBlock)Get(window, "status");
         foreach (ChatSettingsPage id in Enum.GetValues(typeof(ChatSettingsPage)))
         {
-            tabs.Select(id); Pump(35);
+            tabs.Select(id);
+            status.Text = "请求超时应为 10–180 秒。";
+            Pump(35);
+            Require(status.IsVisible && status.ActualHeight > 0, "Visible validation feedback");
             var page = Descendants(window).OfType<ScrollViewer>().Single(v => Equals(v.Tag, id));
             Require(page.ScrollableHeight == 0, "Compact height fits " + id + " even with fetched models: " +
                 page.ExtentHeight + "/" + page.ViewportHeight);
         }
+        status.Text = "";
         models.Visibility = Visibility.Collapsed;
         window.Height = 430; Pump(35);
         var fallback = Descendants(window).OfType<ScrollViewer>().Single(v => Equals(v.Tag, ChatSettingsPage.Proactive));

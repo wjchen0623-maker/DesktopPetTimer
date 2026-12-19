@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Input;
 using System.Windows.Media;
 
 internal sealed class TimerDialog : Window
@@ -12,7 +11,6 @@ internal sealed class TimerDialog : Window
     private readonly TextBox hours;
     private readonly TextBox minutes;
     private readonly TextBox seconds;
-    private readonly TextBox[] durationInputs;
     private readonly TextBlock error;
     private readonly Action refreshReminderSummary;
     private readonly ComboBox layer = new ComboBox();
@@ -97,8 +95,11 @@ internal sealed class TimerDialog : Window
         hours = AddInput(inputs, (int)previous.TotalHours, "小时");
         minutes = AddInput(inputs, previous.Minutes, "分钟");
         seconds = AddInput(inputs, previous.Seconds, "秒");
-        durationInputs = new[] { hours, minutes, seconds };
-        foreach (TextBox input in durationInputs) input.PreviewKeyDown += OnDurationKeyDown;
+        NumberInputKeys.Connect(hours, minutes, seconds);
+        Action clearError = delegate { error.Visibility = Visibility.Collapsed; };
+        NumberInputKeys.Step(hours, 0, 99, clearError);
+        NumberInputKeys.Step(minutes, 0, 59, clearError);
+        NumberInputKeys.Step(seconds, 0, 59, clearError);
         form.Children.Add(inputs);
 
         error = new TextBlock
@@ -312,31 +313,6 @@ internal sealed class TimerDialog : Window
         column.Children.Add(new TextBlock { Text = unit, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) });
         panel.Children.Add(column);
         return input;
-    }
-
-    private void OnDurationKeyDown(object sender, KeyEventArgs e)
-    {
-        if (Keyboard.Modifiers != ModifierKeys.None) return;
-        int index = Array.IndexOf(durationInputs, (TextBox)sender);
-        if (e.Key == Key.Left || e.Key == Key.Right)
-        {
-            int next = Math.Max(0, Math.Min(2, index + (e.Key == Key.Left ? -1 : 1)));
-            durationInputs[next].Focus();
-            durationInputs[next].SelectAll();
-        }
-        else if (e.Key == Key.Up || e.Key == Key.Down)
-        {
-            int value;
-            if (!int.TryParse(durationInputs[index].Text, out value)) value = 0;
-            int maximum = index == 0 ? 99 : 59;
-            value = Math.Max(0, Math.Min(maximum, value));
-            value = Math.Max(0, Math.Min(maximum, value + (e.Key == Key.Up ? 1 : -1)));
-            durationInputs[index].Text = value.ToString(CultureInfo.InvariantCulture);
-            durationInputs[index].SelectAll();
-            error.Visibility = Visibility.Collapsed;
-        }
-        else return;
-        e.Handled = true;
     }
 
     private bool TryReadDuration(out TimeSpan duration)

@@ -92,10 +92,18 @@ internal static class AnimationScheduleCheck
                 "Invalid bounds leave last saved interval intact");
         }
         minimum.Text = "20"; maximum.Text = "120"; minimum.Focus();
-        var enter = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(minimum), Environment.TickCount, Key.Enter)
-            { RoutedEvent = Keyboard.PreviewKeyDownEvent };
-        minimum.RaiseEvent(enter); Pump(10);
-        Require(enter.Handled && dialog.IsVisible && deadline.Equals(Get(pet, "deadline")) &&
+        foreach (Key key in new[] { Key.Right, Key.Up, Key.Down, Key.Left, Key.Enter })
+        {
+            var field = (TextBox)Keyboard.FocusedElement;
+            var press = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(field), Environment.TickCount, key)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            field.RaiseEvent(press); Pump(10);
+            Require(press.Handled, "Animation shortcut " + key);
+            if (key == Key.Right) Require(maximum.IsKeyboardFocused && maximum.SelectionLength == 3, "Select maximum");
+            if (key == Key.Up) Require(maximum.Text == "121", "Step maximum");
+            if (key == Key.Left) Require(minimum.IsKeyboardFocused && maximum.Text == "120", "Back to minimum");
+        }
+        Require(dialog.IsVisible && deadline.Equals(Get(pet, "deadline")) &&
             (int)Get(pet, "idleMinimumMinutes") == 20, "Enter saves animation bounds without submitting countdown");
         typeof(ToggleButton).GetMethod("OnClick", Flags).Invoke(toggle, null);
         Require(timer.IsEnabled && InRange(timer.Interval, 20, 120), "Enabling samples the configured interval");

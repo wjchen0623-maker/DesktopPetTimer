@@ -156,9 +156,6 @@ internal sealed partial class ReminderDialog : Window
         remind = new ReminderDateTimeInput(false, "提醒时刻", NumberFontSize);
         remindRow.Children.Add(remind);
         form.Children.Add(remindRow);
-        start.Follow(dateText);
-        end.Follow(start);
-        remind.Follow(end);
         start.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler(delegate
         {
             if (followStart) CopyStartToReminder();
@@ -218,6 +215,11 @@ internal sealed partial class ReminderDialog : Window
         askLead = NumberBox("30", "询问提前分钟数");
         askLead.MaxLength = 6;
         askLead.Width = lead.Width;
+        ReminderDateTimeInput.Connect(new[] { dateText, start, end, remind }, lead, repeat, askLead);
+        NumberInputKeys.Step(lead, () => 0, () => ReminderEvent.MaxLeadMinutes / LeadFactor);
+        NumberInputKeys.Step(repeat, () => DailyInterval ? 1 : ReminderEvent.MinRepeatMinutes,
+            () => DailyInterval ? ReminderEvent.MaxRepeatDays : ReminderEvent.MaxRepeatMinutes);
+        NumberInputKeys.Step(askLead, 1, ReminderEvent.MaxLeadMinutes);
         var offset = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
         offset.Children.Add(askLead);
         offset.Children.Add(new TextBlock { Text = " 分钟", VerticalAlignment = VerticalAlignment.Center });

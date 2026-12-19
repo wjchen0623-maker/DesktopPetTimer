@@ -192,11 +192,27 @@ internal static class ReminderDialogCheck
             var dateParts = Descendants(dateText).OfType<TextBox>().ToArray();
             dateParts[2].Focus(); Press(dateParts[2], Key.Right);
             Require(clockParts[0].IsKeyboardFocused, "日期与开始时刻也能用方向键跨框");
+            var endMinute = Descendants((ReminderDateTimeInput)Get(dialog, "end")).OfType<TextBox>().Last();
+            endMinute.Focus(); Press(endMinute, Key.Right);
+            Require(Descendants(remindBox).OfType<TextBox>().First().IsKeyboardFocused, "第一档进入提醒时刻");
             TimeSpan pasted;
             Require(ReminderDialog.TryParseTime("１５：０６", out pasted) && pasted.Minutes == 6, "兼容全角时间");
             level.SelectedIndex = 2;
             dialog.UpdateLayout();
             Pump(40);
+
+            var leadInput = (TextBox)Get(dialog, "lead");
+            endMinute.Focus(); Press(endMinute, Key.Right);
+            Require(leadInput.IsKeyboardFocused, "跳过隐藏的提醒时刻");
+            Press(leadInput, Key.Right);
+            Require(interval.IsKeyboardFocused && interval.SelectionLength == interval.Text.Length, "全选重复间隔");
+            Press(interval, Key.Right);
+            Require(interval.IsKeyboardFocused, "隐藏的询问提前量不会获得焦点");
+            Press(interval, Key.Down); Press(interval, Key.Down);
+            Require(interval.Text == "1", "按天重复的下限");
+            Press(interval, Key.Up);
+            Press(interval, Key.Left);
+            Require(leadInput.IsKeyboardFocused && interval.Text == "2", "返回提前量");
 
             // 日历弹层：打开、显示 6×7 天、点选回填。
             Invoke(dialog, "OpenCalendar");
@@ -221,7 +237,11 @@ internal static class ReminderDialogCheck
             Enter(dialog);
             Require(!level.IsDropDownOpen && events.Count == 0, "下拉框的回车确认选项");
             ((ComboBox)Get(dialog, "ask")).SelectedIndex = 2;
-            ((TextBox)Get(dialog, "askLead")).Text = "35";
+            dialog.UpdateLayout();
+            interval.Focus(); Press(interval, Key.Right);
+            var offsetBox = (TextBox)Get(dialog, "askLead");
+            Require(offsetBox.IsKeyboardFocused, "可见时进入询问提前量");
+            offsetBox.Text = "35";
             ((CheckBox)Get(dialog, "important")).IsChecked = true;
             ((CheckBox)Get(dialog, "modelGreeting")).IsChecked = true;
             title.Focus();
@@ -328,6 +348,9 @@ internal static class ReminderDialogCheck
                 var inputs = Descendants(editor).OfType<ReminderDateTimeInput>().ToArray();
                 inputs[0].Text = "21:35";
                 inputs[1].Text = "07:10";
+                var minute = Descendants(inputs[0]).OfType<TextBox>().Last();
+                minute.Focus(); Press(minute, Key.Right);
+                Require(Descendants(inputs[1]).OfType<TextBox>().First().IsKeyboardFocused, "免打扰时段跨框切换");
                 Click(editor, "保存设置");
             }
             catch (Exception e) { failure = e; }

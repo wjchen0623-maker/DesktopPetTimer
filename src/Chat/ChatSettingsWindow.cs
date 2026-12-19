@@ -37,13 +37,17 @@ internal sealed class ChatSettingsWindow : Window
         this.modelClient = modelClient;
         Title = "聊天设置 · " + session.Character.Name;
         Width = 500;
-        Height = 610;
+        Height = 570;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var layout = new DockPanel { Margin = new Thickness(18, 10, 18, 12) };
         DialogTheme.Apply(this, layout, compact: true, scrollBody: false);
         ChatUi.Resources(this, false);
         var connection = new StackPanel();
+        var credentials = new StackPanel();
+        var model = new StackPanel();
+        var request = new StackPanel();
+        var privacy = new StackPanel();
         var body = new StackPanel();
         var proactivePage = new StackPanel();
         var proactiveOptions = new StackPanel();
@@ -51,7 +55,7 @@ internal sealed class ChatSettingsWindow : Window
         proactivePage.Children.Add(proactiveOptions);
         proactivePage.Children.Add(library);
         var pages = new Grid();
-        AddPage(pages, ChatSettingsPage.Connection, connection);
+        AddPage(pages, ChatSettingsPage.Connection, SpaceGroups(connection, credentials, model, request, privacy));
         AddPage(pages, ChatSettingsPage.Dialogue, body);
         AddPage(pages, ChatSettingsPage.Proactive, proactivePage);
         status = new TextBlock { TextWrapping = TextWrapping.Wrap };
@@ -98,25 +102,26 @@ internal sealed class ChatSettingsWindow : Window
         connection.Children.Add(ChatUi.Hint("可填服务商的 /v1 地址或完整的 …/chat/completions 地址。"));
         key = new PasswordBox { Password = settings.ApiKey ?? "", Height = 40, MaxLength = 4096 };
         System.Windows.Automation.AutomationProperties.SetName(key, "API Key");
-        Row(connection, "API Key", key);
+        Row(credentials, "API Key", key);
         modelName = Field("模型名称", settings.Model);
         fetch = ChatUi.Button("获取模型列表", delegate { RunConnection(false); });
         test = ChatUi.Button("测试对话", delegate { RunConnection(true); });
-        Row(connection, "模型名称", modelName);
+        Row(model, "模型名称", modelName);
         test.ToolTip = "向接口发送一条简短的测试请求。";
-        Row(connection, null, ChatUi.Hint("也可手动填写模型名称。"), fetch, test);
+        Row(model, null, ChatUi.Hint("也可手动填写模型名称。"), fetch, test);
         availableModels = new ComboBox { Visibility = Visibility.Collapsed, Margin = new Thickness(90, 6, 0, 0) };
         availableModels.SelectionChanged += delegate { if (availableModels.SelectedItem != null) modelName.Text = (string)availableModels.SelectedItem; };
-        connection.Children.Add(availableModels);
+        model.Children.Add(availableModels);
         timeout = Field("请求超时（秒）", settings.TimeoutSeconds.ToString());
         timeout.MaxLength = 3;
+        NumberInputKeys.Step(timeout, 10, 180);
         timeout.Width = 88;
         timeout.HorizontalAlignment = HorizontalAlignment.Left;
         timeout.ToolTip = "等待模型回复的最长时间，可填 10–180 秒。";
         streamReplies = new CheckBox { Content = "流式回复（接口需支持 SSE）", IsChecked = settings.StreamReplies };
-        Row(connection, "超时（秒）", timeout, streamReplies);
-        Divider(connection);
-        connection.Children.Add(ChatUi.Hint("接口会收到输入、人设、近期记录及电脑时间和时区。聊天记录保存在本机，密钥由当前 Windows 用户加密保存。"));
+        Row(request, "超时（秒）", timeout, streamReplies);
+        Divider(privacy);
+        privacy.Children.Add(ChatUi.Hint("接口会收到输入、人设、近期记录及电脑时间和时区。聊天记录保存在本机，密钥由当前 Windows 用户加密保存。"));
 
         var reset = ChatUi.Button("恢复默认人设", delegate { persona.Text = activeSession.Character.BundledPersona; });
         AddHeading(body, "默认性格 · 当前角色", reset);
@@ -134,6 +139,9 @@ internal sealed class ChatSettingsWindow : Window
         numbers.Margin = new Thickness(0, 14, 0, 0);
         rounds = AddNumber(numbers, "携带历史（轮）", settings.HistoryRounds);
         hideSeconds = AddNumber(numbers, "回复停留（秒）", settings.AutoHideSeconds);
+        NumberInputKeys.Connect(rounds, hideSeconds);
+        NumberInputKeys.Step(rounds, 0, 20);
+        NumberInputKeys.Step(hideSeconds, 0, 600);
         rounds.ToolTip = "每次发给模型的近期对话，可填 0–20 轮。";
         body.Children.Add(numbers);
         var keepReply = ChatUi.Button("一直显示", delegate { hideSeconds.Text = "0"; });
@@ -160,6 +168,11 @@ internal sealed class ChatSettingsWindow : Window
         proactiveLimit = AddNumber(frequency, "每日上限（次）", proactive.DailyLimit);
         quietStart = AddNumber(frequency, "免打扰开始（时）", proactive.QuietStartHour);
         quietEnd = AddNumber(frequency, "免打扰结束（时）", proactive.QuietEndHour);
+        NumberInputKeys.Connect(proactiveInterval, proactiveLimit, quietStart, quietEnd);
+        NumberInputKeys.Step(proactiveInterval, 5, 720);
+        NumberInputKeys.Step(proactiveLimit, 1, 12);
+        NumberInputKeys.Step(quietStart, 0, 23);
+        NumberInputKeys.Step(quietEnd, 0, 23);
         quietStart.ToolTip = quietEnd.ToolTip = "按本地时间设置，填 0–23 时，起止相同时关闭免打扰。";
         proactiveOptions.Children.Add(frequency);
         Divider(proactiveOptions);
@@ -195,7 +208,21 @@ internal sealed class ChatSettingsWindow : Window
         Closed += delegate { closed = true; if (operation != null) operation.Cancel(); };
     }
 
-    private static void AddPage(Grid pages, ChatSettingsPage id, StackPanel content)
+    // Give spare height to the gaps. They shrink first when the model picker appears.
+    private static Grid SpaceGroups(params FrameworkElement[] groups)
+    {
+        var grid = new Grid();
+        foreach (var group in groups)
+        {
+            if (grid.Children.Count > 0) grid.RowDefinitions.Add(new RowDefinition());
+            Grid.SetRow(group, grid.RowDefinitions.Count);
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.Children.Add(group);
+        }
+        return grid;
+    }
+
+    private static void AddPage(Grid pages, ChatSettingsPage id, FrameworkElement content)
     {
         content.Margin = new Thickness(3, 0, 6, 2);
         pages.Children.Add(new ScrollViewer { Tag = id, Content = content,
