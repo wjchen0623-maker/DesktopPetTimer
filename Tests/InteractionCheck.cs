@@ -231,10 +231,10 @@ internal static class InteractionCheck
         Console.WriteLine("PASS native mouse clicks, continuous drag, drag reversal and layer commit on release");
     }
 
-    static void MouseAt(FrameworkElement target, double fraction, int message, bool held = false)
+    static void MouseAt(FrameworkElement target, double fraction, int message, bool held = false, double vertical = .5)
     {
         var source = (HwndSource)PresentationSource.FromVisual(target);
-        var local = new Point(target.ActualWidth * fraction, target.ActualHeight / 2);
+        var local = new Point(target.ActualWidth * fraction, target.ActualHeight * vertical);
         var client = target.TransformToAncestor((Visual)source.RootVisual).Transform(local);
         var pixels = source.CompositionTarget.TransformToDevice.Transform(client);
         int coords = ((int)pixels.Y << 16) | ((int)pixels.X & 0xffff);
@@ -312,6 +312,7 @@ internal static class InteractionCheck
         var session = (ChatSession)Get(controller, "session");
         controller.Open(); Pump(30);
         var bubble = (ChatBubbleWindow)Get(controller, "bubble");
+        CheckRoleDrag(bubble, session);
         ((TextBox)Get(bubble, "input")).Text = "切换计时框后仍保留的草稿";
         Click(sprite, 1); Pump(wait + 70);
         var dialog = (TimerDialog)Get(pet, "settingsDialog");
@@ -357,6 +358,7 @@ internal static class InteractionCheck
         ((TextBox)Get(full, "input")).Text = "完整窗口也保留草稿";
         controller.OpenSettings(); Pump(30);
         var modelSettings = (ChatSettingsWindow)Get(controller, "settings");
+        CheckVisibleSettings(modelSettings);
         CheckChatTabDrag(controller, modelSettings, session);
         modelSettings = (ChatSettingsWindow)Get(controller, "settings");
         ((TextBox)Get(modelSettings, "persona")).Text = "尚未保存的人设编辑";
@@ -372,6 +374,82 @@ internal static class InteractionCheck
         session.Settings.FullWindow = false; controller.Open(); Pump(20); Call(controller, "Dismiss");
         Console.WriteLine("PASS exclusive bubble/full/settings switching, preserved drafts, model settings edits, follow while moving/scaling and queued callback cleanup");
     }
+    static void CheckRoleDrag(ChatBubbleWindow bubble, ChatSession session)
+    {
+        var sidebar = (ChatRoleSidebar)Get(bubble, "sidebar");
+        sidebar.Trigger.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(60);
+        var roles = sidebar.Roles;
+        var first = (ListBoxItem)roles.ItemContainerGenerator.ContainerFromIndex(0);
+        var third = (ListBoxItem)roles.ItemContainerGenerator.ContainerFromIndex(2);
+        var target = (ChatCharacter)roles.Items[2];
+        const int move = 0x200, down = 0x201, up = 0x202;
+        Mouse.Capture(bubble, CaptureMode.SubTree);
+        MouseAt(third, .4, move); MouseAt(third, .4, down); MouseAt(first, .4, move, true);
+        MouseAt(first, .4, up);
+        Require(sidebar.Open && roles.Items[0] == target && session.LoadSidebarOrder().FirstOrDefault() == target.Id &&
+            Equals(roles.SelectedValue, session.Character.Id), "Native drag moves a role to the top without switching conversations");
+        SaveImage(bubble, "sidebar-order.png");
+        var saved = session.LoadSidebarOrder();
+        first = (ListBoxItem)roles.ItemContainerGenerator.ContainerFromIndex(0);
+        third = (ListBoxItem)roles.ItemContainerGenerator.ContainerFromIndex(2);
+        Mouse.Capture(bubble, CaptureMode.SubTree);
+        MouseAt(first, .4, move); MouseAt(first, .4, down); MouseAt(third, .4, move, true);
+        roles.ReleaseMouseCapture(); MouseAt(third, .4, up);
+        Require(sidebar.Open && session.LoadSidebarOrder().SequenceEqual(saved), "Lost capture cancels role drag");
+        var items = roles.Items.Cast<ChatCharacter>().Reverse().ToList();
+        items.Add(new ChatCharacter("new-role", "新角色"));
+        var restored = new ChatRoleSidebar(bubble, items, session, delegate {}, delegate {});
+        Require(restored.Roles.Items.Cast<ChatCharacter>().Select(c => c.Id).SequenceEqual(saved.Concat(new[] { "new-role" })),
+            "Rebuilding the sidebar restores order by ID and appends new roles");
+        var viewer = Descendants(roles).OfType<ScrollViewer>().First();
+        if (viewer.ScrollableHeight > 0)
+        {
+            viewer.ScrollToBottom(); Pump(40);
+            var last = (ListBoxItem)roles.ItemContainerGenerator.ContainerFromIndex(roles.Items.Count - 1);
+            Mouse.Capture(bubble, CaptureMode.SubTree);
+            MouseAt(last, .4, move); MouseAt(last, .4, down); MouseAt(roles, .4, move, true, .04); Pump(420);
+            Require(viewer.VerticalOffset == 0, "Holding a dragged role at the top edge scrolls up");
+            MouseAt(roles, .4, up, false, .04);
+            Require(session.LoadSidebarOrder().First() == saved.Last(), "Drop after auto-scroll moves the last role to the top");
+        }
+        sidebar.Trigger.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(20);
+        Console.WriteLine("PASS native role drag, cancellation, saved order and new roles");
+    }
+
+    static void CheckVisibleSettings(ChatSettingsWindow window)
+    {
+        var tabs = (ChatSettingsTabs)Get(window, "tabs");
+        foreach (ChatSettingsPage id in Enum.GetValues(typeof(ChatSettingsPage)))
+        {
+            tabs.Select(id); Pump(45);
+            var page = Descendants(window).OfType<ScrollViewer>().Single(v => Equals(v.Tag, id));
+            SaveImage(window, "chat-page-" + id + ".png");
+            Console.WriteLine("Settings " + id + " height " + page.ExtentHeight + "/" + page.ViewportHeight);
+            Require(page.ScrollableHeight == 0 && page.ComputedVerticalScrollBarVisibility != Visibility.Visible,
+                "All controls fit the " + id + " page without vertical scrolling");
+        }
+        double height = window.Height;
+        window.Height = 544;
+        var models = (ComboBox)Get(window, "availableModels");
+        models.Visibility = Visibility.Visible;
+        foreach (ChatSettingsPage id in Enum.GetValues(typeof(ChatSettingsPage)))
+        {
+            tabs.Select(id); Pump(35);
+            var page = Descendants(window).OfType<ScrollViewer>().Single(v => Equals(v.Tag, id));
+            Require(page.ScrollableHeight == 0, "Compact height fits " + id + " even with fetched models");
+        }
+        models.Visibility = Visibility.Collapsed;
+        window.Height = 430; Pump(35);
+        var fallback = Descendants(window).OfType<ScrollViewer>().Single(v => Equals(v.Tag, ChatSettingsPage.Proactive));
+        var save = Descendants(window).OfType<Button>().Single(b => Equals(b.Content, "保存设置"));
+        Point before = save.TranslatePoint(new Point(), window);
+        fallback.ScrollToEnd(); Pump(25);
+        Require(fallback.VerticalOffset > 0 && save.TranslatePoint(new Point(), window) == before,
+            "Unusually small work areas retain a reachable footer and scrollable fallback");
+        window.Height = height;
+        tabs.Select(ChatSettingsPage.Connection); Pump(25);
+    }
+
     static void CheckChatTabDrag(ChatController controller, ChatSettingsWindow window, ChatSession session)
     {
         var tabs = (ChatSettingsTabs)Get(window, "tabs");

@@ -67,7 +67,7 @@ internal sealed class ChatBubbleWindow : Window
         var heading = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         if (characters != null && characters.Count > 1 && selectCharacter != null)
         {
-            sidebar = new ChatRoleSidebar(this, characters, session.Character, ToggleSidebar, delegate(ChatCharacter choice)
+            sidebar = new ChatRoleSidebar(this, characters, session, ToggleSidebar, delegate(ChatCharacter choice)
             {
                 ToggleSidebar();
                 if (choice.Id == session.Character.Id) return;
@@ -120,6 +120,7 @@ internal sealed class ChatBubbleWindow : Window
         PreviewKeyDown += delegate(object sender, KeyEventArgs e)
         {
             if (e.Key != Key.Escape) return;
+            if (SidebarOpen && sidebar.CancelDrag()) { e.Handled = true; return; }
             if (SidebarOpen) ToggleSidebar();
             else dismiss();
             e.Handled = true;

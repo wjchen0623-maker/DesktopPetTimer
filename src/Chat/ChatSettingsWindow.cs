@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 
 internal sealed class ChatSettingsWindow : Window
 {
@@ -35,24 +36,31 @@ internal sealed class ChatSettingsWindow : Window
         this.save = save;
         legacyPersona = settings.Persona;
         Title = "聊天设置 · " + character.Name;
-        Width = 500;
-        Height = Math.Min(610, SystemParameters.WorkArea.Height - 24);
+        Width = 680;
+        Height = 578;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var layout = new DockPanel { Margin = new Thickness(18, 12, 18, 14) };
-        DialogTheme.Apply(this, layout, scrollBody: false);
+        var layout = new DockPanel { Margin = new Thickness(18, 10, 18, 12) };
+        DialogTheme.Apply(this, layout, compact: true, scrollBody: false);
         ChatUi.Resources(this, false);
         var connection = new StackPanel();
         var body = new StackPanel();
+        var proactivePage = new StackPanel();
         var proactiveOptions = new StackPanel();
+        var library = new StackPanel { Visibility = Visibility.Collapsed };
+        proactivePage.Children.Add(proactiveOptions);
+        proactivePage.Children.Add(library);
         var pages = new Grid();
         AddPage(pages, ChatSettingsPage.Connection, connection);
         AddPage(pages, ChatSettingsPage.Dialogue, body);
-        AddPage(pages, ChatSettingsPage.Proactive, proactiveOptions);
+        AddPage(pages, ChatSettingsPage.Proactive, proactivePage);
         status = new TextBlock { TextWrapping = TextWrapping.Wrap };
         status.SetResourceReference(TextBlock.ForegroundProperty, "Error");
         tabs = new ChatSettingsTabs(session.LoadSettingsTabOrder(), delegate(ChatSettingsPage selected)
         {
+            if (operation == null) status.Text = "";
+            library.Visibility = Visibility.Collapsed;
+            proactiveOptions.Visibility = Visibility.Visible;
             foreach (ScrollViewer page in pages.Children)
                 page.Visibility = (ChatSettingsPage)page.Tag == selected ? Visibility.Visible : Visibility.Collapsed;
         }, delegate(string[] order)
@@ -64,121 +72,123 @@ internal sealed class ChatSettingsWindow : Window
         tabs.Margin = new Thickness(0, 0, 0, 8);
         DockPanel.SetDock(tabs, Dock.Top);
         layout.Children.Add(tabs);
-        var footer = new StackPanel { Margin = new Thickness(3, 6, 3, 0) };
+        var footer = new DockPanel { Margin = new Thickness(3, 8, 3, 0) };
         DockPanel.SetDock(footer, Dock.Bottom);
-        footer.Children.Add(status);
         var saveButton = ChatUi.Button("保存设置", Save, true);
-        saveButton.Margin = new Thickness(0, 4, 0, 0);
+        saveButton.Width = 146;
+        saveButton.Margin = new Thickness(10, 0, 0, 0);
+        DockPanel.SetDock(saveButton, Dock.Right);
         footer.Children.Add(saveButton);
+        status.FontSize = 12;
+        status.VerticalAlignment = VerticalAlignment.Center;
+        footer.Children.Add(status);
         layout.Children.Add(footer);
         layout.Children.Add(pages);
-        connection.Children.Add(ChatUi.Hint("所有角色共用此连接。支持 Chat Completions 兼容接口。"));
-        address = AddField(connection, "接口地址", settings.ServiceUrl, 40);
-        connection.Children.Add(ChatUi.Hint("可填 https://服务商地址/v1，或完整的 …/chat/completions 地址。"));
-        connection.Children.Add(new TextBlock { Text = "API Key", Margin = new Thickness(0, 4, 0, 5) });
+        SizeChanged += delegate
+        {
+            bool shortScreen = ActualHeight < 562;
+            layout.Margin = new Thickness(18, shortScreen ? 4 : 10, 18, shortScreen ? 5 : 12);
+            tabs.Margin = new Thickness(0, 0, 0, shortScreen ? 4 : 8);
+            footer.Margin = new Thickness(3, shortScreen ? 4 : 8, 3, 0);
+        };
+
+        AddHeading(connection, "模型服务 · 全局");
+        address = Field("接口地址", settings.ServiceUrl);
+        Row(connection, "接口地址", address);
+        connection.Children.Add(ChatUi.Hint("兼容 Chat Completions，可填服务商的 /v1 地址或完整的 …/chat/completions 地址。"));
         key = new PasswordBox { Password = settings.ApiKey ?? "", Height = 40, MaxLength = 4096 };
         System.Windows.Automation.AutomationProperties.SetName(key, "API Key");
-        connection.Children.Add(key);
-        modelName = AddField(connection, "模型名称", settings.Model, 40);
-        var connectionActions = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        Row(connection, "API Key", key);
+        modelName = Field("模型名称", settings.Model);
         fetch = ChatUi.Button("获取模型列表", delegate { RunConnection(false); });
         test = ChatUi.Button("测试对话", delegate { RunConnection(true); });
-        connectionActions.Children.Add(fetch);
-        connectionActions.Children.Add(test);
-        connection.Children.Add(connectionActions);
-        availableModels = new ComboBox { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 8, 0, 0) };
+        Row(connection, "模型名称", modelName, fetch, test);
+        availableModels = new ComboBox { Visibility = Visibility.Collapsed, Margin = new Thickness(90, 6, 0, 0) };
         availableModels.SelectionChanged += delegate { if (availableModels.SelectedItem != null) modelName.Text = (string)availableModels.SelectedItem; };
         connection.Children.Add(availableModels);
-        connection.Children.Add(ChatUi.Hint("模型列表不可用时可手动填写。测试对话会向接口发送一条简短请求。"));
-        timeout = AddNumber(connection, "请求超时（秒）", settings.TimeoutSeconds);
-        streamReplies = new CheckBox { Content = "流式回复（接口需支持 SSE）", IsChecked = settings.StreamReplies };
-        connection.Children.Add(streamReplies);
+        connection.Children.Add(ChatUi.Hint("也可手动填写模型名称。测试对话会向接口发送一条简短请求。"));
+        timeout = Field("请求超时（秒）", settings.TimeoutSeconds.ToString());
+        timeout.MaxLength = 3;
+        timeout.Width = 88;
+        timeout.HorizontalAlignment = HorizontalAlignment.Left;
         timeout.ToolTip = "等待模型回复的最长时间，可填 10–180 秒。";
-        connection.Children.Add(ChatUi.Hint("本次输入、人设、近期记录及电脑时间/时区会发送到配置的接口。聊天记录保存在本机，密钥由当前 Windows 用户加密保存。"));
-        AddHeading(body, "默认性格 · 当前角色");
-        persona = ChatUi.Input(session.DefaultPersona, true, 110);
+        streamReplies = new CheckBox { Content = "流式回复（接口需支持 SSE）", IsChecked = settings.StreamReplies };
+        Row(connection, "超时（秒）", timeout, streamReplies);
+        Divider(connection);
+        connection.Children.Add(ChatUi.Hint("本次输入、人设、近期记录及电脑时间和时区会发送到配置的接口。聊天记录保存在本机，密钥由当前 Windows 用户加密保存。"));
+
+        var reset = ChatUi.Button("恢复默认人设", delegate { persona.Text = character.BundledPersona; });
+        AddHeading(body, "默认性格 · 当前角色", reset);
+        persona = ChatUi.Input(session.DefaultPersona, true, 124);
         persona.MaxLength = ChatSettings.PersonaLimit;
         System.Windows.Automation.AutomationProperties.SetName(persona, "默认性格");
         body.Children.Add(persona);
-        var reset = ChatUi.Button("恢复默认人设", delegate { persona.Text = character.BundledPersona; });
-        reset.HorizontalAlignment = HorizontalAlignment.Left;
-        reset.Margin = new Thickness(0, 6, 0, 10);
-        body.Children.Add(reset);
-        AddHeading(body, "用户画像 · 全局");
-        defaultUseProfile = new CheckBox { Content = "默认在聊天中使用用户画像", IsChecked = settings.DefaultUseUserProfile };
-        body.Children.Add(defaultUseProfile);
-        body.Children.Add(ChatUi.Hint("跟随全局的会话会立即采用保存后的设置。"));
-        AddHeading(body, "对话显示 · 全局");
+        Divider(body);
+        defaultUseProfile = new CheckBox { Content = "默认在聊天中使用用户画像", IsChecked = settings.DefaultUseUserProfile,
+            ToolTip = "跟随全局的会话会立即采用保存后的设置。" };
+        AddHeading(body, "对话偏好 · 全局", defaultUseProfile);
         mode = new ComboBox { ItemsSource = new[] { "气泡聊天 · 跟随人物", "完整聊天窗口" }, SelectedIndex = settings.FullWindow ? 1 : 0 };
-        body.Children.Add(mode);
-        var numbers = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 10, 0, 0) };
+        Row(body, "显示模式", mode);
+        var numbers = Columns(2, 156);
+        numbers.Margin = new Thickness(0, 14, 0, 0);
         rounds = AddNumber(numbers, "携带历史（轮）", settings.HistoryRounds);
         hideSeconds = AddNumber(numbers, "回复停留（秒）", settings.AutoHideSeconds);
         rounds.ToolTip = "每次发给模型的近期对话，可填 0–20 轮。";
         body.Children.Add(numbers);
-        var replyDisplay = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
         var keepReply = ChatUi.Button("一直显示", delegate { hideSeconds.Text = "0"; });
-        keepReply.VerticalAlignment = VerticalAlignment.Center;
         keepReply.ToolTip = "把回复停留时间设为 0，保存后生效";
-        DockPanel.SetDock(keepReply, Dock.Right);
-        replyDisplay.Children.Add(keepReply);
-        replyDisplay.Children.Add(ChatUi.Hint("回复填 0 一直显示，填 1–600 秒自动收起。\n鼠标停留或选中文字时暂停计时。"));
-        body.Children.Add(replyDisplay);
+        Row(body, null, ChatUi.Hint("填 0 一直显示，填 1–600 秒自动收起。鼠标停留或选中文字时暂停计时。"), keepReply);
+
         var proactive = settings.Proactive;
         proactiveEnabled = new CheckBox { Content = "开启桌宠主动搭话 · 全局", IsChecked = proactive.Enabled, Margin = new Thickness(0, 4, 0, 2) };
-        proactiveOptions.Children.Add(proactiveEnabled);
-        personalizedOpenings = new CheckBox { Content = "结合已授权画像、记忆及搭话反馈", IsChecked = proactive.PersonalizedOpenings };
-        proactiveOptions.Children.Add(personalizedOpenings);
-        adaptiveTiming = new CheckBox { Content = "参考本机近28天的聊天时段调节空闲搭话", IsChecked = proactive.AdaptiveTiming };
-        proactiveOptions.Children.Add(adaptiveTiming);
-        recentOpenings = new CheckBox { Content = "允许搭话参考本会话最近两轮普通聊天", IsChecked = proactive.UseRecentConversationForOpenings };
-        proactiveOptions.Children.Add(recentOpenings);
-        reminderTopics = new CheckBox
+        var libraryPanel = new ChatTopicLibraryPanel(session.TopicLibrary, this);
+        bool libraryOpened = false;
+        var libraryButton = ChatUi.Button("话题素材库", delegate
         {
-            Content = "允许聊天提到临近的日程",
-            IsChecked = settings.ReminderTopics,
-            Margin = new Thickness(0, 2, 0, 2)
-        };
-        reminderTopics.ToolTip = "在事件临近且未确认时邀请你聊聊这件事。";
-        System.Windows.Automation.AutomationProperties.SetName(reminderTopics, "允许聊天提到日程");
-        proactiveOptions.Children.Add(reminderTopics);
-        historyTopics = new CheckBox { Content = "回访昨天结束、完成情况未确认的日程", IsChecked = settings.ReminderHistoryTopics };
-        modelGreetings = new CheckBox { Content = "允许模型为单独授权的日程生成问候", IsChecked = settings.ReminderModelGreetings };
-        proactiveOptions.Children.Add(historyTopics);
-        proactiveOptions.Children.Add(modelGreetings);
-        proactiveOptions.Children.Add(ChatUi.Hint("开启后，空闲时会发起模型请求，可能消耗 API 额度。失败及取消的尝试也计入每日请求上限。"));
-        var frequency = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 5, 0, 6) };
+            if (!libraryOpened) { libraryPanel.Refresh(); libraryOpened = true; }
+            proactiveOptions.Visibility = Visibility.Collapsed;
+            library.Visibility = Visibility.Visible;
+            library.BringIntoView(new Rect(0,0,1,1));
+        });
+        AddHeading(library, "话题素材库", ChatUi.Button("返回主动搭话", delegate { tabs.Select(ChatSettingsPage.Proactive); }));
+        library.Children.Add(libraryPanel);
+        Row(proactiveOptions, null, proactiveEnabled, libraryButton);
+        proactiveOptions.Children.Add(ChatUi.Hint("空闲搭话可能消耗 API 额度，失败或取消也计入每日上限。免打扰按本地时间，起止相同即关闭。"));
+        var frequency = Columns(4, 136);
         proactiveInterval = AddNumber(frequency, "空闲间隔（分）", proactive.IntervalMinutes);
         proactiveLimit = AddNumber(frequency, "每天最多请求（次）", proactive.DailyLimit);
         quietStart = AddNumber(frequency, "免打扰开始（时）", proactive.QuietStartHour);
         quietEnd = AddNumber(frequency, "免打扰结束（时）", proactive.QuietEndHour);
         proactiveOptions.Children.Add(frequency);
-        proactiveOptions.Children.Add(ChatUi.Hint("免打扰按电脑本地时间计算。开始和结束设为同一小时可关闭免打扰。"));
-        var topics = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
+        Divider(proactiveOptions);
+        var preferences = Columns(2, 270);
+        var context = new StackPanel();
+        var reminders = new StackPanel();
+        preferences.Children.Add(context);
+        preferences.Children.Add(reminders);
+        proactiveOptions.Children.Add(preferences);
+        AddHeading(context, "个性化搭话");
+        personalizedOpenings = Option(context, "结合已授权画像、记忆及搭话反馈", proactive.PersonalizedOpenings);
+        adaptiveTiming = Option(context, "参考本机近 28 天的聊天时段安排搭话", proactive.AdaptiveTiming);
+        recentOpenings = Option(context, "参考本会话最近两轮普通聊天", proactive.UseRecentConversationForOpenings);
+        AddHeading(reminders, "日程话题");
+        reminderTopics = Option(reminders, "允许聊天提到临近的日程", settings.ReminderTopics);
+        reminderTopics.ToolTip = "在事件临近且未确认时邀请你聊聊这件事。";
+        System.Windows.Automation.AutomationProperties.SetName(reminderTopics, "允许聊天提到日程");
+        historyTopics = Option(reminders, "回访昨天结束、完成情况未确认的日程", settings.ReminderHistoryTopics);
+        modelGreetings = Option(reminders, "允许模型为单独授权的日程生成问候", settings.ReminderModelGreetings);
+        Divider(proactiveOptions);
+        AddHeading(proactiveOptions, "话题偏好");
+        var topics = Columns(3, 162);
         foreach (var topic in ChatTopic.All)
         {
-            var choice = new CheckBox { Content = topic.Label, IsChecked = proactive.Topics.Contains(topic.Id), Margin = new Thickness(0, 4, 6, 4) };
+            var choice = Option(topics, topic.Label, proactive.Topics.Contains(topic.Id));
             proactiveTopics.Add(topic.Id, choice);
-            topics.Children.Add(choice);
         }
         proactiveOptions.Children.Add(topics);
-        customTopic = AddField(proactiveOptions, "自定义话题内容", proactive.CustomTopic, 38);
+        customTopic = Field("自定义话题内容", proactive.CustomTopic);
         customTopic.MaxLength = ChatTopic.CustomLimit;
-        var libraryPanel = new ChatTopicLibraryPanel(session.TopicLibrary, this) { Visibility = Visibility.Collapsed };
-        bool libraryOpened = false;
-        var libraryButton = ChatUi.Button("话题素材库", delegate
-        {
-            if (libraryPanel.Visibility == Visibility.Visible) libraryPanel.Visibility = Visibility.Collapsed;
-            else
-            {
-                if (!libraryOpened) { libraryPanel.Refresh(); libraryOpened = true; }
-                libraryPanel.Visibility = Visibility.Visible;
-            }
-        });
-        libraryButton.HorizontalAlignment = HorizontalAlignment.Left;
-        libraryButton.Margin = new Thickness(0, 8, 0, 6);
-        proactiveOptions.Children.Add(libraryButton);
-        proactiveOptions.Children.Add(libraryPanel);
+        Row(proactiveOptions, "话题内容", customTopic);
         Closed += delegate { closed = true; if (operation != null) operation.Cancel(); };
     }
 
@@ -189,19 +199,55 @@ internal sealed class ChatSettingsWindow : Window
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
     }
 
-    private static void AddHeading(Panel panel, string text)
+    private static void Divider(Panel panel)
     {
-        panel.Children.Add(new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 7) });
+        var line = new Border { Height = 1, Margin = new Thickness(0, 11, 0, 6) };
+        line.SetResourceReference(Border.BackgroundProperty, "Outline");
+        panel.Children.Add(line);
     }
 
-    private static TextBox AddField(Panel panel, string label, string value, double height)
+    internal static UniformGrid Columns(int count, double minimum)
     {
-        panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 7, 0, 5) });
-        var field = ChatUi.Input(value, false, height);
+        var grid = new UniformGrid { Columns = count };
+        grid.SizeChanged += delegate { grid.Columns = Math.Max(1, Math.Min(count, (int)(grid.ActualWidth / minimum))); };
+        return grid;
+    }
+
+    private static CheckBox Option(Panel parent, string label, bool value)
+    {
+        var option = new CheckBox { Content = label, IsChecked = value, FontSize = 13, Margin = new Thickness(0, 3, 4, 3) };
+        parent.Children.Add(option);
+        return option;
+    }
+
+    private static void AddHeading(Panel panel, string text, params FrameworkElement[] actions)
+    {
+        Row(panel, null, new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 0, 3) }, actions);
+    }
+
+    private static void Row(Panel panel, string label, FrameworkElement field, params FrameworkElement[] actions)
+    {
+        var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
+        if (label != null) row.Children.Add(new TextBlock { Text = label, Width = 90, VerticalAlignment = VerticalAlignment.Center });
+        foreach (var action in actions.Reverse())
+        {
+            action.Margin = new Thickness(8, 0, 0, 0);
+            action.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(action, Dock.Right);
+            row.Children.Add(action);
+        }
+        row.Children.Add(field);
+        panel.Children.Add(row);
+    }
+
+    private static TextBox Field(string label, string value)
+    {
+        var field = ChatUi.Input(value, false, 40);
         System.Windows.Automation.AutomationProperties.SetName(field, label);
-        panel.Children.Add(field);
         return field;
     }
+
     private static TextBox AddNumber(Panel panel, string label, int value)
     {
         var column = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };

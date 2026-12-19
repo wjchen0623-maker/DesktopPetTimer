@@ -24,20 +24,52 @@ internal sealed class ChatTopicLibraryPanel : StackPanel
     internal ChatTopicLibraryPanel(ChatTopicLibrary library, Window owner)
     {
         this.library = library;
-        Margin = new Thickness(0, 4, 0, 10);
+        var columns = ChatSettingsWindow.Columns(2, 290);
+        Children.Add(columns);
+        var options = new StackPanel { Margin = new Thickness(0, 4, 12, 0) };
+        var editor = new StackPanel { Margin = new Thickness(8, 0, 0, 0) };
+        columns.Children.Add(options);
+        columns.Children.Add(editor);
+        var manual = new StackPanel();
+        var feeds = new StackPanel();
+        var sections = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
+        var manualTab = ChatUi.Button("手动录入", delegate {});
+        var feedTab = ChatUi.Button("RSS / Atom 订阅", delegate {});
+        Action<bool> select = delegate(bool showFeeds)
+        {
+            feeds.Visibility = showFeeds ? Visibility.Visible : Visibility.Collapsed;
+            manual.Visibility = showFeeds ? Visibility.Collapsed : Visibility.Visible;
+            var active = showFeeds ? feedTab : manualTab;
+            var inactive = showFeeds ? manualTab : feedTab;
+            active.SetResourceReference(StyleProperty, "PrimaryButton");
+            inactive.ClearValue(StyleProperty);
+        };
+        manualTab.Click += delegate { select(false); };
+        feedTab.Click += delegate { select(true); };
+        sections.Children.Add(manualTab);
+        sections.Children.Add(feedTab);
+        editor.Children.Add(sections);
+        editor.Children.Add(manual);
+        editor.Children.Add(feeds);
+        select(false);
         enabled = new CheckBox { Content = "使用生活话题素材" };
         external = new CheckBox { Content = "允许将摘录发送给配置的非本机模型" };
         sourceEnabled = new CheckBox { Content = "启用手动录入来源" };
-        Children.Add(enabled);
-        Children.Add(external);
-        Children.Add(sourceEnabled);
-        Children.Add(ChatUi.Hint("启用后，桌宠可以在你要求开个话题或空闲搭话时使用素材。摘录默认只发往本机模型。"));
+        foreach (var option in new[] { enabled, external, sourceEnabled })
+        {
+            option.FontSize = 13;
+            option.Margin = new Thickness(0, 2, 0, 2);
+        }
+        options.Children.Add(enabled);
+        options.Children.Add(external);
+        options.Children.Add(sourceEnabled);
+        options.Children.Add(ChatUi.Hint("启用后，桌宠可以在你要求开个话题或空闲搭话时使用素材。摘录默认只发往本机模型。"));
         var saveOptions = ChatUi.Button("保存素材使用设置", SaveOptions);
         saveOptions.HorizontalAlignment = HorizontalAlignment.Left;
-        Children.Add(saveOptions);
-        Children.Add(ChatUi.Hint("导入的外部素材来源"));
+        options.Children.Add(saveOptions);
+        options.Children.Add(ChatUi.Hint("外部素材与订阅来源"));
         importedSources = new ComboBox { DisplayMemberPath = "DisplayName" };
-        Children.Add(importedSources);
+        options.Children.Add(importedSources);
         var sources = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         sources.Children.Add(ChatUi.Button("导入 JSON 素材包", delegate
         {
@@ -46,38 +78,37 @@ internal sealed class ChatTopicLibraryPanel : StackPanel
         }));
         sources.Children.Add(ChatUi.Button("启用来源", delegate { SetImportedSource(true); }));
         sources.Children.Add(ChatUi.Button("停用来源", delegate { SetImportedSource(false); }));
-        Children.Add(sources);
-        Children.Add(ChatUi.Hint("RSS / Atom 订阅来源"));
-        feedName = AddField("订阅名称（可选）", 34, 80);
-        feedUrl = AddField("订阅地址", 34, 1000);
+        options.Children.Add(sources);
+        feedName = AddField(feeds, "订阅名称（可选）", 38, 80);
+        feedUrl = AddField(feeds, "订阅地址", 38, 1000);
         feedTopic = new ComboBox { ItemsSource = ChatTopic.All, DisplayMemberPath = "DisplayName", SelectedIndex = 0 };
-        Children.Add(feedTopic);
-        feedAuto = new CheckBox { Content = "允许已启用订阅在主动搭话前定期刷新（每6小时）" };
-        Children.Add(feedAuto);
+        AddRow(feeds, "类别", feedTopic);
+        feedAuto = new CheckBox { Content = new TextBlock { Text = "允许已启用订阅在主动搭话前定期刷新（每 6 小时）", TextWrapping = TextWrapping.Wrap }, FontSize = 13, Margin = new Thickness(0,8,0,4) };
+        feeds.Children.Add(feedAuto);
         var feedActions = new WrapPanel { Margin = new Thickness(0, 6, 0, 6) };
         feedActions.Children.Add(ChatUi.Button("保存订阅", delegate
         {
             Run(delegate { RefreshSources(library.SaveFeed(feedUrl.Text, feedName.Text, ((ChatTopic)feedTopic.SelectedItem).Id, feedAuto.IsChecked == true)); }, "订阅已保存。新来源需启用后才用于搭话。");
         }));
         feedActions.Children.Add(ChatUi.Button("刷新所选订阅", RefreshFeed));
-        Children.Add(feedActions);
+        feeds.Children.Add(feedActions);
 
-        entries = new ComboBox { DisplayMemberPath = "Title", Margin = new Thickness(0, 12, 0, 4) };
+        entries = new ComboBox { DisplayMemberPath = "Title" };
         AutomationProperties.SetName(entries, "手动录入的素材");
-        Children.Add(entries);
-        title = AddField("素材标题", 34, ChatTopicMaterial.TitleLimit);
+        AddRow(manual, "已存素材", entries);
+        title = AddField(manual, "素材标题", 38, ChatTopicMaterial.TitleLimit);
         topic = new ComboBox { ItemsSource = ChatTopic.All, DisplayMemberPath = "DisplayName", SelectedIndex = 0 };
         AutomationProperties.SetName(topic, "素材类别");
-        Children.Add(topic);
-        excerpt = AddField("摘录", 76, ChatTopicMaterial.ExcerptLimit, true);
-        url = AddField("原文链接（可选）", 34, ChatTopicMaterial.UrlLimit);
+        AddRow(manual, "素材类别", topic);
+        excerpt = AddField(manual, "摘录", 64, ChatTopicMaterial.ExcerptLimit, true);
+        url = AddField(manual, "原文链接（可选）", 38, ChatTopicMaterial.UrlLimit);
 
         var actions = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         actions.Children.Add(ChatUi.Button("新建素材", delegate { entries.SelectedIndex = -1; ShowEntry(); }));
         actions.Children.Add(ChatUi.Button("保存素材", SaveEntry, true));
         remove = ChatUi.Button("删除素材", delegate { DeleteEntry(owner); });
         actions.Children.Add(remove);
-        Children.Add(actions);
+        manual.Children.Add(actions);
         feedback = ChatUi.Hint("");
         Children.Add(feedback);
         entries.SelectionChanged += delegate { ShowEntry(); };
@@ -161,13 +192,21 @@ internal sealed class ChatTopicLibraryPanel : StackPanel
         remove.IsEnabled = item != null;
     }
 
-    private TextBox AddField(string label, int height, int maxLength, bool multiline = false)
+    private static void AddRow(Panel panel, string label, Control field)
     {
-        Children.Add(ChatUi.Hint(label));
+        var row = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
+        row.Children.Add(new TextBlock { Text = label, FontSize = 12, Width = 66, VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap });
+        row.Children.Add(field);
+        panel.Children.Add(row);
+    }
+
+    private static TextBox AddField(Panel panel, string label, int height, int maxLength, bool multiline = false)
+    {
         var field = ChatUi.Input("", multiline, height);
         field.MaxLength = maxLength;
         AutomationProperties.SetName(field, label);
-        Children.Add(field);
+        AddRow(panel, label, field);
         return field;
     }
 
