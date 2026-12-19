@@ -85,7 +85,7 @@
       <article class="stage" id="profile-memory-coordination">
         <div class="stage-header"><h3>公共记忆与用户画像协同</h3><span class="badge done">真实模型已验证</span></div>
         <ul><li>统一按明确事实、类型和完整子句比较画像与公共资料。画像内部与两库之间的等义内容只调用一次；混合记忆中的重复或冲突部分临时剔除，独立事实仍可检索。原记录及两类资料的独立授权继续保存。</li><li>用户本轮明确更正和来源会话有效独立资料优先；公共资料与本会话启用的生效画像明确冲突时优先画像。未知语义关系留给用户核对；公共库编辑和列表显示已识别的重复或冲突关系。</li><li>每个会话独立设置称呼、兴趣、交流、背景、习惯五类画像权限，以及按话题（默认）、完整两种调用方式。按话题保留已授权称呼、交流偏好及相关内容，宽泛了解用户或明确自述时允许较完整画像。关闭某画像字段只影响该来源，公共记忆仍按自身授权判断。</li><li>共享记忆检索预览统一展示画像、独立记忆、公共记忆、去重和冲突暂缓情况；普通回复与个性化开场复用同一协调流程。新增画像依赖标识与公共记忆有效子句标识，字段撤回、事实更改或新冲突会让相应历史、摘要失效。原聊天可查看；已有未标记的旧历史仍按本会话历史处理。</li></ul>
-        <div class="record">ChatProfileMemoryScopeCheck 实测画像内部去重、混合子句保留、明确冲突、角色及字段开关、话题选择、当前更正、历史依赖、备份和继承；1001 条合成公共记忆检索仅选出含 PIV 0.35 m/s 的有效资料，耗时 59 ms。两次真实模型合成请求中，甲按画像准确回复多相流、咖啡和公共代号「潮汐72」；乙关闭背景画像字段后依据其公共授权准确回复控制理论、咖啡和同一项目代号，双方均无冲突值串入。协调、分类和检索本身无需额外模型调用。ChatProfileMemoryScopeCheck、ChatPublicMemoryScopeCheck、ChatCheck、ChatTimeCheck、ReminderChatCheck、ChatFailureCheck 全部通过；网页保护代码语法校验通过。</div>
+        <div class="record">ChatProfileMemoryScopeCheck 实测画像内部去重、混合子句保留、明确冲突、角色及字段开关、话题选择、当前更正、历史依赖、备份和继承；1001 条合成公共记忆检索仅选出含 PIV 0.35 m/s 的有效资料，耗时 59 ms。两次真实模型合成请求中，甲按画像准确回复多相流、咖啡和公共代号「潮汐72」；乙关闭背景画像字段后依据其公共授权准确回复控制理论、咖啡和同一项目代号，双方均无冲突值串入。协调、分类和检索本身无需额外模型调用。ChatProfileMemoryScopeCheck、ChatPublicMemoryScopeCheck、ChatCheck、ChatTimeCheck、ReminderChatCheck、ChatFailureCheck 全部通过；网页保护代码语法校验通过。正式桌宠已从 Git cb99166 独立快照编译、更新、启动并核对可执行文件 SHA-256。</div>
       </article>
       <h2>实际环境联调</h2>
       <article class="stage">
