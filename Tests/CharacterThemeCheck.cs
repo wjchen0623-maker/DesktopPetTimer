@@ -43,6 +43,7 @@ internal static class CharacterThemeCheck
         var switchPose = typeof(PetWindow).GetMethod("SetAppearance",Member);
         foreach (var pack in PetAppearance.All.Select(p => p.Character).Distinct())
         {
+            CheckReminderLines(pack);
             switchPose.Invoke(pet,new object[]{pack.Appearances[0]});
             menu.IsOpen = true;
             Pump();
@@ -143,6 +144,47 @@ internal static class CharacterThemeCheck
             Math.Abs(gray.Accent.R-gray.Accent.B) <= 25,"同 ID 更新与灰阶回退");
         Console.WriteLine("PASS 无主题角色包、灰阶角色、同 ID 更新、既有控件实时刷新");
         thought.Close(); reminder.Close();
+    }
+
+    static void CheckReminderLines(PetCharacterPack pack)
+    {
+        var voice = pack.Reminders.voice;
+        if (voice == null || voice.variants == null) return;
+        var picker = new ReminderLinePicker();
+        var start = new DateTime(2026,12,3,15,0,0);
+        var evt = new ReminderEvent { Title = "核对记录{start}", LocalStart = start, LocalEnd = start.AddHours(1),
+            Level = ReminderLevel.RepeatWithAsk, AskTiming = ReminderAskTiming.BeforeStart };
+        var when = new DateTimeOffset(start, TimeSpan.Zero);
+        foreach (var entry in voice.variants)
+        {
+            string key = entry.Key;
+            if (key == "reminder") continue;
+            var rendered = new HashSet<string>();
+            for (int i=0; i<entry.Value.Length; i++)
+            {
+                string text;
+                if (key == "upcoming" || key == "followUp")
+                {
+                    var hint = new ReminderChatHint { Title = evt.Title, LocalStart = start, LocalEnd = evt.LocalEnd,
+                        EventId = "fixture-" + i, Historical = key == "followUp" };
+                    text = voice.Greeting(hint, picker);
+                }
+                else
+                {
+                    var kind = key == "snooze" ? ReminderOccurrenceKind.Snooze :
+                        (key == "ask" || key == "beforeStart") ? ReminderOccurrenceKind.Ask : ReminderOccurrenceKind.Reminder;
+                    evt.AskTiming = key == "ask" ? ReminderAskTiming.AtEnd : ReminderAskTiming.BeforeStart;
+                    var now = when.AddMinutes(key == "starting" ? 0 : key == "ongoing" ? 20 :
+                        (key == "ended" || key == "ask") ? 60 : -30);
+                    var card = ReminderSchedule.Build(evt, kind, now.AddTicks(i), 0, 0, now, TimeZoneInfo.Utc);
+                    text = voice.Message(card, picker);
+                    Require(ReminderVoice.Scene(card) == key && text == voice.Message(card, picker), "实际场景与重绘一致 " + key);
+                }
+                Require(text.Contains(evt.Title) && rendered.Add(text), pack.name + " 台词轮换及标题原文 " + key);
+            }
+        }
+        Console.WriteLine("PASS " + pack.name + " 日程台词 " + voice.variants.Count + " 个场景，共 " +
+            voice.variants.Values.Sum(lines => lines.Length) + " 句");
     }
 
     static void CheckFireflyRoom(PetWindow pet, CharacterStyle style, string preview)
