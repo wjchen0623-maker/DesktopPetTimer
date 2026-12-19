@@ -344,6 +344,8 @@ internal static class ReminderDialogCheck
             bubble.Close();
             dialog.Close();
             CheckQuietEditor(pet, folder);
+            Require(remove(overnight.Id),"清理普通日程");
+            CheckCycles(pet,events);
         }
         finally
         {
@@ -354,6 +356,82 @@ internal static class ReminderDialogCheck
 
     [DllImport("user32.dll")]
     private static extern bool PostMessage(IntPtr window, uint message, IntPtr key, IntPtr flags);
+
+    private static void CheckCycles(PetWindow pet, List<ReminderEvent> events)
+    {
+        Invoke(pet,"OpenReminders"); Pump(80);
+        var dialog = (ReminderDialog)Get(pet,"reminderDialog");
+        var store = (ReminderStore)Get(pet,"reminderStore");
+        var title = (TextBox)Get(dialog,"title");
+        var date = (ReminderDateTimeInput)Get(dialog,"dateText");
+        var unit = (ComboBox)Get(dialog,"cycleUnit");
+        var scope = (ComboBox)Get(dialog,"cycleScope");
+        var every = (TextBox)Get(dialog,"cycleEvery");
+        var count = (TextBox)Get(dialog,"cycleCount");
+        var preview = (TextBlock)Get(dialog,"cyclePreview");
+        DateTime day = new DateTime(DateTime.Today.Year + 1,1,31);
+        title.Text = "整理月末观测记录";
+        date.Text = day.ToString("yyyy-MM-dd");
+        ((ReminderDateTimeInput)Get(dialog,"start")).Text = "19:30";
+        ((ReminderDateTimeInput)Get(dialog,"end")).Text = "20:30";
+        unit.SelectedIndex = 3;
+        every.Text = "0";
+        Click(dialog,"保存事件");
+        Require(events.Count == 0 && ((TextBlock)Get(dialog,"error")).Text.Contains("重复间隔"),"拒绝无效周期");
+        every.Text = "1";
+        count.Text = "5";
+        ((ComboBox)Get(dialog,"level")).SelectedIndex = 0;
+        Require(preview.Text.Contains(day.AddMonths(1).ToString("yyyy/MM/dd")) && preview.Text.Contains("03/31"),"短月预览");
+        foreach (var look in PetAppearance.All.GroupBy(a=>a.Character.id).Select(g=>g.First()))
+        {
+            Invoke(pet,"SetAppearance",look); Pump(55);
+            Require(dialog.Icon == CharacterTheme.Current.Style.Portrait && unit.SelectedIndex == 3 &&
+                title.Text == "整理月末观测记录" && preview.IsVisible && preview.Text.Contains("03/31") &&
+                ((FrameworkElement)Get(dialog,"cycleRow")).ActualWidth >= ((FrameworkElement)Get(dialog,"cycleRow")).DesiredSize.Width,
+                "周期表单和草稿跟随 " + look.Character.id);
+        }
+        Require(!((TextBlock)Get(dialog,"error")).IsVisible, "修正周期后清除过期错误");
+        Render(dialog,"cycle-month.png");
+        dialog.Activate(); count.Focus(); Enter(dialog); Pump(80);
+        var first = store.Load().Single();
+        Require(first.Recurrence.Total == 5 && unit.SelectedIndex == 0 && !preview.IsVisible,"回车保存并重置周期");
+        Click(dialog,"编辑");
+        Require(scope.SelectedIndex == 0 && !unit.IsVisible,"默认仅本次");
+        title.Text = "提前整理本月记录";
+        date.Text = day.AddDays(-1).ToString("yyyy-MM-dd");
+        Click(dialog,"保存事件");
+        Require(events.Count == 2 && events[0].Recurrence.Closed && events[1].LocalStart.Date == day.AddMonths(1)
+            && events[1].Title == first.Title, "单次改期不移动后续");
+        Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate {
+            Click(dialog.OwnedWindows.Cast<Window>().Single(win=>win.IsVisible),"跳过本次");
+        }));
+        Click(dialog,"跳过"); Pump(80);
+        Require(events.Single().Recurrence.Number == 2 && store.ReadHistory().Single().Outcome == "已跳过","跳过并独立归档");
+        Click(dialog,"编辑"); scope.SelectedIndex = 1; Pump(80);
+        Require(count.Text == "4" && preview.Text.Contains("03/31"),"短月修改保持月末");
+        Render(dialog,"cycle-scope.png");
+        unit.SelectedIndex = 2;
+        every.Text = "2";
+        Click(dialog,"保存事件");
+        Require(pet.SkipReminder(events.Single().Id) == null && events.Single().LocalStart.Date == day.AddMonths(1).AddDays(14)
+            && events.Single().Recurrence.Number == 3, "本次及以后按双周重排");
+        dialog.RefreshList();
+        Click(dialog,"编辑"); scope.SelectedIndex = 1;
+        unit.SelectedIndex = 0;
+        Click(dialog,"保存事件");
+        Require(store.Load().Single().Recurrence == null && store.ReadHistory().Count == 2,"停止重复不清历史");
+        Require(pet.DeleteReminder(events.Single().Id),"移除本次");
+        var sample = first.Clone();
+        sample.Id = Guid.NewGuid().ToString("N");
+        string error;
+        Require(pet.SaveReminder(sample,out error), "新建后续删除样本");
+        var change = sample.Clone();
+        change.Recurrence.Closed = true;
+        Require(pet.SaveReminder(change,out error) && events.Count == 2 &&
+            pet.DeleteReminder(change.Id) && !events.Any() && store.ReadHistory().Count == 2, "删除本次及以后");
+        dialog.Close();
+        Console.WriteLine("PASS 周期预览、跨角色保留草稿、回车、编辑范围、跳过、停止与删除");
+    }
 
     private static void CheckQuietEditor(PetWindow pet, string folder)
     {

@@ -12,7 +12,7 @@ internal sealed partial class ReminderStore
         entry.Event = ReminderRecord.FromEvent(evt);
         if (entry.Event.Recurrence != null) entry.Event.Recurrence.Closed = true;
         entry.Outcome = evt.Status == ReminderStatus.Done ? "已完成" :
-            evt.Status == ReminderStatus.Cancelled ? "已取消" : "完成情况未确认";
+            evt.Status == ReminderStatus.Cancelled ? (evt.Recurrence == null ? "已取消" : "已跳过") : "完成情况未确认";
     }
 
     // 下一次可能在本次结束前就需要提前提醒或询问。

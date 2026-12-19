@@ -40,7 +40,7 @@ internal sealed partial class ReminderDialog
         var filters = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0,8,0,0) };
         historyPeriod = new ComboBox { ItemsSource = new[] { "全部日期", "今天", "近 7 天", "近 30 天", "本月", "今年" },
             SelectedIndex = 0, Margin = new Thickness(0,0,4,0), FontSize = 13 };
-        historyResult = new ComboBox { ItemsSource = new[] { "全部结果", "未确认", "已完成", "未完成", "已取消", "可恢复提醒" },
+        historyResult = new ComboBox { ItemsSource = new[] { "全部结果", "未确认", "已完成", "未完成", "已取消", "可恢复提醒", "已跳过" },
             SelectedIndex = 0, Margin = new Thickness(4,0,0,0), FontSize = 13 };
         System.Windows.Automation.AutomationProperties.SetName(historyPeriod, "历史日期范围");
         System.Windows.Automation.AutomationProperties.SetName(historyResult, "完成情况");

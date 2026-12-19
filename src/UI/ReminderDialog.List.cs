@@ -125,6 +125,7 @@ internal sealed partial class ReminderDialog
             editingId = null;
             cancelEdit.Visibility = Visibility.Collapsed;
             editorHeading.Text = "新建事件";
+            LoadRecurrence(null);
             ShowError("原日程已移出近期列表。调整时间后可以另存为新日程。");
         }
         listPanel.Children.Clear();
@@ -207,7 +208,8 @@ internal sealed partial class ReminderDialog
         });
         text.Children.Add(new TextBlock
         {
-            Text = evt.RangeText() + " · " + evt.LevelText() + " · " + evt.StatusText(DateTime.Now),
+            Text = evt.RangeText() + " · " + evt.LevelText() + " · " + evt.StatusText(DateTime.Now) +
+                (evt.Recurrence == null ? "" : "\n" + evt.Recurrence.Label),
             Foreground = (Brush)FindResource("Muted"),
             FontSize = 12, TextWrapping = TextWrapping.Wrap
         });
@@ -232,12 +234,27 @@ internal sealed partial class ReminderDialog
         var remove = new Button { Content = "删除", Padding = new Thickness(8, 3, 8, 3), FontSize = 11, Margin = new Thickness(6, 0, 0, 0) };
         remove.Click += delegate
         {
-            if (!DialogTheme.Message(this, "日程提醒", "删除“" + evt.Title + "”？之后的提醒都会取消。", "删除")) return;
+            string prompt = evt.Recurrence == null ? "删除“" + evt.Title + "”？之后的提醒都会取消。" :
+                "删除“" + evt.Title + "”本次及以后的日程？已有历史记录将保留。只取消本次可选择「跳过」。";
+            if (!DialogTheme.Message(allWindow ?? this, "日程提醒", prompt, "删除")) return;
             if (!delete(evt.Id)) { ShowError("删除未能写入本地文件，请检查配置目录权限。"); return; }
             if (editingId == evt.Id) ResetEditor(DateTime.Now);
             RefreshList();
         };
         buttons.Children.Add(edit);
+        if (evt.Recurrence != null && skipCycle != null)
+        {
+            var skip = new Button { Content = "跳过", ToolTip = "只跳过本次，后续照常提醒",
+                Padding = remove.Padding, FontSize = remove.FontSize, Margin = remove.Margin };
+            skip.Click += delegate {
+                if (!DialogTheme.Message(allWindow ?? this,"日程提醒","跳过“" + evt.Title + "”的本次安排？本次将归入历史，其他日期不受影响。","跳过本次")) return;
+                string reason = skipCycle(evt.Id);
+                if (reason != null) { ShowError(reason); return; }
+                if (editingId == evt.Id) ResetEditor(DateTime.Now);
+                RefreshList();
+            };
+            buttons.Children.Add(skip);
+        }
         buttons.Children.Add(remove);
     }
 

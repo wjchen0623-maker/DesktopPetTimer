@@ -54,7 +54,8 @@ internal sealed partial class ReminderDialog : Window
         int visibleCount = DefaultVisibleCount, Func<int, bool> saveVisibleCount = null,
         Func<List<ReminderStore.HistoryEntry>> readHistory = null, Func<string, string> restore = null,
         Func<ReminderQuietHours> getQuiet = null, Func<ReminderQuietHours, string> saveQuiet = null,
-        Action preview = null, Func<ReminderStore.HistoryEntry,string,string> recordResult = null)
+        Action preview = null, Func<ReminderStore.HistoryEntry,string,string> recordResult = null,
+        Func<string,string> skipCycle = null)
     {
         this.events = events ?? new List<ReminderEvent>();
         this.save = save;
@@ -62,6 +63,7 @@ internal sealed partial class ReminderDialog : Window
         this.readHistory = readHistory;
         this.restore = restore;
         this.recordResult = recordResult;
+        this.skipCycle = skipCycle;
         this.getQuiet = getQuiet;
         this.saveQuiet = saveQuiet;
         this.now = now;
@@ -142,6 +144,7 @@ internal sealed partial class ReminderDialog : Window
         timeColumn.Children.Add(timeInputs);
         dateRow.Children.Add(timeColumn);
         form.Children.Add(dateRow);
+        AddRecurrence(form);
 
         form.Children.Add(Caption("提醒档位", ""));
         level = new ComboBox { Margin = new Thickness(0, 4, 0, 8) };
@@ -481,6 +484,7 @@ internal sealed partial class ReminderDialog : Window
         else remind.Text = evt.LocalRemindAt.ToString("H:mm", CultureInfo.CurrentCulture);
         level.SelectedIndex = (int)evt.Level - 1;
         SetIntervals(evt.LeadMinutes, evt.RepeatMinutes);
+        LoadRecurrence(evt);
         askLead.Text = evt.AskLeadMinutes.ToString(CultureInfo.InvariantCulture);
         ask.SelectedIndex = evt.AskTiming == ReminderAskTiming.BeforeStart ? 2 : evt.AskTiming == ReminderAskTiming.AtStart ? 1 : 0;
         error.Visibility = Visibility.Collapsed;
@@ -503,6 +507,7 @@ internal sealed partial class ReminderDialog : Window
         CopyStartToReminder();
         level.SelectedIndex = 1;
         SetIntervals(120, 30);
+        LoadRecurrence(null);
         askLead.Text = "30";
         ask.SelectedIndex = 0;
         error.Visibility = Visibility.Collapsed;
@@ -584,7 +589,8 @@ internal sealed partial class ReminderDialog : Window
             existing.LocalRemindAt.TimeOfDay == remindTime)
             evt.LocalRemindAt = existing.LocalRemindAt;
         string failure;
-        if (!save(evt, out failure)) { ShowError(failure); return; }
+        failure = ApplyRecurrence(evt,existing);
+        if (failure != null || !save(evt, out failure)) { ShowError(failure); return; }
         RefreshList();
         ResetEditor(DateTime.Now);
     }

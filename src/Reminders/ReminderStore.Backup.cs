@@ -73,7 +73,8 @@ internal sealed partial class ReminderStore
             if (item.Event.Recurrence != null && (doc.Version < 2 || !item.Event.Recurrence.Closed))
                 throw new IOException("历史日程不能继续生成新日程。");
             bool valid = item.Event.Status == (int)ReminderStatus.Done ? item.Outcome == "已完成" :
-                item.Event.Status == (int)ReminderStatus.Cancelled ? item.Outcome == "已取消" :
+                item.Event.Status == (int)ReminderStatus.Cancelled ? item.Outcome == "已取消" ||
+                    (item.Event.Recurrence != null && item.Outcome == "已跳过") :
                 item.Outcome == "完成情况未确认" || item.Outcome == "未完成";
             if (!valid) throw new IOException("备份中的完成情况无效。");
         }
@@ -106,7 +107,7 @@ internal sealed partial class ReminderStore
                 {
                     if (record.Recurrence != null) record.Recurrence.Closed = true;
                     history.Add(new HistoryEntry { Event = record, ArchivedUtcTicks = now.UtcTicks,
-                        Outcome = item.Status == ReminderStatus.Done ? "已完成" : "已取消" });
+                        Outcome = item.Status == ReminderStatus.Done ? "已完成" : item.Recurrence == null ? "已取消" : "已跳过" });
                 }
             }
             if (doc.Active.Any(evt => evt.Recurrence != null) || history.Any(row => row.Event.Recurrence != null))

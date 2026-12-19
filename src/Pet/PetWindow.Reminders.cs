@@ -302,7 +302,7 @@ internal sealed partial class PetWindow
                 if (!reminderStore.SaveQuietHours(hours, reminderEvents)) return reminderStore.SaveError;
                 CheckReminders();
                 return null;
-            }, OpenReminderPreview, RecordReminderResult)
+            }, OpenReminderPreview, RecordReminderResult, SkipReminder)
         {
             Owner = this,
             Topmost = Topmost
@@ -387,6 +387,7 @@ internal sealed partial class PetWindow
         evt.UpdatedUtcTicks = DateTimeOffset.UtcNow.UtcTicks;
         if (previous != null) evt.CreatedUtcTicks = previous.CreatedUtcTicks;
         if (evt.CreatedUtcTicks == 0) evt.CreatedUtcTicks = evt.UpdatedUtcTicks;
+        var original = new List<ReminderEvent>(reminderEvents);
         if (previous == null)
         {
             if (reminderEvents.Count >= ReminderStore.MaxEvents) { error = "最多保存 " + ReminderStore.MaxEvents + " 条日程。"; return false; }
@@ -413,10 +414,16 @@ internal sealed partial class PetWindow
                 evt.Status = ReminderStatus.Pending;
             }
             reminderEvents[index] = evt;
+            if (previous.Recurrence != null)
+            {
+                error = EditCycle(previous,evt);
+                if (error != null) { reminderEvents[index] = previous; return false; }
+            }
         }
         if (!PersistReminders())
         {
-            if (previous == null) reminderEvents.Remove(evt); else reminderEvents[index] = previous;
+            reminderEvents.Clear();
+            reminderEvents.AddRange(original);
             error = "保存失败。" + reminderStore.SaveError;
             return false;
         }
@@ -431,26 +438,73 @@ internal sealed partial class PetWindow
             }
             else EndReminder();
         }
+        if (reminderOccurrence != null && !reminderEvents.Contains(reminderOccurrence.Event)) EndReminder();
         if (reminderBubble != null || reminderBadge != null) RefreshQueueView(DateTimeOffset.UtcNow);
         if (settingsDialog != null) settingsDialog.RefreshReminderSummary();
         return true;
     }
 
-    /// <summary>取消并移除一条事件；旧的提醒点随即失效。</summary>
+    private static bool LaterInCycle(ReminderEvent item, ReminderEvent current)
+    {
+        return current.Recurrence != null && item.Recurrence != null && item.Recurrence.Key == current.Recurrence.Key &&
+            item.Recurrence.Number > current.Recurrence.Number && item.IsCurrent(DateTimeOffset.UtcNow,TimeZoneInfo.Local);
+    }
+
+    private string EditCycle(ReminderEvent previous, ReminderEvent edit)
+    {
+        // “仅本次”保留原日历，后续还未生成时先保存原规则的下一次。
+        if (edit.Recurrence != null && edit.Recurrence.Closed)
+        {
+            var next = previous.Recurrence.Next(previous);
+            if (next != null)
+            {
+                if (reminderEvents.Count >= ReminderStore.MaxEvents) return "日程已满，请先腾出一项再单独修改本次。";
+                reminderEvents.Add(next);
+            }
+        }
+        else reminderEvents.RemoveAll(item => LaterInCycle(item,previous));
+        return null;
+    }
+
+    internal string SkipReminder(string id)
+    {
+        int index = reminderEvents.FindIndex(item => item.Id == id);
+        var now = DateTimeOffset.UtcNow;
+        if (index < 0 || reminderEvents[index].Recurrence == null || !reminderEvents[index].IsCurrent(now,TimeZoneInfo.Local))
+            return "该次日程已结束或已移除。";
+        var previous = reminderEvents[index];
+        var skipped = previous.Clone();
+        ReminderSchedule.Cancel(skipped,now);
+        reminderEvents[index] = skipped;
+        if (!reminderStore.ArchiveEnded(reminderEvents,reminderOccurrence == null ? null : reminderOccurrence.Event,
+            now,TimeZoneInfo.Local,reminderQueue))
+        {
+            reminderEvents[index] = previous;
+            return "跳过失败。" + reminderStore.SaveError;
+        }
+        if (reminderOccurrence != null && reminderOccurrence.Event == previous) EndReminder();
+        if (settingsDialog != null) settingsDialog.RefreshReminderSummary();
+        Dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(CheckReminders));
+        return null;
+    }
+
+    /// <summary>移除本次及后续日程。已经结束的记录保留。</summary>
     internal bool DeleteReminder(string id)
     {
         int index = reminderEvents.FindIndex(item => item.Id == id);
         if (index < 0) return false;
         ReminderEvent removed = reminderEvents[index];
-        reminderEvents.RemoveAt(index);
+        var original = new List<ReminderEvent>(reminderEvents);
+        reminderEvents.RemoveAll(item => item == removed || LaterInCycle(item,removed));
         if (PersistReminders())
         {
-            if (reminderOccurrence != null && reminderOccurrence.Event.Id == id) EndReminder();
+            if (reminderOccurrence != null && !reminderEvents.Contains(reminderOccurrence.Event)) EndReminder();
             else if (reminderBubble != null || reminderBadge != null) RefreshQueueView(DateTimeOffset.UtcNow);
             if (settingsDialog != null) settingsDialog.RefreshReminderSummary();
             return true;
         }
-        reminderEvents.Insert(index, removed);
+        reminderEvents.Clear();
+        reminderEvents.AddRange(original);
         return false;
     }
 
