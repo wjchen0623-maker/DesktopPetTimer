@@ -28,7 +28,8 @@ public sealed class MainActivity : Activity
     private EditText? hours, minutes, seconds;
     private Button? overlayButton, confirmButton;
     private ChatStorage? chat;
-    private CancellationTokenSource? chatRequest;
+    private ChatConversation? conversation;
+    private Action? chatChanged;
     private bool awaitingOverlayPermission;
 
     protected override void OnCreate(Bundle? savedInstanceState)
@@ -66,6 +67,7 @@ public sealed class MainActivity : Activity
         {
             awaitingOverlayPermission = false;
             if (Settings.CanDrawOverlays(this)) StartOverlay();
+            else ToastText("未开启悬浮窗权限，仍可在应用内计时和聊天。");
         }
         RefreshTimer();
         handler.Post(tick!);
@@ -81,8 +83,7 @@ public sealed class MainActivity : Activity
     protected override void OnDestroy()
     {
         handler.RemoveCallbacks(tick!);
-        chatRequest?.Cancel();
-        chatRequest = null;
+        DetachChat();
         if (preview is not null) { (preview.Parent as ViewGroup)?.RemoveView(preview); preview.Dispose(); preview = null; }
         base.OnDestroy();
     }
@@ -91,9 +92,8 @@ public sealed class MainActivity : Activity
 
     private void ShowPage(string selected)
     {
-        chatRequest?.Cancel();
-        chatRequest = null;
-        if (preview is not null) { preview.Dispose(); preview = null; }
+        DetachChat();
+        if (preview is not null) { (preview.Parent as ViewGroup)?.RemoveView(preview); preview.Dispose(); preview = null; }
         clock = timerStatus = overlayStatus = permissionStatus = null;
         overlayButton = confirmButton = null;
         page = selected == "chat" ? "chat" : "timer";
@@ -180,10 +180,15 @@ public sealed class MainActivity : Activity
         defaults.AddView(Button("清除默认", () => { Preferences.Get(this).Edit()!.Remove("default_duration")!.Apply(); if (!Countdown.Running(this)) { hours.Text = minutes.Text = seconds.Text = ""; } ToastText("默认时长已清除"); }), Weighted());
         body.AddView(defaults);
         var actions = Row();
-        actions.AddView(Button("开始／重设", () => { if (ReadDuration() is int value && value > 0) { Countdown.Start(this, value); RefreshTimer(); } else ToastText("请输入至少 1 秒的时长"); }), Weighted());
-        actions.AddView(Button("停止计时", () => { Countdown.Stop(this); RefreshTimer(); }), Weighted());
+        actions.AddView(Button("开始／重设", () =>
+        {
+            if (ReadDuration() is not int value) return;
+            if (value == 0) { ToastText("请输入至少 1 秒的时长"); return; }
+            TimerAction(() => Countdown.Start(this, value));
+        }), Weighted());
+        actions.AddView(Button("停止计时", () => TimerAction(() => Countdown.Stop(this))), Weighted());
         body.AddView(actions);
-        confirmButton = Button("收到，关闭提醒", () => { Countdown.Acknowledge(this); RefreshTimer(); }); body.AddView(confirmButton);
+        confirmButton = Button("收到，关闭提醒", () => TimerAction(() => Countdown.Acknowledge(this))); body.AddView(confirmButton);
         permissionStatus = Label("", 13, Muted); body.AddView(permissionStatus);
         var permissions = Row();
         permissions.AddView(Button("通知权限", RequestNotifications), Weighted());
@@ -191,7 +196,7 @@ public sealed class MainActivity : Activity
         Section("悬浮桌宠");
         overlayStatus = Label("", 14, Muted); body.AddView(overlayStatus);
         overlayButton = Button("开启悬浮桌宠", ToggleOverlay); body.AddView(overlayButton);
-        body.AddView(Label("桌宠可拖动。单击设置计时，双击打开聊天。时间到后单击即可确认。", 13, Muted));
+        body.AddView(Label("桌宠可拖动。单击设置计时，双击打开悬浮聊天气泡。时间到后单击即可确认。", 13, Muted));
         Section("角色小屋");
         var options = PetCatalog.All(this);
         body.AddView(Label(pose.ToString(), 14));
@@ -234,8 +239,7 @@ public sealed class MainActivity : Activity
         if (FloatingPetService.Active) { StopService(new Intent(this, typeof(FloatingPetService))); RefreshTimer(); return; }
         if (!Settings.CanDrawOverlays(this))
         {
-            awaitingOverlayPermission = true;
-            StartActivity(new Intent(Settings.ActionManageOverlayPermission, Android.Net.Uri.Parse("package:" + PackageName)));
+            awaitingOverlayPermission = OpenSettings(new Intent(Settings.ActionManageOverlayPermission, Android.Net.Uri.Parse("package:" + PackageName)));
             return;
         }
         StartOverlay();
@@ -243,22 +247,54 @@ public sealed class MainActivity : Activity
 
     private void StartOverlay()
     {
-        StartForegroundService(new Intent(this, typeof(FloatingPetService)));
-        ToastText("悬浮桌宠已开启，返回桌面即可看到");
+        try
+        {
+            StartForegroundService(new Intent(this, typeof(FloatingPetService)));
+            ToastText("悬浮桌宠已开启，返回桌面即可看到");
+        }
+        catch (Java.Lang.IllegalStateException) { ToastText("系统暂时禁止启动悬浮窗，请回到计时页重试。"); }
+        catch (Java.Lang.SecurityException) { ToastText("悬浮窗权限不可用，请检查授权。"); }
     }
 
     private void RequestNotifications()
     {
-        if (OperatingSystem.IsAndroidVersionAtLeast(33) && !Countdown.CanNotify(this))
+        var preferences = Preferences.Get(this);
+        if (OperatingSystem.IsAndroidVersionAtLeast(33) && !Countdown.HasNotificationPermission(this) &&
+            (!preferences.GetBoolean("asked_notifications", false) || ShouldShowRequestPermissionRationale(Android.Manifest.Permission.PostNotifications)))
+        {
+            preferences.Edit()!.PutBoolean("asked_notifications", true)!.Apply();
             RequestPermissions(new[] { Android.Manifest.Permission.PostNotifications }, 100);
-        else StartActivity(new Intent(Settings.ActionAppNotificationSettings).PutExtra(Settings.ExtraAppPackage, PackageName));
+        }
+        else OpenSettings(new Intent(Settings.ActionAppNotificationSettings).PutExtra(Settings.ExtraAppPackage, PackageName));
+    }
+
+    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
+    {
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != 100) return;
+        TimerAction(() => Countdown.Restore(this));
     }
 
     private void RequestExactAlarm()
     {
         if (OperatingSystem.IsAndroidVersionAtLeast(31))
-            StartActivity(new Intent(Settings.ActionRequestScheduleExactAlarm, Android.Net.Uri.Parse("package:" + PackageName)));
+            OpenSettings(new Intent(Settings.ActionRequestScheduleExactAlarm, Android.Net.Uri.Parse("package:" + PackageName)));
         else ToastText("此 Android 版本无需单独开启精确提醒权限");
+    }
+
+    private bool OpenSettings(Intent intent)
+    {
+        try { StartActivity(intent); return true; }
+        catch (ActivityNotFoundException) { ToastText("无法打开此权限页面，请在系统设置中找到甜梦桌宠。"); }
+        catch (Java.Lang.SecurityException) { ToastText("系统限制了此权限页面，请在系统设置中操作。"); }
+        return false;
+    }
+
+    private void TimerAction(Action action)
+    {
+        try { action(); }
+        catch (IOException ex) { ToastText(ex.Message); }
+        RefreshTimer();
     }
 
     private void Tick()
@@ -286,30 +322,51 @@ public sealed class MainActivity : Activity
     private void BuildChat()
     {
         var pose = PetCatalog.Current(this);
-        string role = pose.CharacterId;
+        var session = ChatSessions.For(this, pose);
+        conversation = session;
         var top = Row(); top.AddView(Label($"与{pose.Character}聊天", 20), Weighted());
         top.AddView(Button("换角色", () => PickPose(PetCatalog.All(this))));
         body!.AddView(top);
         body.AddView(Button("模型连接与人设", () => ConfigureChat(pose)));
         var transcript = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        var history = chat!.History(role);
-        foreach (var turn in history.TakeLast(40).OfType<JsonObject>())
-        {
-            AppendMessage(transcript, "你", turn["user"]?.GetValue<string>() ?? "");
-            AppendMessage(transcript, pose.Character, turn["assistant"]?.GetValue<string>() ?? "");
-        }
-        if (history.Count == 0) transcript.AddView(Label("还没有聊天记录。", 14, Muted));
         var messages = new ScrollView(this) { FillViewport = true };
         messages.AddView(transcript); body.AddView(messages, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(320)));
         var status = Label("", 14, Muted); body.AddView(status);
-        var input = Field("想和她说点什么？", chat.Draft(role), InputTypes.ClassText | InputTypes.TextFlagMultiLine, 2);
+        var input = Field("想和她说点什么？", session.Draft, InputTypes.ClassText | InputTypes.TextFlagMultiLine, 2);
         input.SetFilters(new IInputFilter[] { new InputFilterLengthFilter(4000) });
-        input.TextChanged += (_, _) => chat.SaveDraft(role, input.Text ?? "");
+        input.TextChanged += (_, _) => session.SetDraft(input.Text ?? "");
         body.AddView(input);
-        Button? send = null;
-        send = Button("发送", () => _ = SendChat(pose, input, send!, status, transcript, messages));
+        var send = Button("发送", () => { if (session.Busy) session.Cancel(); else _ = session.SendAsync(); });
         body.AddView(send);
-        messages.Post(() => messages.FullScroll(FocusSearchDirection.Down));
+        JsonArray? rendered = null;
+        chatChanged = () =>
+        {
+            if (!ReferenceEquals(rendered, session.History))
+            {
+                rendered = session.History;
+                transcript.RemoveAllViews();
+                foreach (var turn in rendered.TakeLast(40).OfType<JsonObject>())
+                {
+                    AppendMessage(transcript, "你", turn["user"]?.GetValue<string>() ?? "");
+                    AppendMessage(transcript, pose.Character, turn["assistant"]?.GetValue<string>() ?? "");
+                }
+                if (rendered.Count == 0) transcript.AddView(Label("还没有聊天记录。", 14, Muted));
+                messages.Post(() => messages.FullScroll(FocusSearchDirection.Down));
+            }
+            if (input.Text != session.Draft) input.Text = session.Draft;
+            if (input.Enabled == session.Busy) input.Enabled = !session.Busy;
+            status.Text = session.Status;
+            send.Text = session.Busy ? "取消生成" : "发送";
+        };
+        session.Changed += chatChanged;
+        chatChanged();
+    }
+
+    private void DetachChat()
+    {
+        if (conversation is not null && chatChanged is not null) conversation.Changed -= chatChanged;
+        conversation = null;
+        chatChanged = null;
     }
 
     private void AppendMessage(LinearLayout transcript, string speaker, string text)
@@ -341,41 +398,4 @@ public sealed class MainActivity : Activity
         };
     }
 
-    private async Task SendChat(PetPose pose, EditText input, Button button, TextView status, LinearLayout transcript, ScrollView messages)
-    {
-        if (chatRequest is not null)
-        {
-            var pending = chatRequest;
-            chatRequest = null;
-            pending.Cancel();
-            input.Enabled = true;
-            button.Text = "发送";
-            status.Text = "已取消，可以重新发送。";
-            return;
-        }
-        string text = (input.Text ?? "").Trim();
-        if (text.Length == 0) return;
-        using var cancellation = new CancellationTokenSource(); chatRequest = cancellation;
-        button.Text = "取消生成"; input.Enabled = false; status.Text = $"{pose.Character}正在思考…";
-        var now = DateTimeOffset.Now;
-        try
-        {
-            var history = chat!.History(pose.CharacterId);
-            var request = ChatProtocol.Messages(pose.Character, chat.Persona(pose.CharacterId), history, text, now);
-            string reply = await ChatProtocol.ReplyAsync(chat.Service, chat.Model, chat.ReadKey(), request, cancellation.Token);
-            cancellation.Token.ThrowIfCancellationRequested();
-            history.Add(new JsonObject { ["user"] = text, ["assistant"] = reply, ["time"] = now.ToUniversalTime().ToString("O") });
-            chat.SaveHistory(pose.CharacterId, history); chat.SaveDraft(pose.CharacterId, "");
-            if (chatRequest != cancellation) return;
-            if (history.Count == 1) transcript.RemoveAllViews();
-            AppendMessage(transcript, "你", text); AppendMessage(transcript, pose.Character, reply);
-            input.Text = ""; status.Text = ""; messages.Post(() => messages.FullScroll(FocusSearchDirection.Down));
-        }
-        catch (System.OperationCanceledException) { if (chatRequest == cancellation) status.Text = "已取消，可以重新发送。"; }
-        catch (Exception ex) { if (chatRequest == cancellation) status.Text = ex is InvalidOperationException ? ex.Message : "连接失败或返回格式异常，可以重试。"; }
-        finally
-        {
-            if (chatRequest == cancellation) { chatRequest = null; input.Enabled = true; button.Text = "发送"; }
-        }
-    }
 }

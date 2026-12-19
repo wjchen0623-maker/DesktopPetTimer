@@ -20,6 +20,8 @@ public sealed class FloatingPetService : Service
     private IWindowManager? windows;
     private WindowManagerLayoutParams? layout;
     private PetView? pet;
+    private OverlayChatBubble? bubble;
+    private bool bubbleRequested;
     private bool attached, moving, secondTap;
     private float startX, startY;
     private int startLeft, startTop;
@@ -60,7 +62,9 @@ public sealed class FloatingPetService : Service
         var notice = new Notification.Builder(this, "overlay").SetSmallIcon(Android.Resource.Drawable.IcLockIdleAlarm)!
             .SetContentTitle("甜梦桌宠正在悬浮")!.SetContentText("点击打开设置")!.SetOngoing(true)!
             .SetContentIntent(Countdown.OpenPanel(this, 301))!.AddAction(new Notification.Action.Builder(null, "收起桌宠", hide).Build())!.Build();
-        StartForeground(NotificationId, notice);
+        try { StartForeground(NotificationId, notice); }
+        catch (Java.Lang.SecurityException) { StopSelf(); return StartCommandResult.NotSticky; }
+        catch (Java.Lang.IllegalStateException) { StopSelf(); return StartCommandResult.NotSticky; }
         if (pet is null) CreatePet();
         SyncVisibility();
         handler.RemoveCallbacks(tick!);
@@ -87,20 +91,22 @@ public sealed class FloatingPetService : Service
         layout.Width = Preferences.Dp(this, size);
         layout.Height = Preferences.Dp(this, size * 1.5f);
         ClampPosition();
-        if (attached) windows!.UpdateViewLayout(pet, layout);
+        UpdatePetLayout();
+        SyncBubble();
     }
 
     private void SyncVisibility()
     {
         if (pet is null || layout is null) return;
-        if (!Settings.CanDrawOverlays(this)) { StopSelf(); return; }
+        if (!Settings.CanDrawOverlays(this)) { CloseBubble(); StopSelf(); return; }
         if (!panelVisible && !attached)
         {
             try { ClampPosition(); windows!.AddView(pet, layout); attached = true; }
             catch (Java.Lang.SecurityException) { StopSelf(); }
             catch (WindowManagerBadTokenException) { StopSelf(); }
         }
-        else if (panelVisible && attached) Detach();
+        else if (panelVisible && attached) { CloseBubble(); Detach(); }
+        SyncBubble();
     }
 
     private void ClampPosition()
@@ -131,7 +137,8 @@ public sealed class FloatingPetService : Service
                 handler.RemoveCallbacks(tapAction!);
                 layout.X = startLeft + (int)dx; layout.Y = startTop + (int)dy;
                 ClampPosition();
-                if (attached) windows!.UpdateViewLayout(pet!, layout);
+                UpdatePetLayout();
+                SyncBubble();
                 break;
             case MotionEventActions.Up:
                 if (moving)
@@ -139,8 +146,8 @@ public sealed class FloatingPetService : Service
                     Preferences.Get(this).Edit()!.PutInt("overlay_x", layout.X)!.PutInt("overlay_y", layout.Y)!.Apply();
                     break;
                 }
-                if (Countdown.Alerting(this)) { Countdown.Acknowledge(this); lastTap = 0; break; }
-                if (secondTap) { lastTap = 0; Open("chat"); break; }
+                if (Countdown.Alerting(this)) { Countdown.Acknowledge(this); lastTap = 0; SyncBubble(); break; }
+                if (secondTap) { lastTap = 0; ToggleBubble(); break; }
                 lastTap = SystemClock.UptimeMillis();
                 handler.PostDelayed(tapAction!, ViewConfiguration.DoubleTapTimeout);
                 break;
@@ -153,8 +160,14 @@ public sealed class FloatingPetService : Service
 
     private void Open(string panel)
     {
-        StartActivity(new Intent(this, typeof(MainActivity)).PutExtra("panel", panel)
-            .SetFlags(ActivityFlags.NewTask | ActivityFlags.ClearTop | ActivityFlags.SingleTop));
+        CloseBubble();
+        try
+        {
+            StartActivity(new Intent(this, typeof(MainActivity)).PutExtra("panel", panel)
+                .SetFlags(ActivityFlags.NewTask | ActivityFlags.ClearTop | ActivityFlags.SingleTop));
+        }
+        catch (Java.Lang.SecurityException) { }
+        catch (ActivityNotFoundException) { }
     }
 
     private void Tick()
@@ -162,20 +175,66 @@ public sealed class FloatingPetService : Service
         if (!Settings.CanDrawOverlays(this)) { StopSelf(); return; }
         Countdown.CheckExpired(this);
         pet?.RefreshCountdown();
+        SyncBubble();
         handler.PostDelayed(tick!, Countdown.Running(this) ? 250 : 1000);
+    }
+
+    private void ToggleBubble()
+    {
+        if (bubbleRequested) { CloseBubble(); return; }
+        bubbleRequested = true;
+        SyncBubble();
+    }
+
+    private void SyncBubble()
+    {
+        if (!bubbleRequested || !attached || panelVisible || Countdown.Alerting(this) || layout is null)
+        {
+            RemoveBubble();
+            return;
+        }
+        var anchor = new BubbleBounds(layout.X, layout.Y, layout.Width, layout.Height);
+        if (bubble is not null) { bubble.Follow(anchor); return; }
+        bubble = new OverlayChatBubble(this, windows!, PetCatalog.Current(this), anchor, () => Open("chat"), CloseBubble);
+        if (bubble.Show()) return;
+        CloseBubble();
+    }
+
+    private void CloseBubble()
+    {
+        bubbleRequested = false;
+        RemoveBubble();
+    }
+
+    private void RemoveBubble()
+    {
+        var previous = bubble;
+        bubble = null;
+        previous?.Dispose();
     }
 
     public override void OnConfigurationChanged(Configuration? newConfig)
     {
         base.OnConfigurationChanged(newConfig);
         ClampPosition();
-        if (attached && pet is not null) windows?.UpdateViewLayout(pet, layout!);
+        UpdatePetLayout();
+        SyncBubble();
+    }
+
+    private void UpdatePetLayout()
+    {
+        if (!attached || pet is null || layout is null) return;
+        try { windows?.UpdateViewLayout(pet, layout); }
+        catch (Java.Lang.SecurityException) { StopSelf(); }
+        catch (WindowManagerBadTokenException) { StopSelf(); }
+        catch (Java.Lang.IllegalArgumentException) { StopSelf(); }
     }
 
     private void Detach()
     {
         if (!attached || pet is null) return;
-        windows?.RemoveView(pet);
+        try { windows?.RemoveView(pet); }
+        catch (Java.Lang.IllegalArgumentException) { }
         attached = false;
     }
 
@@ -183,6 +242,7 @@ public sealed class FloatingPetService : Service
     {
         if (tapAction is not null) handler.RemoveCallbacks(tapAction);
         if (tick is not null) handler.RemoveCallbacks(tick);
+        CloseBubble();
         Detach();
         if (pet is not null) { pet.Touch -= OnPetTouch; pet.Dispose(); pet = null; }
         instance = null;

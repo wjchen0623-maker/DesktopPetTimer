@@ -63,8 +63,14 @@ internal static class ChatProtocol
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(TimeSpan.FromSeconds(60));
         HttpResponseMessage response;
-        try { response = await (client ?? Client).SendAsync(request, timeout.Token).ConfigureAwait(false); }
-        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested) { throw new InvalidOperationException("请求超时（60 秒），请重试。"); }
+        var sending = (client ?? Client).SendAsync(request, timeout.Token);
+        try { response = await sending.WaitAsync(timeout.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException)
+        {
+            _ = DisposeLateResponse(sending);
+            cancellation.ThrowIfCancellationRequested();
+            throw new InvalidOperationException("请求超时（60 秒），请重试。");
+        }
         using (response)
         {
             int code = (int)response.StatusCode;
@@ -85,5 +91,11 @@ internal static class ChatProtocol
             if (string.IsNullOrWhiteSpace(text) || text.Length > 64000) throw new InvalidOperationException("模型没有返回有效正文。");
             return text.Trim();
         }
+    }
+
+    private static async Task DisposeLateResponse(Task<HttpResponseMessage> sending)
+    {
+        try { using var late = await sending.ConfigureAwait(false); }
+        catch (Exception) { /* The request was already cancelled or reported as timed out. */ }
     }
 }

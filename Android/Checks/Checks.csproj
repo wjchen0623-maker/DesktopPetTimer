@@ -7,5 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../ChatProtocol.cs" Link="ChatProtocol.cs" />
+    <Compile Include="../CountdownState.cs" Link="CountdownState.cs" />
+    <Compile Include="../ChatConversation.cs" Link="ChatConversation.cs" />
+    <Compile Include="../BubblePlacement.cs" Link="BubblePlacement.cs" />
   </ItemGroup>
 </Project>

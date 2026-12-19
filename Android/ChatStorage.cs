@@ -8,7 +8,7 @@ using System.Text.Json.Nodes;
 
 namespace DesktopPetTimer.Mobile;
 
-internal sealed class ChatStorage(Context context)
+internal sealed class ChatStorage(Context context) : IChatConversationStore
 {
     private const string Alias = "sweetdream-chat-key-v1";
     private ISharedPreferences Settings => Preferences.Get(context);
@@ -19,18 +19,18 @@ internal sealed class ChatStorage(Context context)
     internal string Persona(string role) => Settings.GetString("persona_" + role, role == "sparxie"
         ? "你是桌宠火花（Sparxie），性格活泼、调皮但体贴，称呼用户为‘搭档’。日常聊天一至三句；认真求助时清楚回答。"
         : "以角色身份与用户自然、体贴地对话。日常简短回复，认真求助时清楚回答。")!;
-    internal string Draft(string role) => Settings.GetString("draft_" + role, "")!;
-    internal void SaveDraft(string role, string text) => Settings.Edit()!.PutString("draft_" + role, text)!.Apply();
+    public string Draft(string role) => Settings.GetString("draft_" + role, "")!;
+    public void SaveDraft(string role, string text) => Settings.Edit()!.PutString("draft_" + role, text)!.Apply();
 
-    internal JsonArray History(string role)
+    public JsonArray History(string role)
     {
         string json = Settings.GetString("history_" + role, "[]")!;
         return JsonNode.Parse(json)?.AsArray() ?? new JsonArray();
     }
 
-    internal void SaveHistory(string role, JsonArray history)
+    public void SaveCompletedTurn(string role, JsonArray history, string draft)
     {
-        if (!Settings.Edit()!.PutString("history_" + role, history.ToJsonString())!.Commit())
+        if (!Settings.Edit()!.PutString("history_" + role, history.ToJsonString())!.PutString("draft_" + role, draft)!.Commit())
             throw new IOException("聊天记录保存失败。");
     }
 

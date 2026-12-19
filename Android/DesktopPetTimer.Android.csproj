@@ -6,8 +6,8 @@
     <RootNamespace>DesktopPetTimer.Mobile</RootNamespace>
     <ApplicationId>com.sweetdream.pettimer</ApplicationId>
     <ApplicationTitle>甜梦桌宠</ApplicationTitle>
-    <ApplicationVersion>1</ApplicationVersion>
-    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>3</ApplicationVersion>
+    <ApplicationDisplayVersion>0.2.0</ApplicationDisplayVersion>
     <AndroidPackageFormats>apk</AndroidPackageFormats>
     <RuntimeIdentifiers>android-arm64;android-arm;android-x64</RuntimeIdentifiers>
     <UseCurrentRuntimeIdentifier>false</UseCurrentRuntimeIdentifier>

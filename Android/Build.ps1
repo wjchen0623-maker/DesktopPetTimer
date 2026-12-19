@@ -32,6 +32,7 @@ $apk = Get-ChildItem (Join-Path $PSScriptRoot "bin\$Configuration") -Recurse -Fi
 if (!$apk) { throw 'No signed APK was found.' }
 $dist = Join-Path $PSScriptRoot 'dist'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
-$destination = Join-Path $dist 'SweetDreamPet-0.1.0.apk'
+$version = ([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup.ApplicationDisplayVersion
+$destination = Join-Path $dist "SweetDreamPet-$version.apk"
 Copy-Item -LiteralPath $apk.FullName -Destination $destination -Force
 Get-Item -LiteralPath $destination | Select-Object FullName,Length
