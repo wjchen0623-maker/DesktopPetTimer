@@ -29,6 +29,7 @@ internal static class ReminderCheck
             AskAtStart();
             AskBeforeStart();
             QueuePriorityAndExpiry();
+            QueueBrowseAndCollect();
             QuietHours();
             ClockChanges();
             RestartDoesNotRepeat();
@@ -172,6 +173,50 @@ internal static class ReminderCheck
         Require(queue.Select(events, card, now.AddSeconds(59), Zone, null, out resumed) == card &&
             queue.Select(events, card, now.AddMinutes(1), Zone, null, out resumed) == null && !ask.Muted, "补发从实际展示起计时，超时不代为确认");
         Console.WriteLine("PASS 并发优先级、挂起删除、结束询问的回应时间");
+    }
+
+    private static void QueueBrowseAndCollect()
+    {
+        var queue = new ReminderQueue();
+        var a = EventAt(Local(2, 10, 0), Local(2, 11, 0), ReminderLevel.Repeat);
+        var b = EventAt(Local(2, 9, 30), Local(2, 11, 0), ReminderLevel.AtTime);
+        var c = EventAt(Local(2, 9, 40), Local(2, 11, 0), ReminderLevel.AtTime);
+        b.Important = true;
+        var events = new List<ReminderEvent> { a, b, c };
+        var now = At(2, 9, 45);
+        bool resumed;
+        var items = queue.Pending(events, now, Zone, null);
+        Require(items.Count == 3 && items[0].Event == b && items[1].Event == a &&
+            events.All(item => item.LastFiredUtcTicks == 0), "查看排序不消费任何提醒");
+        var card = queue.Select(events, null, now, Zone, null, out resumed);
+        ReminderSchedule.MarkShown(b, card, now);
+        card = queue.Select(events, card, now, Zone, null, out resumed, c);
+        Require(card.Event == c && !resumed && !b.Muted && a.LastFiredUtcTicks == 0, "直接跳到第三项，第二项仍待展示");
+        ReminderSchedule.MarkShown(c, card, now);
+        card = queue.Select(events, card, now, Zone, null, out resumed, b);
+        Require(resumed && card.Event == b && queue.Pending(events, now, Zone, null).Count == 3, "浏览已有卡片不重复触发");
+        queue.Fold();
+        var fresh = queue.Select(events, null, now, Zone, null, out resumed);
+        Require(!resumed && fresh.Event == a, "收起不吞掉未展示的提醒");
+        ReminderSchedule.MarkShown(a, fresh, now);
+        Require(queue.Select(events, fresh, now.AddMinutes(1), Zone, null, out resumed) == null, "满一分钟收纳");
+        var restarted = new ReminderQueue();
+        var saved = events.Select(item => RoundTrip(item)).ToList();
+        Require(restarted.Select(saved, null, now.AddMinutes(2), Zone, null, out resumed) == null &&
+            restarted.Pending(saved, now.AddMinutes(2), Zone, null).Count == 3, "冷启动只恢复收纳，不重弹");
+        var quiet = new ReminderQuietHours { Enabled = true, StartMinute = 540, EndMinute = 600 };
+        Require(restarted.Pending(saved, now.AddMinutes(2), Zone, quiet).Single().Event.Important, "免打扰隐藏普通收纳卡");
+        var repeat = restarted.Pending(saved, At(2, 10, 0), Zone, null);
+        Require(repeat.Count == 3 && repeat.Single(item => item.Event == saved[0]).Due == At(2, 10, 0), "追提醒覆盖旧卡并保持一条");
+        ReminderSchedule.Snooze(saved[0], now, 10);
+        ReminderSchedule.Acknowledge(saved[1], now);
+        ReminderSchedule.Complete(saved[2], now);
+        Require(restarted.Pending(saved, now, Zone, null).Count == 0 && saved.All(item => !RoundTrip(item).PendingCard.HasValue),
+            "三种回应清除收纳标志");
+        var legacy = ReminderStore.ReminderRecord.FromEvent(b);
+        legacy.PendingCard = 0;
+        Require(!legacy.ToEvent().PendingCard.HasValue, "旧档案不凭最后展示时刻恢复收纳卡");
+        Console.WriteLine("PASS 多事件浏览、收纳、免打扰、重启静默恢复、三种回应和旧档兼容");
     }
 
     private static void AskBeforeStart()
@@ -600,23 +645,7 @@ internal static class ReminderCheck
     /// <summary>模拟写入本地存储再读回：只保留需要的字段。</summary>
     private static ReminderEvent RoundTrip(ReminderEvent evt)
     {
-        return new ReminderEvent
-        {
-            Id = evt.Id,
-            Title = evt.Title,
-            LocalStart = evt.LocalStart,
-            LocalEnd = evt.LocalEnd,
-            Level = evt.Level,
-            LocalRemindAt = evt.LocalRemindAt,
-            LeadMinutes = evt.LeadMinutes,
-            RepeatMinutes = evt.RepeatMinutes,
-            AskTiming = evt.AskTiming,
-            Status = evt.Status,
-            Muted = evt.Muted,
-            LastFiredUtcTicks = evt.LastFiredUtcTicks,
-            LastAskUtcTicks = evt.LastAskUtcTicks,
-            SnoozeUntilUtcTicks = evt.SnoozeUntilUtcTicks
-        };
+        return ReminderStore.ReminderRecord.FromEvent(evt).ToEvent();
     }
 
     private static void Require(bool condition, string message)

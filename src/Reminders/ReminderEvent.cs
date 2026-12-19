@@ -85,6 +85,8 @@ internal sealed class ReminderEvent
     public ReminderStatus Status { get; set; }
     /// <summary>用户已点“收到”：停止本轮后续追提醒，但保留第三档的完成询问。</summary>
     public bool Muted { get; set; }
+    // 已展示但尚未回应的卡片。旧数据没有该字段时不推断、不补弹。
+    internal ReminderOccurrenceKind? PendingCard;
     /// <summary>已经展示过的最后一个提醒点（UTC ticks），用于重启后不重复。</summary>
     public long LastFiredUtcTicks { get; set; }
     /// <summary>已经展示过的完成询问点（UTC ticks）。</summary>

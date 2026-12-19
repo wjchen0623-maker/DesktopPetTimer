@@ -309,6 +309,7 @@ internal static class ReminderSchedule
     internal static void Acknowledge(ReminderEvent evt, DateTimeOffset now)
     {
         if (evt == null) return;
+        evt.PendingCard = null;
         evt.Muted = true;
         evt.SnoozeUntilUtcTicks = 0;
         evt.UpdatedUtcTicks = now.UtcTicks;
@@ -320,6 +321,7 @@ internal static class ReminderSchedule
         if (evt == null) return;
         int delay = Math.Max(1, Math.Min(MaxSnoozeMinutes, minutes <= 0 ? DefaultSnoozeMinutes : minutes));
         evt.Muted = false;
+        evt.PendingCard = null;
         evt.SnoozeUntilUtcTicks = now.AddMinutes(delay).UtcTicks;
         evt.UpdatedUtcTicks = now.UtcTicks;
     }
@@ -328,6 +330,7 @@ internal static class ReminderSchedule
     internal static void Complete(ReminderEvent evt, DateTimeOffset now)
     {
         if (evt == null) return;
+        evt.PendingCard = null;
         evt.Status = ReminderStatus.Done;
         evt.Muted = true;
         evt.SnoozeUntilUtcTicks = 0;
@@ -336,6 +339,7 @@ internal static class ReminderSchedule
 
     internal static void Restore(ReminderEvent evt, DateTimeOffset now, TimeZoneInfo zone)
     {
+        evt.PendingCard = null;
         evt.Status = ReminderStatus.Pending;
         evt.Muted = false;
         evt.LastFiredUtcTicks = now.UtcTicks;
@@ -348,6 +352,7 @@ internal static class ReminderSchedule
     internal static void Cancel(ReminderEvent evt, DateTimeOffset now)
     {
         if (evt == null) return;
+        evt.PendingCard = null;
         evt.Status = ReminderStatus.Cancelled;
         evt.SnoozeUntilUtcTicks = 0;
         evt.UpdatedUtcTicks = now.UtcTicks;
@@ -357,6 +362,7 @@ internal static class ReminderSchedule
     internal static void MarkShown(ReminderEvent evt, ReminderOccurrence occurrence, DateTimeOffset now)
     {
         if (evt == null || occurrence == null) return;
+        evt.PendingCard = occurrence.Kind;
         if (evt.SnoozeUntilUtcTicks <= now.UtcTicks) evt.SnoozeUntilUtcTicks = 0;
         if (occurrence.ReminderSlotTicks > 0 && occurrence.ReminderSlotTicks > evt.LastFiredUtcTicks)
             evt.LastFiredUtcTicks = occurrence.ReminderSlotTicks;

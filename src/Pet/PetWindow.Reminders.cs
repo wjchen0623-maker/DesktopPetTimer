@@ -74,7 +74,7 @@ internal sealed partial class PetWindow
             && !reminderEvents.Contains(reminderOccurrence.Event)) EndReminder();
         int before = reminderEvents.Count;
         long historyBefore = reminderStore.HistoryRevision;
-        reminderStore.ArchiveEnded(reminderEvents, reminderOccurrence == null ? null : reminderOccurrence.Event, now, TimeZoneInfo.Local);
+        reminderStore.ArchiveEnded(reminderEvents, reminderOccurrence == null ? null : reminderOccurrence.Event, now, TimeZoneInfo.Local, reminderQueue);
         if (reminderDialog != null)
         {
             if (before != reminderEvents.Count || historyBefore != reminderStore.HistoryRevision) reminderDialog.RefreshList();
@@ -226,6 +226,7 @@ internal sealed partial class PetWindow
         {
             evt.Status = before.Status;
             evt.Muted = before.Muted;
+            evt.PendingCard = before.PendingCard;
             evt.SnoozeUntilUtcTicks = before.SnoozeUntilUtcTicks;
             evt.UpdatedUtcTicks = before.UpdatedUtcTicks;
             reminderBubble.ShowSaveError(reminderStore.SaveError);
@@ -379,6 +380,7 @@ internal sealed partial class PetWindow
             if (previous.HasSameSchedule(evt))
             {
                 evt.Muted = previous.Muted;
+                evt.PendingCard = previous.PendingCard;
                 evt.Status = previous.Status;
                 evt.LastFiredUtcTicks = previous.LastFiredUtcTicks;
                 evt.LastAskUtcTicks = previous.LastAskUtcTicks;
@@ -388,6 +390,7 @@ internal sealed partial class PetWindow
             else
             {
                 evt.UpcomingMentioned = false;
+                evt.PendingCard = null;
                 evt.Muted = false;
                 evt.LastFiredUtcTicks = evt.LastAskUtcTicks = evt.SnoozeUntilUtcTicks = 0;
                 evt.Status = ReminderStatus.Pending;

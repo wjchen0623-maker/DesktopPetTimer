@@ -2,64 +2,111 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-/// <summary>系统只展示一张卡。未展示的提醒由调度器保留，已展示但让位的卡在内存中等待恢复。</summary>
+/// <summary>一条日程只占一个位置。浏览和收纳不等于回应，只有新展示的提醒点需要写入进度。</summary>
 internal sealed class ReminderQueue
 {
     private static readonly TimeSpan ResponseWindow = TimeSpan.FromMinutes(1);
-    private readonly List<ReminderOccurrence> interrupted = new List<ReminderOccurrence>();
+    private readonly List<ReminderEvent> interrupted = new List<ReminderEvent>();
+    // 已结束的询问、瞬时事项、补发仅保留首次出现后的一分钟，切换卡片不延长。
+    private readonly Dictionary<ReminderEvent, DateTimeOffset> terminal = new Dictionary<ReminderEvent, DateTimeOffset>();
     private DateTimeOffset displayedAt;
 
+    internal bool KeepTerminal(ReminderEvent evt, DateTimeOffset now)
+    {
+        DateTimeOffset until;
+        return evt.PendingCard.HasValue && terminal.TryGetValue(evt, out until) && now < until;
+    }
+
+    private bool Available(ReminderEvent evt, DateTimeOffset now, TimeZoneInfo zone, ReminderQuietHours quiet)
+    {
+        return evt.PendingCard.HasValue && evt.Status == ReminderStatus.Pending && evt.SnoozeUntilUtcTicks == 0 &&
+            (!evt.Muted || evt.PendingCard == ReminderOccurrenceKind.Ask) &&
+            (evt.Important || quiet == null || !quiet.Contains(now, zone)) &&
+            (evt.IsCurrent(now, zone) || KeepTerminal(evt, now));
+    }
+
+    private static ReminderOccurrence Saved(ReminderEvent evt, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        bool ask = evt.PendingCard == ReminderOccurrenceKind.Ask;
+        long slot = ask ? evt.LastAskUtcTicks : evt.LastFiredUtcTicks;
+        return ReminderSchedule.Build(evt, evt.PendingCard.Value, new DateTimeOffset(slot, TimeSpan.Zero),
+            ask ? 0 : slot, ask ? slot : 0, now, zone);
+    }
+
+    private static List<ReminderOccurrence> Ordered(IEnumerable<ReminderOccurrence> items)
+    {
+        return items.OrderByDescending(item => item.Event.Important).ThenBy(item => item.Due)
+            .ThenBy(item => item.Event.LocalStart).ThenBy(item => item.Event.Id, StringComparer.Ordinal).ToList();
+    }
+
+    // 读取列表不调用 MarkShown。新到期点覆盖同一日程的旧卡，重启后已展示的卡仅作为收纳项。
+    internal List<ReminderOccurrence> Pending(List<ReminderEvent> events, DateTimeOffset now, TimeZoneInfo zone, ReminderQuietHours quiet)
+    {
+        var entries = ReminderSchedule.Evaluate(events, now, zone, quiet).ToDictionary(item => item.Event);
+        foreach (var evt in events)
+            if (!entries.ContainsKey(evt) && Available(evt, now, zone, quiet)) entries.Add(evt, Saved(evt, now, zone));
+        return Ordered(entries.Values);
+    }
+
     internal ReminderOccurrence Select(List<ReminderEvent> events, ReminderOccurrence current, DateTimeOffset now,
-        TimeZoneInfo zone, ReminderQuietHours quiet, out bool resumed)
+        TimeZoneInfo zone, ReminderQuietHours quiet, out bool resumed, ReminderEvent requested = null)
     {
         resumed = false;
-        bool silent = quiet != null && quiet.Contains(now, zone);
-        interrupted.RemoveAll(item => !item.Event.IsCurrent(now, zone) || !events.Contains(item.Event) ||
-            (silent && !item.Event.Important) || item.Event.SnoozeUntilUtcTicks > now.UtcTicks);
-        var due = ReminderSchedule.Evaluate(events, now, zone, quiet)
-            .OrderByDescending(item => item.Event.Important).ThenBy(item => item.Due).ToList();
+        foreach (var evt in terminal.Keys.Where(evt => !events.Contains(evt) || !KeepTerminal(evt, now)).ToArray())
+            terminal.Remove(evt);
+        interrupted.RemoveAll(evt => !events.Contains(evt) || !Available(evt, now, zone, quiet));
+        var due = Ordered(ReminderSchedule.Evaluate(events, now, zone, quiet));
         ReminderOccurrence next = null;
-        if (current != null)
+        if (requested != null)
+        {
+            // 只接受当前版本的事件。已删除、改期或过期的列表按钮不会转而打开另一条。
+            if (!events.Contains(requested) || (current != null && requested == current.Event)) return current;
+            next = due.FirstOrDefault(item => item.Event == requested);
+            if (next == null)
+            {
+                if (!Available(requested, now, zone, quiet)) return current;
+                next = Saved(requested, now, zone);
+                resumed = true;
+            }
+        }
+        else if (current != null && events.Contains(current.Event) && Available(current.Event, now, zone, quiet))
         {
             if (now < displayedAt) displayedAt = now;
             bool elapsed = now - displayedAt >= ResponseWindow;
-            DateTimeOffset end = ReminderSchedule.ToUtc(current.Event.LocalEnd, zone);
-            // 正常显示中的旧卡到点收起。结束询问、瞬时事项和补发从实际出现起留出回应时间。
-            bool expired = now >= end && (displayedAt < end || elapsed);
             var other = due.FirstOrDefault(item => item.Event != current.Event);
-            if (other != null && (expired || elapsed || (other.Event.Important && !current.Event.Important)))
-            {
-                if (!expired && now < end && !due.Any(item => item.Event == current.Event))
-                    interrupted.Add(current);
-                next = other;
-            }
+            if (other != null && (elapsed || (other.Event.Important && !current.Event.Important))) next = other;
             else
             {
                 next = due.FirstOrDefault(item => item.Event == current.Event);
-                if (next == null && !expired) return current;
+                if (next == null && !elapsed) return current;
+                if (next == null) { Fold(); return null; }
             }
         }
-        if (next == null) next = due.FirstOrDefault();
-        if (next != null)
+        else next = due.FirstOrDefault();
+
+        if (next == null && interrupted.Count > 0)
         {
-            interrupted.RemoveAll(item => item.Event == next.Event);
-        }
-        else if (interrupted.Count > 0)
-        {
-            var previous = interrupted.OrderByDescending(item => item.Event.Important).First();
-            interrupted.Remove(previous);
-            next = ReminderSchedule.Refresh(previous, now, zone);
+            next = Saved(interrupted.OrderByDescending(evt => evt.Important).First(), now, zone);
             resumed = true;
         }
-        if (next != null) displayedAt = now;
+        if (next == null) return null;
+        if (current != null && current.Event != next.Event && Available(current.Event, now, zone, quiet) &&
+            !due.Any(item => item.Event == current.Event) && !interrupted.Contains(current.Event))
+            interrupted.Add(current.Event);
+        interrupted.Remove(next.Event);
+        if (!resumed && !next.Event.IsCurrent(now, zone)) terminal[next.Event] = now + ResponseWindow;
+        displayedAt = now;
         return next;
     }
 
+    // 不自动重放已经浏览过的卡片。尚未展示的到期点仍由正常调度接管。
+    internal void Fold() { interrupted.Clear(); }
+
     internal void OnEdit(ReminderEvent previous, ReminderEvent replacement)
     {
-        var item = interrupted.Find(candidate => candidate.Event == previous);
-        if (item == null) return;
-        if (previous.HasSameSchedule(replacement)) item.Event = replacement;
-        else interrupted.Remove(item);
+        int index = interrupted.IndexOf(previous);
+        if (index < 0) return;
+        if (previous.HasSameSchedule(replacement)) interrupted[index] = replacement;
+        else interrupted.RemoveAt(index);
     }
 }

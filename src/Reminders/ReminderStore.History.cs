@@ -106,7 +106,8 @@ internal sealed partial class ReminderStore
     }
 
     // 在同一写锁内先更新历史，再精简活动文件。中断后可按稳定 ID 重试。
-    internal bool ArchiveEnded(List<ReminderEvent> events, ReminderEvent showing, DateTimeOffset now, TimeZoneInfo zone)
+    internal bool ArchiveEnded(List<ReminderEvent> events, ReminderEvent showing, DateTimeOffset now, TimeZoneInfo zone,
+        ReminderQueue queue = null)
     {
         var ended = events.Where(evt => !evt.IsCurrent(now, zone)).ToList();
         if (ended.Count == 0)
@@ -124,7 +125,8 @@ internal sealed partial class ReminderStore
             if (!archivedProgress.TryGetValue(evt.Id, out version) || version != evt.UpdatedUtcTicks) changed.Add(evt);
             bool laterAlert = evt.Status == ReminderStatus.Pending && (evt.SnoozeUntilUtcTicks > now.UtcTicks ||
                 (!evt.Muted && evt.Level == ReminderLevel.AtTime && ReminderSchedule.ToUtc(evt.LocalRemindAt, zone) > now));
-            if (evt != showing && !laterAlert && !due.Contains(evt)) retired.Add(evt);
+            if (evt != showing && !laterAlert && !due.Contains(evt) && (queue == null || !queue.KeepTerminal(evt, now)))
+                retired.Add(evt);
         }
         if (changed.Count == 0 && retired.Count == 0) return true;
         foreach (var evt in retired) if (!changed.Contains(evt)) changed.Add(evt);

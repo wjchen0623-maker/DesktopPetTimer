@@ -248,6 +248,7 @@ internal sealed partial class ReminderStore
         public int Lead { get; set; }
         public int Repeat { get; set; }
         public bool Muted { get; set; }
+        public int PendingCard { get; set; }
         public long LastFired { get; set; }
         public long LastAsk { get; set; }
         public long Snooze { get; set; }
@@ -274,6 +275,7 @@ internal sealed partial class ReminderStore
                 Lead = evt.LeadMinutes,
                 Repeat = evt.RepeatMinutes,
                 Muted = evt.Muted,
+                PendingCard = evt.PendingCard.HasValue ? (int)evt.PendingCard.Value + 1 : 0,
                 LastFired = evt.LastFiredUtcTicks,
                 LastAsk = evt.LastAskUtcTicks,
                 Snooze = evt.SnoozeUntilUtcTicks,
@@ -315,6 +317,9 @@ internal sealed partial class ReminderStore
                 CreatedUtcTicks = Created,
                 UpdatedUtcTicks = Updated
             };
+            long pendingSlot = PendingCard == (int)ReminderOccurrenceKind.Ask + 1 ? LastAsk : LastFired;
+            if (PendingCard >= 1 && PendingCard <= 3 && pendingSlot > 0 && pendingSlot <= DateTime.MaxValue.Ticks)
+                evt.PendingCard = (ReminderOccurrenceKind)(PendingCard - 1);
             evt.Level = Level == 1 ? ReminderLevel.AtTime : Level == 2 ? ReminderLevel.Repeat :
                 Level == 3 ? ReminderLevel.RepeatWithAsk : ReminderLevel.AtTime;
             evt.Status = Status == 1 ? ReminderStatus.Done : Status == 2 ? ReminderStatus.Cancelled : ReminderStatus.Pending;
