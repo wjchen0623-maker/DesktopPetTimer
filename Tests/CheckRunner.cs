@@ -2,6 +2,9 @@ using System;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 
 internal static partial class CheckRunner
 {
@@ -46,6 +49,18 @@ internal static partial class CheckRunner
             WriteException(error);
             return 1;
         }
+    }
+
+    internal static void Wheel(TextBox box, int delta)
+    {
+        var focus = Keyboard.FocusedElement;
+        box.ApplyTemplate();
+        var host = (UIElement)box.Template.FindName("PART_ContentHost", box);
+        var e = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, delta)
+            { RoutedEvent = Mouse.PreviewMouseWheelEvent };
+        host.RaiseEvent(e);
+        if (!e.Handled || Keyboard.FocusedElement != focus)
+            throw new InvalidOperationException("Wheel must stay in the hovered field without moving keyboard focus.");
     }
 
     private static void WriteException(Exception error)

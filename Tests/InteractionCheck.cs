@@ -579,6 +579,10 @@ internal static class InteractionCheck
             Require(field.Text == "12", "Step " + names[i]);
             Arrow(field, Key.Down);
             Require(field.Text == "11", "Reverse step " + names[i]);
+            CheckRunner.Wheel(field, 120);
+            Require(field.Text == "12", "Wheel matches up arrow for " + names[i]);
+            CheckRunner.Wheel(field, -120);
+            Require(field.Text == "11", "Wheel matches down arrow for " + names[i]);
             field.Text = original;
             if (fields.Length > 1) Arrow(field, Key.Right);
         }
@@ -643,6 +647,13 @@ internal static class InteractionCheck
         var fallback = Descendants(window).OfType<ScrollViewer>().Single(v => Equals(v.Tag, ChatSettingsPage.Proactive));
         var save = Descendants(window).OfType<Button>().Single(b => Equals(b.Content, "保存设置"));
         Point before = save.TranslatePoint(new Point(), window);
+        var hour = (TextBox)Get(window, "quietStart");
+        string previousHour = hour.Text;
+        hour.Text = "23";
+        CheckRunner.Wheel(hour, 120);
+        CheckRunner.Wheel(hour, -120); Pump(25);
+        Require(fallback.VerticalOffset == 0 && hour.Text == "22", "Wheel does not scroll the surrounding settings page");
+        hour.Text = previousHour;
         fallback.ScrollToEnd(); Pump(25);
         Require(fallback.VerticalOffset > 0 && save.TranslatePoint(new Point(), window) == before,
             "Unusually small work areas retain a reachable footer and scrollable fallback");

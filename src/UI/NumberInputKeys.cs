@@ -35,17 +35,38 @@ internal static class NumberInputKeys
 
     internal static void Step(TextBox field, Func<int> minimum, Func<int> maximum, Action changed = null)
     {
-        field.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
+        Step(field, amount =>
         {
-            if (Keyboard.Modifiers != ModifierKeys.None || field.IsReadOnly || (e.Key != Key.Up && e.Key != Key.Down)) return;
             int value, min = minimum(), max = maximum();
             int.TryParse(field.Text, out value);
             value = Math.Max(0, Math.Min(max, value));
-            value = Math.Max(min, Math.Min(max, value + (e.Key == Key.Up ? 1 : -1)));
+            value = Math.Max(min, Math.Min(max, value + amount));
             field.Text = value.ToString(CultureInfo.InvariantCulture);
-            field.SelectAll();
             if (changed != null) changed();
+        });
+    }
+
+    internal static void Step(TextBox field, Action<int> adjust)
+    {
+        int remainder = 0;
+        field.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
+        {
+            if (Keyboard.Modifiers != ModifierKeys.None || field.IsReadOnly || (e.Key != Key.Up && e.Key != Key.Down)) return;
+            remainder = 0;
+            adjust(e.Key == Key.Up ? 1 : -1);
+            field.SelectAll();
             e.Handled = true;
+        };
+        field.MouseLeave += delegate { remainder = 0; };
+        field.PreviewMouseWheel += delegate(object sender, MouseWheelEventArgs e)
+        {
+            if (field.IsReadOnly || !field.IsEnabled || Keyboard.Modifiers != ModifierKeys.None) return;
+            // Consume partial turns and boundary hits too, before the surrounding page can scroll.
+            e.Handled = true;
+            int amount = WheelInput.Steps(e.Delta, ref remainder);
+            if (amount == 0) return;
+            adjust(amount);
+            if (field.IsKeyboardFocused) field.SelectAll();
         };
     }
 }

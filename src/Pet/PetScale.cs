@@ -10,11 +10,7 @@ internal static class PetScale
 
     internal static int WheelChange(int delta, ref int remainder)
     {
-        if (Math.Sign(remainder) != Math.Sign(delta)) remainder = 0;
-        remainder += delta;
-        int steps = remainder / 120;
-        remainder %= 120;
-        return steps * Step;
+        return WheelInput.Steps(delta, ref remainder) * Step;
     }
 
     internal static int Normalize(double percent)

@@ -49,7 +49,7 @@ internal sealed class ReminderDateTimeInput : Border
             {
                 if (!box.IsKeyboardFocused) { box.Focus(); e.Handled = true; }
             };
-            box.PreviewKeyDown += delegate(object sender, KeyEventArgs e) { OnKey(index, e); };
+            NumberInputKeys.Step(box, amount => Adjust(index, amount));
             box.PreviewTextInput += delegate(object sender, TextCompositionEventArgs e)
             {
                 e.Handled = true;
@@ -101,20 +101,38 @@ internal sealed class ReminderDateTimeInput : Border
         NumberInputKeys.Connect(fields.SelectMany(field => field.parts).Concat(offsets).ToArray());
     }
 
-    private void OnKey(int index, KeyEventArgs e)
+    private void Adjust(int index, int amount)
     {
-        if (Keyboard.Modifiers != ModifierKeys.None) return;
-        var box = parts[index];
-        if (!date && (e.Key == Key.Up || e.Key == Key.Down))
+        if (date)
         {
-            int current;
-            int.TryParse(box.Text, out current);
-            int range = index == 0 ? 24 : 60;
-            current = (Math.Min(current, range - 1) + (e.Key == Key.Up ? 1 : range - 1)) % range;
-            box.Text = current.ToString("00", CultureInfo.InvariantCulture);
-            if (parts[1 - index].Text.Length == 0) parts[1 - index].Text = "00";
-            box.SelectAll();
-            e.Handled = true;
+            int year, month, day;
+            int.TryParse(parts[0].Text, out year);
+            int.TryParse(parts[1].Text, out month);
+            int.TryParse(parts[2].Text, out day);
+            if (index == 0)
+            {
+                year = Math.Max(1, Math.Min(9999, (year == 0 ? DateTime.Today.Year : year) + amount));
+                parts[0].Text = year.ToString("0000", CultureInfo.InvariantCulture);
+            }
+            if (index == 1)
+            {
+                month = Math.Max(1, Math.Min(12, month + amount));
+                parts[1].Text = month.ToString("00", CultureInfo.InvariantCulture);
+            }
+            int last = year >= 1 && year <= 9999 && month >= 1 && month <= 12 ? DateTime.DaysInMonth(year, month) : 31;
+            if (index == 2 || day > last)
+            {
+                day = Math.Max(1, Math.Min(last, day + (index == 2 ? amount : 0)));
+                parts[2].Text = day.ToString("00", CultureInfo.InvariantCulture);
+            }
+            return;
         }
+
+        int current;
+        int.TryParse(parts[index].Text, out current);
+        int range = index == 0 ? 24 : 60;
+        current = (Math.Min(current, range - 1) + amount % range + range) % range;
+        parts[index].Text = current.ToString("00", CultureInfo.InvariantCulture);
+        if (parts[1 - index].Text.Length == 0) parts[1 - index].Text = "00";
     }
 }

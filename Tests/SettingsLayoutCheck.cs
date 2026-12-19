@@ -37,10 +37,10 @@ internal static class SettingsLayoutCheck
         Require(dialog.ActualWidth == 360 && dialog.ActualHeight <= 500, "Single-page timer remains compact");
         CheckLabelFits(Named<Button>(dialog, "打开日程设置"));
         var heading = Find(dialog).OfType<TextBlock>().Single(t => t.Text == "自定义时长");
-        var hint = Find(dialog).OfType<TextBlock>().Single(t => t.Text == "留空为 0 · 方向键可调整");
+        var hint = Find(dialog).OfType<TextBlock>().Single(t => t.Text.StartsWith("留空为 0") && t.Text.Contains("方向键") && t.Text.Contains("滚轮"));
         Rect h = Bounds(heading, dialog), tipBounds = Bounds(hint, dialog);
         Require(tipBounds.Left > h.Right && Math.Abs(tipBounds.Top + tipBounds.Height / 2 - h.Top - h.Height / 2) < 3 &&
-            tipBounds.Right < dialog.ActualWidth - 16, "Keyboard hint is beside the heading, fully visible");
+            tipBounds.Right < dialog.ActualWidth - 16, "Keyboard and wheel hint is beside the heading, fully visible");
         layer.SelectedIndex = 1; Pump();
         Require(!(bool)Get(pet, "alwaysOnTop") && deadline.Equals(Get(pet, "deadline")), "Timer changes layer without touching countdown");
         Require(Named<RadioButton>(dialog, "确认后停留 立即恢复").IsChecked == true, "Legacy settings use immediate return");

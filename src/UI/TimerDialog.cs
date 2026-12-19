@@ -85,7 +85,7 @@ internal sealed class TimerDialog : Window
         durationHeading.Children.Add(new TextBlock { Text = "自定义时长", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         durationHeading.Children.Add(new TextBlock
         {
-            Text = "留空为 0 · 方向键可调整",
+            Text = "留空为 0 · 方向键或滚轮调整",
             ToolTip = "← → 切换格子，↑ ↓ 加减 1；小时 0–99，分钟和秒 0–59。",
             FontSize = 11, Foreground = (Brush)FindResource("Muted"),
             Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center

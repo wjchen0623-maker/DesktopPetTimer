@@ -43,6 +43,11 @@ internal static class AnimationScheduleCheck
         var minimum = (TextBox)Get(panel, "minimum"); var maximum = (TextBox)Get(panel, "maximum");
         var status = (TextBlock)Get(panel, "status");
         Require(toggle.IsChecked == true && minimum.Text == "10" && maximum.Text == "60", "Visible defaults and animation switch");
+        CheckRunner.Wheel(minimum, 120);
+        CheckRunner.Wheel(maximum, -120);
+        Require(minimum.Text == "11" && maximum.Text == "59", "Wheel adjusts both animation intervals");
+        CheckRunner.Wheel(minimum, -120);
+        CheckRunner.Wheel(maximum, 120);
         ((Expander)Get(panel, "actionGroup")).IsExpanded = true; Pump(30);
         var choices = (StackPanel)Get(panel, "choices");
         var angry = PetAppearance.Find("portrait-angry");

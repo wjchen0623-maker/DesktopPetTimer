@@ -168,7 +168,7 @@ internal sealed partial class ReminderDialog : Window
         {
             if (!remind.IsKeyboardFocusWithin && remind.Text.Length == 0) CopyStartToReminder();
         };
-        timeInputs.ToolTip = "← → 切换输入位置，↑ ↓ 调整小时或分钟。";
+        timeInputs.ToolTip = "← → 切换输入位置，↑ ↓ 或滚轮调整小时或分钟。";
 
 
         leadRow = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
