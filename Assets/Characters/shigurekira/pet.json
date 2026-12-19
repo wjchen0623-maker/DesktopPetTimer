@@ -15,11 +15,11 @@
     {
       "id": "shigurekira-standing",
       "style": "立绘",
-      "label": "暖意浅笑 · 双手捧表",
-      "image": "ShigureKiraStandingV4.png",
-      "screen": [0.36621094, 0.37174479, 0.27148438, 0.04882813],
-      "head": [0.50781250, 0.12044271],
-      "framing": [1.029, -0.010097284]
+      "label": "平视微笑 · 双手捧表",
+      "image": "ShigureKiraUprightV5.png",
+      "screen": [0.37988281, 0.39388021, 0.24609375, 0.04361979],
+      "head": [0.50488281, 0.12044271],
+      "framing": [1.033804, -0.01149225]
     },
     {
       "id": "shigurekira-chibi-standing",

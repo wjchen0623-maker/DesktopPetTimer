@@ -15,11 +15,20 @@
     {
       "id": "keqing-standing",
       "style": "立绘",
-      "label": "从容浅笑 · 双手捧表",
-      "image": "KeqingStandingV4.png",
-      "screen": [0.35058594, 0.37695313, 0.29687500, 0.04752604],
-      "head": [0.50390625, 0.10481771],
-      "framing": [1.034, -0.015051711]
+      "label": "叉腰 · 左手托表",
+      "image": "KeqingAkimboV5.png",
+      "screen": [0.65039063, 0.24283854, 0.24609375, 0.04296875],
+      "head": [0.49414063, 0.10481771],
+      "framing": [1.044898, -0.014285754]
+    },
+    {
+      "id": "keqing-paired",
+      "style": "立绘",
+      "label": "正面 · 双手捧表",
+      "image": "KeqingCenteredV5.png",
+      "screen": [0.35253906, 0.35677083, 0.29003906, 0.04361979],
+      "head": [0.49804688, 0.10481771],
+      "framing": [1.0428, -0.014266815]
     },
     {
       "id": "keqing-chibi-standing",
