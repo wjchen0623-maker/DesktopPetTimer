@@ -39,5 +39,37 @@
         "我来核对一下，昨天的「{title}」办得怎么样了？"
       ]
     }
+  },
+  "motifs": [
+    {
+      "id": "violet-compass",
+      "label": "紫晶星标",
+      "motion": "scatter",
+      "color": "#C1A3F8",
+      "accent": "#FFF4CE",
+      "size": 26,
+      "shape": "M16,1 L19,12 29,16 19,20 16,31 13,20 3,16 13,12 Z",
+      "detail": "M16,9 L19,16 16,23 13,16 Z M23,3 L24,6 27,7 24,8 23,11 22,8 19,7 22,6 Z"
+    },
+    {
+      "id": "violet-flash",
+      "label": "霆光折线",
+      "motion": "scatter",
+      "color": "#AD8CF4",
+      "accent": "#FFF0BA",
+      "size": 29,
+      "shape": "M17,2 L7,18 14,18 10,30 26,12 18,12 24,2 Z",
+      "detail": "M18,6 L12,16 17,16 15,22 22,14 16,14 Z"
+    }
+  ],
+  "effects": {
+    "advance": "violet-compass",
+    "starting": "violet-flash",
+    "ongoing": "violet-compass",
+    "ended": "violet-compass",
+    "beforeStart": "violet-compass",
+    "ask": "violet-flash",
+    "snooze": "violet-compass",
+    "important": "violet-flash"
   }
 }

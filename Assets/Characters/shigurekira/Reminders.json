@@ -39,5 +39,37 @@
         "昨天那场「{title}」顺利吗？想和我说说吗？"
       ]
     }
+  },
+  "motifs": [
+    {
+      "id": "ice-chime",
+      "label": "霜花星光",
+      "motion": "scatter",
+      "color": "#92E3F5",
+      "accent": "#F6FAFF",
+      "size": 28,
+      "shape": "M16,1 L19,10 27,5 22,13 31,16 22,19 27,27 19,22 16,31 13,22 5,27 10,19 1,16 10,13 5,5 13,10 Z",
+      "detail": "M16,9 L21,16 16,23 11,16 Z"
+    },
+    {
+      "id": "stage-note",
+      "label": "绮彩音符",
+      "motion": "scatter",
+      "color": "#88DFF2",
+      "accent": "#FBE3F9",
+      "size": 29,
+      "shape": "M9,7 L26,3 26,22 C26,28 15,29 16,23 Q17,18 23,19 L23,10 12,13 12,26 C12,31 1,32 2,26 Q3,21 9,22 Z",
+      "detail": "M8,2 L9,4 12,5 9,6 8,9 7,6 4,5 7,4 Z"
+    }
+  ],
+  "effects": {
+    "advance": "ice-chime",
+    "starting": "stage-note",
+    "ongoing": "ice-chime",
+    "ended": "ice-chime",
+    "beforeStart": "stage-note",
+    "ask": "stage-note",
+    "snooze": "stage-note",
+    "important": "ice-chime"
   }
 }

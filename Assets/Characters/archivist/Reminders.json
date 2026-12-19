@@ -39,5 +39,15 @@
         "昨天那页还有一项「{title}」，你想从哪里接着聊？"
       ]
     }
+  },
+  "effects": {
+    "advance": "moon-bookmark",
+    "starting": "turning-pages",
+    "ongoing": "moon-bookmark",
+    "ended": "ink-feather",
+    "beforeStart": "moon-bookmark",
+    "ask": "wax-seal",
+    "snooze": "ink-feather",
+    "important": "wax-seal"
   }
 }

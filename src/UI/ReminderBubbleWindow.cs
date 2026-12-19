@@ -11,10 +11,10 @@ using System.Windows.Media.Effects;
 internal sealed partial class ReminderBubbleWindow : Window
 {
     private readonly TextBlock saveError;
-    private Button studyPause;
+    private Button studyPause, nextLine;
     private readonly TextBlock headingText, messageText, detailText;
     internal ReminderBubbleWindow(string heading, string message, string detail,
-        Action acknowledge, Action complete, Action snooze, Action<string> study = null)
+        Action acknowledge, Action complete, Action snooze, Action<string> study = null, Action<int> previewStep = null)
     {
         Title = "日程提醒";
         Width = 328;
@@ -80,7 +80,29 @@ internal sealed partial class ReminderBubbleWindow : Window
         buttons.Children.Add(accept);
         buttons.Children.Add(done);
         buttons.Children.Add(later);
-        if (study == null) content.Children.Add(buttons);
+        if (previewStep != null)
+        {
+            fold = acknowledge;
+            foldButton.Content = "关闭";
+            foldButton.ToolTip = "关闭预览";
+            foldButton.Visibility = Visibility.Visible;
+            var controls = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = buttons.Margin };
+            foreach (int step in new[] { -1, 0, 1 })
+            {
+                var button = SmallButton(step == 0 ? "换一句" : step < 0 ? "上一场景" : "下一场景");
+                if (step == 0)
+                {
+                    nextLine = button;
+                    button.SetResourceReference(StyleProperty, "PrimaryButton");
+                }
+                button.Margin = new Thickness(2,0,2,0);
+                int direction = step;
+                button.Click += delegate { previewStep(direction); };
+                controls.Children.Add(button);
+            }
+            content.Children.Add(controls);
+        }
+        else if (study == null) content.Children.Add(buttons);
         else
         {
             var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns=3, Margin=new Thickness(0,8,0,0) };
@@ -119,6 +141,13 @@ internal sealed partial class ReminderBubbleWindow : Window
         {
             if (!e.Handled && e.Key == System.Windows.Input.Key.Escape) { acknowledge(); e.Handled = true; }
         };
+    }
+
+    internal void SetPreviewOptions(bool important, bool canRotate)
+    {
+        priority.Visibility = important ? Visibility.Visible : Visibility.Collapsed;
+        nextLine.IsEnabled = canRotate;
+        nextLine.Content = canRotate ? "换一句" : "仅一句";
     }
 
     internal void SyncLayer(bool raised)

@@ -126,12 +126,17 @@ internal static class CharacterThemeCheck
         Require(chatRole.BundledPersona == "样本性格", "同一导入角色提供模型人设");
         Require(mint.Accent.G > mint.Accent.R + 45 && mint.Caption == "桌宠计时","无主题包自动取色");
         WritePack(file,System.Drawing.Color.FromArgb(70,130,180), false,
-            "{\"voice\":{\"variants\":{\"advance\":[\"导入一·{title}\",\"导入二·{title}\"]}}}");
+            "{\"voice\":{\"variants\":{\"advance\":[\"导入一·{title}\",\"导入二·{title}\"]}}," +
+            "\"motifs\":[{\"id\":\"mint-light\",\"label\":\"薄荷光\",\"motion\":\"glow\",\"color\":\"#72CCE9\"}]," +
+            "\"effects\":{\"advance\":\"mint-light\"}}");
         var custom = library.Import(file);
         switchPose.Invoke(pet,new object[]{custom.Appearances[0]});
         Pump();
         Require(Visuals(card).OfType<TextBlock>().Any(t => t.Text == "导入一·" + evt.Title) &&
             evt.LastFiredUtcTicks == fired && second.LastFiredUtcTicks == 0, "独立 Reminders.json 生效且切换不影响队列");
+        var effectField = typeof(PetWindow).GetField("displayedEffect", Member);
+        Require(((PetAlertEffect)effectField.GetValue(pet)).id == "mint-light" && custom.AlertEffects.Length == 1,
+            "外部角色的专用日程图案不写入计时器特效");
         WritePack(file,System.Drawing.Color.FromArgb(110,110,110));
         var revision = library.Import(file);
         switchPose.Invoke(pet,new object[]{revision.Appearances[0]});
@@ -140,6 +145,12 @@ internal static class CharacterThemeCheck
         Require(Visuals(card).OfType<TextBlock>().Any(t => t.Text.Contains(evt.Title) && !t.Text.Contains("样本通知")) &&
             card.Icon == gray.Portrait && evt.LastFiredUtcTicks == fired && pet.ReminderHint(true,false) == null,
             "未配置台词自动回退，原提醒与邀请进度共用");
+        Require(((PetAlertEffect)effectField.GetValue(pet)).Glow == gray.Accent, "未配置特效自动匹配当前主题");
+        WritePack(file,System.Drawing.Color.Navy,false,"{\"effects\":{\"important\":\"missing-effect\"}}");
+        bool invalid = false;
+        try { PetCharacterPack.Read(PetPackAssets.ReadArchive(File.ReadAllBytes(file)), "pet.json"); }
+        catch (InvalidDataException) { invalid = true; }
+        Require(invalid, "不能引用未定义的日程特效");
         Require(gray.Accent != mint.Accent && gray.Portrait != mint.Portrait && timer.Icon == gray.Portrait &&
             Math.Abs(gray.Accent.R-gray.Accent.B) <= 25,"同 ID 更新与灰阶回退");
         Console.WriteLine("PASS 无主题角色包、灰阶角色、同 ID 更新、既有控件实时刷新");

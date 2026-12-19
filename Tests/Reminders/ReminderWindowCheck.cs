@@ -28,6 +28,7 @@ internal static class ReminderWindowCheck
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         try
         {
+            PreviewScenesAndEffects();
             VisualQueue();
             DialogEntryAndFollow(false);
             DialogEntryAndFollow(true);
@@ -597,6 +598,100 @@ internal static class ReminderWindowCheck
             pet.Close();
             Pump(80);
         }
+    }
+
+    private static void PressButton(Window window, string label)
+    {
+        Descendants(window).OfType<Button>().Single(btn => Equals(btn.Content,label) && btn.IsVisible)
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump(90);
+    }
+
+    private static void PreviewScenesAndEffects()
+    {
+        var prefs = Path.Combine(NewFolder("role-preview"), "prefs.txt");
+        var pet = new PetWindow(prefs);
+        pet.Show();
+        Call(pet, "SavePreferences");
+        pet.Close(); Pump(80);
+        pet = new PetWindow(prefs);
+        try
+        {
+            pet.Show(); Pump(100);
+            Require(((Dictionary<string,string>)Get(pet,"selectedEffects")).Count == 0, "重启保留自动特效，不把旧版占位值当成手选");
+            Call(pet,"OpenReminders"); Pump(150);
+            var dialog = (Window)Get(pet,"reminderDialog");
+            PressButton(dialog,"预览");
+            var preview = (Window)Get(pet,"reminderPreview");
+            Require(preview != null && preview.IsVisible, "日程窗口可直接开启预览");
+            var looks = PetAppearance.All.GroupBy(look => look.Character.id).Select(group => group.First()).ToArray();
+            foreach (var look in looks)
+            {
+                Call(pet,"SetAppearance",look); Pump(100);
+                Require(preview.Icon == CharacterTheme.Current.Style.Portrait, "预览跟随角色主题 " + look.Character.id);
+                if (look.Character.id == "sparxie")
+                    Require(((PetAlertEffect)Get(pet,"displayedEffect")).id == "dream-notes", "默认角色重启后按场景切换");
+                Snapshot(preview, "preview-" + look.Character.id + ".png");
+            }
+            var keqing = looks.Single(look => look.Character.id == "keqing");
+            var kira = looks.Single(look => look.Character.id == "shigurekira");
+            Call(pet,"SetAppearance",keqing); Pump(80);
+            var first = ((TextBlock)Get(preview, "messageText")).Text;
+            PressButton(preview, "换一句");
+            Require(((TextBlock)Get(preview,"messageText")).Text != first, "同场景可预览另一句");
+            Require(((PetAlertEffect)Get(pet,"displayedEffect")).id == "violet-compass", "刻晴提前星标");
+            for (int i = 1; i <= 10; ++i)
+            {
+                PressButton(preview, "下一场景");
+                string heading = ((TextBlock)Get(preview,"headingText")).Text;
+                Require(heading.Contains((i % 10 + 1) + "/10"), "预览场景循环 " + heading);
+                if (i == 1) Require(((PetAlertEffect)Get(pet,"displayedEffect")).id == "violet-flash", "到点自动切换折线");
+                if (i == 4) Require(((ReminderOccurrence)Get(pet,"previewOccurrence")).AsksPreparation, "准备询问保持独立");
+                if (i == 7)
+                {
+                    Require(((Border)Get(preview,"priority")).IsVisible, "重要标记可见");
+                    Snapshot(preview, "preview-important.png");
+                }
+                if (i == 8 || i == 9)
+                    Require(Get(pet,"effectsWindow") == null && Get(pet,"previewHint") != null, "本地聊天示例不播放到点效果");
+            }
+            Call(pet,"SetAppearance",kira); Pump(90);
+            Require(((PetAlertEffect)Get(pet,"displayedEffect")).id == "ice-chime", "绮罗提前霜花");
+            PressButton(preview, "下一场景");
+            Require(((PetAlertEffect)Get(pet,"displayedEffect")).id == "stage-note", "到点切换音符");
+            Snapshot(preview, "preview-starting.png");
+            PressButton(preview, "上一场景");
+            PressButton(dialog, "预览");
+            Require(Get(pet,"reminderPreview") == null && Get(pet,"effectsWindow") == null, "再次点击预览关闭特效");
+            Require(!File.Exists(pet.ReminderStorePath) && ((List<ReminderEvent>)Get(pet,"reminderEvents")).Count == 0,
+                "完整预览不写入真实事件");
+            dialog.Close();
+            var now = DateTime.Now;
+            var evt = new ReminderEvent { Title = "核对数据", LocalStart = now.AddMinutes(30),
+                LocalEnd = now.AddMinutes(90), LocalRemindAt = now.AddSeconds(-5) };
+            ((List<ReminderEvent>)Get(pet,"reminderEvents")).Add(evt);
+            Call(pet,"CheckReminders"); Pump(80);
+            Require(ReminderTextOf(pet).Contains("绮罗星来报时") && ((PetAlertEffect)Get(pet,"displayedEffect")).id == "ice-chime",
+                "预览未推进实际轮换，真实气泡使用相同场景配置");
+            long fired = evt.LastFiredUtcTicks;
+            var changed = evt.Clone();
+            changed.Important = true;
+            Call(pet,"SetAppearance",keqing); Pump(80);
+            Require(SaveEvent(pet,changed) && ((PetAlertEffect)Get(pet,"displayedEffect")).id == "violet-flash" &&
+                changed.LastFiredUtcTicks == fired, "当前项改成重要只换特效，不重复消费提醒点");
+            var fly = looks.Single(look => look.Character.id == "firefly");
+            Call(pet, "SetAppearance", fly);
+            var manual = fly.Character.AlertEffects.Single(item => item.id == "wing-orbit");
+            Call(pet, "SetEffect", manual);
+            Require(ReferenceEquals(Get(pet,"displayedEffect"), manual), "手选特效优先于场景");
+            Call(pet,"AcknowledgeReminder"); Pump(80);
+            Call(pet,"SetAppearance",kira);
+            Call(pet,"PreviewEffect"); Pump(100);
+            Require(ReferenceEquals(Get(pet,"displayedEffect"),kira.Character.AlertEffects[0]), "计时器特效保持独立");
+            Call(pet,"StopAlert");
+            Console.WriteLine("PASS 角色预览十场景、静默聊天示例、专用图案、手选优先、计时独立与零写入");
+        }
+        finally { pet.Close(); Pump(80); }
     }
 
     private static void ReminderPreview()

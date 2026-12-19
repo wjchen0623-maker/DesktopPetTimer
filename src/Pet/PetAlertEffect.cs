@@ -29,6 +29,11 @@ internal sealed class PetAlertEffect
         var effects = pack.alertEffects == null
             ? new[] { new PetAlertEffect { id = "soft-glow", label = "柔和呼吸光", motion = "glow", color = "#B6CBD5" } }
             : pack.Assets.Json<PetAlertEffect[]>(pack.alertEffects);
+        return Prepare(pack, effects);
+    }
+
+    internal static PetAlertEffect[] Prepare(PetCharacterPack pack, PetAlertEffect[] effects)
+    {
         PetPackAssets.Require(effects.Length >= 1 && effects.Length <= 16, "每个角色须有 1 至 16 个提醒特效。");
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var effect in effects)

@@ -39,5 +39,15 @@
         "还记得昨天那幕「{title}」吗？后来顺利吗？"
       ]
     }
+  },
+  "effects": {
+    "advance": "sakura-curtain",
+    "starting": "gilded-fan",
+    "ongoing": "sakura-curtain",
+    "ended": "sakura-curtain",
+    "beforeStart": "fox-mask",
+    "ask": "festival-bell",
+    "snooze": "fox-mask",
+    "important": "festival-bell"
   }
 }

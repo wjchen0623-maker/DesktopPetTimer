@@ -35,7 +35,7 @@ internal sealed partial class ReminderDialog
     }
 
 
-    private void AddEventList(Panel root, int count, Func<int, bool> saveCount)
+    private void AddEventList(Panel root, int count, Func<int, bool> saveCount, Action preview)
     {
         visibleLimit = count;
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
@@ -74,6 +74,13 @@ internal sealed partial class ReminderDialog
             var quiet = new Button { Content = "免打扰", Margin = historyButton.Margin, FontSize = 12, Padding = historyButton.Padding };
             quiet.Click += delegate { EditQuietHours(); };
             navigation.Children.Add(quiet);
+        }
+        if (preview != null)
+        {
+            var button = new Button { Content = "预览", Margin = historyButton.Margin, FontSize = 12, Padding = historyButton.Padding,
+                ToolTip = "预览当前角色的台词和特效，再次点击关闭。请先处理或收起正在显示的提醒。" };
+            button.Click += delegate { preview(); };
+            navigation.Children.Add(button);
         }
         header.Children.Add(navigation);
         root.Children.Add(header);

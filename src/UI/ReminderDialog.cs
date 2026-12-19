@@ -53,7 +53,8 @@ internal sealed partial class ReminderDialog : Window
     internal ReminderDialog(IList<ReminderEvent> events, ReminderSaveHandler save, Func<string, bool> delete, DateTime now,
         int visibleCount = DefaultVisibleCount, Func<int, bool> saveVisibleCount = null,
         Func<List<ReminderStore.HistoryEntry>> readHistory = null, Func<string, string> restore = null,
-        Func<ReminderQuietHours> getQuiet = null, Func<ReminderQuietHours, string> saveQuiet = null)
+        Func<ReminderQuietHours> getQuiet = null, Func<ReminderQuietHours, string> saveQuiet = null,
+        Action preview = null)
     {
         this.events = events ?? new List<ReminderEvent>();
         this.save = save;
@@ -76,7 +77,7 @@ internal sealed partial class ReminderDialog : Window
         DialogTheme.Apply(this, root);
         Resources["EmptyInputHint"] = "";
 
-        AddEventList(root, visibleCount, saveVisibleCount);
+        AddEventList(root, visibleCount, saveVisibleCount, preview);
 
         root.Children.Add(new Border
         {

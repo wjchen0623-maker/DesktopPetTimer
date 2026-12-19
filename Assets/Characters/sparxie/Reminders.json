@@ -39,5 +39,15 @@
         "我还惦记着昨天那件「{title}」呢，搭档。顺利吗？"
       ]
     }
+  },
+  "effects": {
+    "advance": "dream-notes",
+    "starting": "stars",
+    "ongoing": "glow",
+    "ended": "glow",
+    "beforeStart": "rabbits",
+    "ask": "heart-encore",
+    "snooze": "dream-notes",
+    "important": "cards"
   }
 }

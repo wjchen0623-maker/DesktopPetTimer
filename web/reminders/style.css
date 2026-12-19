@@ -35,7 +35,8 @@ summary strong { flex:1; font-size:16px }
 summary b { font-size:13px; font-weight:500; border-radius:20px; padding:3px 11px; background:var(--tint); color:var(--ink) }
 details p,details div { margin:0 20px 13px 48px }
 details div { font-size:14px; padding:10px 14px; background:#faf6f8; border-radius:8px; margin-bottom:18px; overflow-wrap:anywhere }
-figure { margin:0 14px 18px; text-align:center }
+.previews { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:14px; margin:0 14px 18px }
+figure { margin:0; min-width:0; text-align:center }
 figure img { max-width:min(100%,328px); height:auto; cursor:zoom-in; vertical-align:middle }
 figure img[src$="badge.png"] { max-width:min(100%,144px) }
 figcaption { margin-top:6px; color:#706371; font-size:13px }

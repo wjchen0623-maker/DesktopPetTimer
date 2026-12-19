@@ -13,7 +13,7 @@
     <small id="sync" role="status">正在读取本地进度</small>
   </header>
   <section class="banner">
-    <div><small id="stage" data-preview></small><h1>日程提醒开发进度</h1><p id="note"></p></div>
+    <div><small id="stage" data-preview data-gallery></small><h1>日程提醒开发进度</h1><p id="note"></p></div>
     <div class="meter"><span id="count"></span> 项已完成<progress aria-label="问题修复进度" id="bar" max="5" value="0"></progress></div>
   </section>
   <div class="columns">
@@ -50,7 +50,7 @@ window.showProgress = data => {
   const stage = data.history.length + 1;
   byId("stage").textContent = "阶段 " + number(stage) + "　·　" + data.stage;
   byId("roadmap").style.counterReset = "stage " + stage;
-  const render = (items, phase) => items.map(([title, description, state, result, preview], i) => {
+  const render = (items, phase) => items.map(([title, description, state, result, ...previews], i) => {
     const row = document.createElement("details");
     row.id = "phase-" + phase + "-item-" + i;
     row.open = byId(row.id)?.open ?? (state === "处理中");
@@ -59,8 +59,9 @@ window.showProgress = data => {
     const summary = document.createElement("summary");
     summary.append(node("span", number(i+1)), node("strong", title), node("b", state));
     row.append(summary, node("p", description), node("div", result));
-    if (preview) {
-      const [name, caption] = preview;
+    const album = document.createElement("section");
+    album.className = "previews";
+    for (const [name, caption] of previews) {
       const photo = new Image();
       photo.src = "./previews/" + name + ".png";
       photo.alt = caption;
@@ -71,8 +72,9 @@ window.showProgress = data => {
       link.append(photo);
       const figure = document.createElement("figure");
       figure.append(link, node("figcaption", caption + " · 点击查看原图"));
-      row.append(figure);
+      album.append(figure);
     }
+    if (previews.length) row.append(album);
     return row;
   });
   const rows = render(data.items, stage);

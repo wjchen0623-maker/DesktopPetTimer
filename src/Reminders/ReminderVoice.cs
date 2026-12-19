@@ -80,15 +80,24 @@ internal sealed class ReminderVoice
         }
     }
 
+    private string MessageKey(ReminderOccurrence item)
+    {
+        string scene = Scene(item);
+        if (Line(scene, null, 0, null) != null || scene == "ask" || scene == "beforeStart") return scene;
+        return scene == "snooze" ? PhaseKey(item.Phase) : "reminder";
+    }
+
+    internal bool HasAlternatives(ReminderOccurrence item, ReminderChatHint hint)
+    {
+        string key = hint == null ? MessageKey(item) : hint.Historical ? "followUp" : "upcoming";
+        string[] lines;
+        return variants != null && variants.TryGetValue(key, out lines) && lines.Length > 1;
+    }
+
     internal string Message(ReminderOccurrence item, ReminderLinePicker picker = null)
     {
         var evt = item.Event;
-        string scene = Scene(item);
-        string template = Line(scene, evt.Id, item.Due.UtcTicks, picker);
-        if (template == null && scene == "snooze")
-            template = Line(PhaseKey(item.Phase), evt.Id, item.Due.UtcTicks, picker);
-        else if (template == null && scene != "ask" && scene != "beforeStart")
-            template = Line("reminder", evt.Id, item.Due.UtcTicks, picker);
+        string template = Line(MessageKey(item), evt.Id, item.Due.UtcTicks, picker);
         return Format(template, evt.Title, evt.LocalStart, evt.LocalEnd) ?? item.Message;
     }
 

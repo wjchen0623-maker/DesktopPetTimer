@@ -98,6 +98,7 @@ internal sealed partial class PetWindow
                 {
                     reminderOccurrence = refreshed;
                     reminderBubble.SetText(refreshed.Heading, ReminderMessage(refreshed), refreshed.Detail, false);
+                    RefreshReminderEffect();
                 }
             }
             if (reminderBubble != null || reminderBadge != null || reminderEvents.Exists(item => item.PendingCard.HasValue))
@@ -126,7 +127,7 @@ internal sealed partial class PetWindow
         reminderShowing = true;
         RestoreForAlert();
         if (!browsing && !resumed) StartReminderVisuals();
-        else if (effectsWindow == null) StartVisuals();
+        else RefreshReminderEffect();
         if (reminderBubble == null)
         {
             ReminderBubbleWindow bubble = null;
@@ -156,6 +157,29 @@ internal sealed partial class PetWindow
         if (retainFocus) reminderBubble.RestoreNavigationFocus();
     }
 
+    // 倒计时和主动选择的角色特效优先。日程场景只影响本次展示，不覆盖角色偏好。
+    private PetAlertEffect ResolveVisualEffect()
+    {
+        var fallback = CurrentAlertEffect;
+        if (alerting || previewing || (!reminderShowing && !reminderPreviewing)) return fallback;
+        if (reminderPreviewing && previewHint != null) return null;
+        var role = appearance.Character;
+        string selected;
+        if (role.AlertEffects.Length > 1 && selectedEffects.TryGetValue(role.id, out selected) && selected == fallback.id)
+            return fallback;
+        var item = reminderPreviewing ? previewOccurrence : reminderOccurrence;
+        var result = role.Reminders.Effect(item, fallback);
+        if (item != null && !ReminderStore.Study(item.Event) && result == fallback && role.alertEffects == null)
+            return role.Reminders.ThemeGlow(role, CharacterTheme.Current.Style.Accent);
+        return result;
+    }
+
+    private void RefreshReminderEffect()
+    {
+        if (!alerting && !previewing && (reminderShowing || reminderPreviewing) && displayedEffect != ResolveVisualEffect())
+            StartVisuals();
+    }
+
     private string ReminderMessage(ReminderOccurrence occurrence)
     {
         if (ReminderStore.Study(occurrence.Event)) return occurrence.Message;
@@ -167,8 +191,8 @@ internal sealed partial class PetWindow
     {
         if (reminderBubble != null && reminderOccurrence != null)
             reminderBubble.SetText(reminderOccurrence.Heading, ReminderMessage(reminderOccurrence), reminderOccurrence.Detail);
-        if (reminderPreview != null && previewOccurrence != null)
-            reminderPreview.SetText("日程提醒（预览）", ReminderMessage(previewOccurrence), "开发预览，不写入日程。");
+        if (reminderPreview != null && previewOccurrence != null) RefreshPreviewText();
+        RefreshReminderEffect();
     }
 
     /// <summary>把提醒气泡放到角色头顶上方；顶部放不下时改到身体下方。</summary>
@@ -186,44 +210,6 @@ internal sealed partial class PetWindow
         window.Top = Math.Max(work.Top + 8, Math.Min(y, work.Bottom - height - 8));
     }
 
-    /// <summary>开发预览：用当前特效和气泡样式模拟一次提醒，不保存、不修改真实日程。</summary>
-    private void OpenReminderPreview()
-    {
-        if (alerting || previewing || reminderShowing) return;
-        if (reminderPreviewing) { StartReminderVisuals(); return; }
-        CloseThoughtPreview();
-        CancelIdleAnimation();
-        CancelClickGesture();
-        CloseReminderBadge();
-        reminderPreviewing = true;
-        RestoreForAlert();
-        StartReminderVisuals();
-        DateTimeOffset now = DateTimeOffset.Now;
-        var sample = new ReminderEvent { Title = "整理实验记录", LocalStart = now.LocalDateTime.AddMinutes(30), LocalEnd = now.LocalDateTime.AddMinutes(90) };
-        previewOccurrence = ReminderSchedule.Build(sample, ReminderOccurrenceKind.Reminder, now, 0, 0, now, TimeZoneInfo.Local);
-        var bubble = new ReminderBubbleWindow("日程提醒（预览）", ReminderMessage(previewOccurrence),
-            "开发预览：不会保存，也不会真正提醒。", CloseReminderPreview, CloseReminderPreview, CloseReminderPreview)
-        { Owner = this, Topmost = true };
-        bubble.Closed += delegate { if (reminderPreview == bubble) { reminderPreview = null; CloseReminderPreview(); } };
-        reminderPreview = bubble;
-        PositionBubbleWindow(bubble);
-        bubble.Show();
-        PositionBubbleWindow(bubble);
-        ApplyLayer(true);
-    }
-
-    private void CloseReminderPreview()
-    {
-        if (!reminderPreviewing && reminderPreview == null) return;
-        ReminderBubbleWindow bubble = reminderPreview;
-        reminderPreview = null;
-        previewOccurrence = null;
-        reminderPreviewing = false;
-        if (bubble != null) bubble.Close();
-        StopReminderVisuals();
-        ApplyLayer();
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(CheckReminders));
-    }
 
     private void AcknowledgeReminder() { RespondToReminder(ReminderSchedule.Acknowledge); }
     private void CompleteReminder() { RespondToReminder(ReminderSchedule.Complete); }
@@ -316,7 +302,7 @@ internal sealed partial class PetWindow
                 if (!reminderStore.SaveQuietHours(hours, reminderEvents)) return reminderStore.SaveError;
                 CheckReminders();
                 return null;
-            })
+            }, OpenReminderPreview)
         {
             Owner = this,
             Topmost = Topmost

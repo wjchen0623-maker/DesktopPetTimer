@@ -78,16 +78,20 @@ internal sealed partial class PetWindow
         tray.ShowBalloonTip(10000, "甜梦计时 · 时间到", "计时已结束。点击桌宠或此通知即可确认。", Forms.ToolTipIcon.Info);
     }
 
+    private PetAlertEffect displayedEffect;
+
     private void StartVisuals()
     {
         CloseThoughtPreview();
         CancelIdleAnimation();
         StopVisuals();
+        var effect = ResolveVisualEffect();
+        if (effect == null) return;
         glowSprite.Source = appearance.Image;
         glowSprite.Width = sprite.Width; glowSprite.Height = sprite.Height;
         Canvas.SetLeft(glowSprite, Canvas.GetLeft(sprite)); Canvas.SetTop(glowSprite, Canvas.GetTop(sprite));
         glowSprite.Visibility = Visibility.Visible;
-        var effect = CurrentAlertEffect;
+        displayedEffect = effect;
         glow.Color = effect.Glow;
         flash.Background = effect.Dial;
         var pulse = new DoubleAnimation(0.15, 0.95, TimeSpan.FromMilliseconds(800))
@@ -108,6 +112,7 @@ internal sealed partial class PetWindow
 
     private void StopVisuals()
     {
+        displayedEffect = null;
         flash.BeginAnimation(OpacityProperty, null);
         glow.BeginAnimation(DropShadowEffect.OpacityProperty, null);
         glowSprite.Visibility = Visibility.Hidden;
@@ -144,6 +149,7 @@ internal sealed partial class PetWindow
         RefreshEffectPickers();
         SavePreferences();
         if (AlertRaised) StartVisuals();
+        if (reminderPreview != null) RefreshPreviewText();
     }
 
     private void PreviewEffect()
@@ -171,6 +177,7 @@ internal sealed partial class PetWindow
         previewing = false;
         previewTimer.Stop();
         if (!reminderShowing && !reminderPreviewing) StopVisuals();
+        else RefreshReminderEffect();
         ApplyLayer();
         if (wasAlerting) tray.Text = "甜梦计时 · 双击设置";
         if (wasAlerting && chat != null) chat.SetAlertActive(false);

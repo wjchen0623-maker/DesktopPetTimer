@@ -39,5 +39,15 @@
         "还记得昨天的「{title}」吗？后来怎么样了？"
       ]
     }
+  },
+  "effects": {
+    "advance": "firefly-rise",
+    "starting": "wing-orbit",
+    "ongoing": "firefly-rise",
+    "ended": "firefly-rise",
+    "beforeStart": "star-compass",
+    "ask": "prism-flare",
+    "snooze": "firefly-rise",
+    "important": "star-compass"
   }
 }

@@ -21,7 +21,8 @@ internal sealed partial class PetWindow
             if (values.Length > 1 && bool.TryParse(values[1], out parsed)) playSound = parsed;
             if (values.Length > 2) appearance = characters.Find(values[2]);
             int effectValue;
-            if (values.Length > 3 && int.TryParse(values[3], out effectValue) &&
+            // 新版按角色保存，旧数字槽的占位 0 并不代表用户选过固定特效。
+            if (values.Length <= 14 && values.Length > 3 && int.TryParse(values[3], out effectValue) &&
                 effectValue >= 0 && effectValue < legacyEffects.Length)
                 selectedEffects["sparxie"] = legacyEffects[effectValue];
             if (values.Length > 14) ReadRoleChoices(values[14], selectedEffects);
