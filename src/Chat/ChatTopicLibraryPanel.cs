@@ -24,34 +24,35 @@ internal sealed class ChatTopicLibraryPanel : StackPanel
     internal ChatTopicLibraryPanel(ChatTopicLibrary library, Window owner)
     {
         this.library = library;
-        var columns = ChatSettingsWindow.Columns(2, 290);
-        Children.Add(columns);
-        var options = new StackPanel { Margin = new Thickness(0, 4, 12, 0) };
-        var editor = new StackPanel { Margin = new Thickness(8, 0, 0, 0) };
-        columns.Children.Add(options);
-        columns.Children.Add(editor);
         var manual = new StackPanel();
         var feeds = new StackPanel();
-        var sections = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
-        var manualTab = ChatUi.Button("手动录入", delegate {});
-        var feedTab = ChatUi.Button("RSS / Atom 订阅", delegate {});
-        Action<bool> select = delegate(bool showFeeds)
+        var options = new StackPanel();
+        var sourcePicker = new StackPanel();
+        var sections = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = new Thickness(0, 0, 0, 6) };
+        Children.Add(sections);
+        Children.Add(sourcePicker);
+        var pages = new[] { manual, feeds, options };
+        var labels = new[] { "手动录入", "RSS / Atom 订阅", "来源与授权" };
+        Action<StackPanel> select = delegate(StackPanel current)
         {
-            feeds.Visibility = showFeeds ? Visibility.Visible : Visibility.Collapsed;
-            manual.Visibility = showFeeds ? Visibility.Collapsed : Visibility.Visible;
-            var active = showFeeds ? feedTab : manualTab;
-            var inactive = showFeeds ? manualTab : feedTab;
-            active.SetResourceReference(StyleProperty, "PrimaryButton");
-            inactive.ClearValue(StyleProperty);
+            sourcePicker.Visibility = current == manual ? Visibility.Collapsed : Visibility.Visible;
+            foreach (Button tab in sections.Children)
+            {
+                var page = (StackPanel)tab.Tag;
+                page.Visibility = page == current ? Visibility.Visible : Visibility.Collapsed;
+                if (page == current) tab.SetResourceReference(StyleProperty, "PrimaryButton");
+                else tab.ClearValue(StyleProperty);
+            }
         };
-        manualTab.Click += delegate { select(false); };
-        feedTab.Click += delegate { select(true); };
-        sections.Children.Add(manualTab);
-        sections.Children.Add(feedTab);
-        editor.Children.Add(sections);
-        editor.Children.Add(manual);
-        editor.Children.Add(feeds);
-        select(false);
+        for (int i = 0; i < pages.Length; i++)
+        {
+            var page = pages[i];
+            var tab = ChatUi.Button(labels[i], delegate { select(page); });
+            tab.Tag = page;
+            sections.Children.Add(tab);
+            Children.Add(page);
+        }
+        select(manual);
         enabled = new CheckBox { Content = "使用生活话题素材" };
         external = new CheckBox { Content = "允许将摘录发送给配置的非本机模型" };
         sourceEnabled = new CheckBox { Content = "启用手动录入来源" };
@@ -67,9 +68,10 @@ internal sealed class ChatTopicLibraryPanel : StackPanel
         var saveOptions = ChatUi.Button("保存素材使用设置", SaveOptions);
         saveOptions.HorizontalAlignment = HorizontalAlignment.Left;
         options.Children.Add(saveOptions);
-        options.Children.Add(ChatUi.Hint("外部素材与订阅来源"));
         importedSources = new ComboBox { DisplayMemberPath = "DisplayName" };
-        options.Children.Add(importedSources);
+        AutomationProperties.SetName(importedSources, "外部素材与订阅来源");
+        AddRow(sourcePicker, "当前来源", importedSources);
+        sourcePicker.Margin = new Thickness(0, 0, 0, 6);
         var sources = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         sources.Children.Add(ChatUi.Button("导入 JSON 素材包", delegate
         {
@@ -110,6 +112,7 @@ internal sealed class ChatTopicLibraryPanel : StackPanel
         actions.Children.Add(remove);
         manual.Children.Add(actions);
         feedback = ChatUi.Hint("");
+        feedback.Margin = new Thickness(0, 4, 0, 0);
         Children.Add(feedback);
         entries.SelectionChanged += delegate { ShowEntry(); };
         importedSources.SelectionChanged += delegate
@@ -195,7 +198,7 @@ internal sealed class ChatTopicLibraryPanel : StackPanel
     private static void AddRow(Panel panel, string label, Control field)
     {
         var row = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
-        row.Children.Add(new TextBlock { Text = label, FontSize = 12, Width = 66, VerticalAlignment = VerticalAlignment.Center,
+        row.Children.Add(new TextBlock { Text = label, FontSize = 12, Width = 102, VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap });
         row.Children.Add(field);
         panel.Children.Add(row);

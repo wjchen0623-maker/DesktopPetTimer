@@ -559,6 +559,9 @@ internal static class InteractionCheck
 
     static void CheckVisibleSettings(ChatSettingsWindow window)
     {
+        Console.WriteLine("Chat settings size " + window.ActualWidth + " x " + window.ActualHeight);
+        Require(Math.Abs(window.ActualWidth - Math.Min(500, window.MaxWidth)) <= 1 &&
+            Math.Abs(window.ActualHeight - Math.Min(610, window.MaxHeight)) <= 1, "Portrait dimensions with DPI rounding");
         var tabs = (ChatSettingsTabs)Get(window, "tabs");
         foreach (ChatSettingsPage id in Enum.GetValues(typeof(ChatSettingsPage)))
         {
@@ -569,6 +572,15 @@ internal static class InteractionCheck
             Require(page.ScrollableHeight == 0 && page.ComputedVerticalScrollBarVisibility != Visibility.Visible,
                 "All controls fit the " + id + " page without vertical scrolling");
         }
+        tabs.Select(ChatSettingsPage.Proactive); Pump(35);
+        var proactive = Descendants(window).OfType<ScrollViewer>().Single(v => Equals(v.Tag, ChatSettingsPage.Proactive));
+        foreach (var label in new[] { "话题素材库", "来源与授权", "RSS / Atom 订阅", "手动录入", "返回主动搭话" })
+        {
+            var control = Descendants(window).OfType<Button>().Single(b => b.IsVisible && Equals(b.Content, label));
+            control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(40);
+            Require(proactive.ScrollableHeight == 0, "Library fits after " + label);
+            if (label == "来源与授权") SaveImage(window, "chat-library-options.png");
+        }
         double height = window.Height;
         window.Height = 544;
         var models = (ComboBox)Get(window, "availableModels");
@@ -577,7 +589,8 @@ internal static class InteractionCheck
         {
             tabs.Select(id); Pump(35);
             var page = Descendants(window).OfType<ScrollViewer>().Single(v => Equals(v.Tag, id));
-            Require(page.ScrollableHeight == 0, "Compact height fits " + id + " even with fetched models");
+            Require(page.ScrollableHeight == 0, "Compact height fits " + id + " even with fetched models: " +
+                page.ExtentHeight + "/" + page.ViewportHeight);
         }
         models.Visibility = Visibility.Collapsed;
         window.Height = 430; Pump(35);

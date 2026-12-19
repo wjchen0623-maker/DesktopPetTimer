@@ -36,8 +36,8 @@ internal sealed class ChatSettingsWindow : Window
         activeSession = session;
         this.modelClient = modelClient;
         Title = "聊天设置 · " + session.Character.Name;
-        Width = 680;
-        Height = 578;
+        Width = 500;
+        Height = 610;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var layout = new DockPanel { Margin = new Thickness(18, 10, 18, 12) };
@@ -95,18 +95,19 @@ internal sealed class ChatSettingsWindow : Window
         AddHeading(connection, "模型服务 · 全局");
         address = Field("接口地址", settings.ServiceUrl);
         Row(connection, "接口地址", address);
-        connection.Children.Add(ChatUi.Hint("兼容 Chat Completions，可填服务商的 /v1 地址或完整的 …/chat/completions 地址。"));
+        connection.Children.Add(ChatUi.Hint("可填服务商的 /v1 地址或完整的 …/chat/completions 地址。"));
         key = new PasswordBox { Password = settings.ApiKey ?? "", Height = 40, MaxLength = 4096 };
         System.Windows.Automation.AutomationProperties.SetName(key, "API Key");
         Row(connection, "API Key", key);
         modelName = Field("模型名称", settings.Model);
         fetch = ChatUi.Button("获取模型列表", delegate { RunConnection(false); });
         test = ChatUi.Button("测试对话", delegate { RunConnection(true); });
-        Row(connection, "模型名称", modelName, fetch, test);
+        Row(connection, "模型名称", modelName);
+        test.ToolTip = "向接口发送一条简短的测试请求。";
+        Row(connection, null, ChatUi.Hint("也可手动填写模型名称。"), fetch, test);
         availableModels = new ComboBox { Visibility = Visibility.Collapsed, Margin = new Thickness(90, 6, 0, 0) };
         availableModels.SelectionChanged += delegate { if (availableModels.SelectedItem != null) modelName.Text = (string)availableModels.SelectedItem; };
         connection.Children.Add(availableModels);
-        connection.Children.Add(ChatUi.Hint("也可手动填写模型名称。测试对话会向接口发送一条简短请求。"));
         timeout = Field("请求超时（秒）", settings.TimeoutSeconds.ToString());
         timeout.MaxLength = 3;
         timeout.Width = 88;
@@ -115,7 +116,7 @@ internal sealed class ChatSettingsWindow : Window
         streamReplies = new CheckBox { Content = "流式回复（接口需支持 SSE）", IsChecked = settings.StreamReplies };
         Row(connection, "超时（秒）", timeout, streamReplies);
         Divider(connection);
-        connection.Children.Add(ChatUi.Hint("本次输入、人设、近期记录及电脑时间和时区会发送到配置的接口。聊天记录保存在本机，密钥由当前 Windows 用户加密保存。"));
+        connection.Children.Add(ChatUi.Hint("接口会收到输入、人设、近期记录及电脑时间和时区。聊天记录保存在本机，密钥由当前 Windows 用户加密保存。"));
 
         var reset = ChatUi.Button("恢复默认人设", delegate { persona.Text = activeSession.Character.BundledPersona; });
         AddHeading(body, "默认性格 · 当前角色", reset);
@@ -153,33 +154,35 @@ internal sealed class ChatSettingsWindow : Window
         AddHeading(library, "话题素材库", ChatUi.Button("返回主动搭话", delegate { tabs.Select(ChatSettingsPage.Proactive); }));
         library.Children.Add(libraryPanel);
         Row(proactiveOptions, null, proactiveEnabled, libraryButton);
-        proactiveOptions.Children.Add(ChatUi.Hint("空闲搭话可能消耗 API 额度，失败或取消也计入每日上限。免打扰按本地时间，起止相同即关闭。"));
-        var frequency = Columns(4, 136);
+        proactiveOptions.Children.Add(ChatUi.Hint("会消耗 API 额度，失败或取消也计次。免打扰起止相同则关闭。"));
+        var frequency = Columns(4, 102);
         proactiveInterval = AddNumber(frequency, "空闲间隔（分）", proactive.IntervalMinutes);
-        proactiveLimit = AddNumber(frequency, "每天最多请求（次）", proactive.DailyLimit);
+        proactiveLimit = AddNumber(frequency, "每日上限（次）", proactive.DailyLimit);
         quietStart = AddNumber(frequency, "免打扰开始（时）", proactive.QuietStartHour);
         quietEnd = AddNumber(frequency, "免打扰结束（时）", proactive.QuietEndHour);
+        quietStart.ToolTip = quietEnd.ToolTip = "按本地时间设置，填 0–23 时，起止相同时关闭免打扰。";
         proactiveOptions.Children.Add(frequency);
         Divider(proactiveOptions);
-        var preferences = Columns(2, 270);
+        var preferences = Columns(2, 208);
         var context = new StackPanel();
         var reminders = new StackPanel();
         preferences.Children.Add(context);
         preferences.Children.Add(reminders);
         proactiveOptions.Children.Add(preferences);
         AddHeading(context, "个性化搭话");
-        personalizedOpenings = Option(context, "结合已授权画像、记忆及搭话反馈", proactive.PersonalizedOpenings);
-        adaptiveTiming = Option(context, "参考本机近 28 天的聊天时段安排搭话", proactive.AdaptiveTiming);
-        recentOpenings = Option(context, "参考本会话最近两轮普通聊天", proactive.UseRecentConversationForOpenings);
+        personalizedOpenings = Option(context, "参考已授权画像、记忆与反馈", proactive.PersonalizedOpenings);
+        adaptiveTiming = Option(context, "按近 28 天聊天时段搭话", proactive.AdaptiveTiming);
+        recentOpenings = Option(context, "参考本会话最近两轮聊天", proactive.UseRecentConversationForOpenings);
         AddHeading(reminders, "日程话题");
         reminderTopics = Option(reminders, "允许聊天提到临近的日程", settings.ReminderTopics);
         reminderTopics.ToolTip = "在事件临近且未确认时邀请你聊聊这件事。";
         System.Windows.Automation.AutomationProperties.SetName(reminderTopics, "允许聊天提到日程");
-        historyTopics = Option(reminders, "回访昨天结束、完成情况未确认的日程", settings.ReminderHistoryTopics);
-        modelGreetings = Option(reminders, "允许模型为单独授权的日程生成问候", settings.ReminderModelGreetings);
+        historyTopics = Option(reminders, "回访昨天未确认完成的日程", settings.ReminderHistoryTopics);
+        modelGreetings = Option(reminders, "为已授权日程生成 AI 问候", settings.ReminderModelGreetings);
+        modelGreetings.ToolTip = "只有单独授权的日程才会发送到模型接口以生成问候。";
         Divider(proactiveOptions);
         AddHeading(proactiveOptions, "话题偏好");
-        var topics = Columns(3, 162);
+        var topics = Columns(3, 140);
         foreach (var topic in ChatTopic.All)
         {
             var choice = Option(topics, topic.Label, proactive.Topics.Contains(topic.Id));
@@ -206,7 +209,7 @@ internal sealed class ChatSettingsWindow : Window
         panel.Children.Add(line);
     }
 
-    internal static UniformGrid Columns(int count, double minimum)
+    private static UniformGrid Columns(int count, double minimum)
     {
         var grid = new UniformGrid { Columns = count };
         grid.SizeChanged += delegate { grid.Columns = Math.Max(1, Math.Min(count, (int)(grid.ActualWidth / minimum))); };
@@ -215,7 +218,9 @@ internal sealed class ChatSettingsWindow : Window
 
     private static CheckBox Option(Panel parent, string label, bool value)
     {
-        var option = new CheckBox { Content = label, IsChecked = value, FontSize = 13, Margin = new Thickness(0, 3, 4, 3) };
+        var option = new CheckBox { Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap },
+            IsChecked = value, FontSize = 13, Margin = new Thickness(0, 3, 4, 3) };
+        System.Windows.Automation.AutomationProperties.SetName(option, label);
         parent.Children.Add(option);
         return option;
     }

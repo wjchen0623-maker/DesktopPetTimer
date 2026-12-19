@@ -141,16 +141,35 @@ internal static class AlertCheck
         Call(pet, "PreviewEffect"); Click(sprite); Pump(100);
         CheckAcknowledged(pet, cover);
         Call(pet, "SetAlertHoldSeconds", 1);
+        var interval = new TimeSpan(3, 12, 45);
+        var preset = TimeSpan.FromMinutes(25);
+        Call(pet, "SetDefaultDuration", preset);
+        Call(pet, "StartCountdown", interval);
         Call(pet, "OpenSettings");
         Expire(pet); Click(sprite); Pump(1200);
         Require(!pet.Topmost, "An already open timer editor must not make the hold permanent");
-        ((TimerDialog)Get(pet, "settingsDialog")).Close();
+        var runningEditor = (TimerDialog)Get(pet, "settingsDialog");
+        Require(Equals(((Button)Get(runningEditor, "start")).Content, "开始计时") &&
+            !((Button)Get(runningEditor, "stop")).IsVisible, "Expiry updates an open editor");
+        runningEditor.Close();
+        Click(sprite); Pump(300);
+        var ordinary = (TimerDialog)Get(pet, "settingsDialog");
+        Require(((TextBox)Get(ordinary, "minutes")).Text == "25" && ((TextBox)Get(ordinary, "hours")).Text == "",
+            "After hold timeout, ordinary opening still uses the saved default");
+        ordinary.Close();
+        Call(pet, "StartCountdown", interval);
         Expire(pet); Click(sprite); Pump(100);
         Click(sprite); Pump(1100);
         var editor = (TimerDialog)Get(pet, "settingsDialog");
         Require(editor != null && editor.IsVisible && editor.Topmost && Above(editor, cover),
             "A new timer can be edited beyond the hold interval");
-        Call(editor, "Start", TimeSpan.FromHours(3)); Pump(100);
+        Require(((TextBox)Get(editor,"hours")).Text == "3" && ((TextBox)Get(editor,"minutes")).Text == "12" &&
+            ((TextBox)Get(editor,"seconds")).Text == "45", "Repeat uses the full last duration");
+        var start = (Button)Get(editor, "start");
+        Require(start.IsVisible && Equals(start.Content,"开始计时"), "One-click repeat is available");
+        start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(100);
+        Require(interval.Equals(Get(pet,"lastDuration")) && preset.Equals(Get(pet,"defaultDuration")),
+            "Repeating starts the correct duration without editing the preset");
         Require(Get(pet, "deadline") != null && !pet.Topmost && !Above(pet, cover), "Starting the next timer restores the layer");
         Expire(pet); Click(sprite); Pump(100);
         Click(sprite); Pump(300);
@@ -161,8 +180,19 @@ internal static class AlertCheck
         Require(pet.Topmost && (bool)Get(pet, "alerting"), "A previous hold cannot demote another alarm");
         Call(pet, "SetLayer", true); Click(sprite); Pump(1100);
         Require(pet.Topmost && !(bool)Get(pet, "holdingAfterAlert"), "Always-on-top stays on");
+        Call(pet, "SetAlertHoldSeconds", 2);
+        Call(pet, "StartCountdown", TimeSpan.FromSeconds(2)); Pump(2350);
+        Require((bool)Get(pet, "alerting"), "Actual two-second timer expires");
+        Click(sprite); Pump(150);
+        Click(sprite); Pump(350);
+        var pinned = (TimerDialog)Get(pet, "settingsDialog");
+        Require(((TextBox)Get(pinned, "seconds")).Text == "2" && ((TextBox)Get(pinned, "minutes")).Text == "",
+            "Pinned pet also offers repeat during the configured interval");
+        pinned.Close(); Pump(50);
+        Require(pet.Topmost, "Dismissing repeat does not unpin");
         Call(pet, "SetLayer", false);
         Call(pet, "SetAlertHoldSeconds", 0);
+        Console.WriteLine("PASS repeat after a real 2-second countdown, multi-hour repeat and default isolation");
         Console.WriteLine("PASS timed 1s/2s holds, preview exclusion, next timer, dismissal, later alarm and pinned mode");
     }
 

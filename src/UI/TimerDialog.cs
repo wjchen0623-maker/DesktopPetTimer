@@ -41,6 +41,14 @@ internal sealed class TimerDialog : Window
     internal TimeSpan? Duration { get; private set; }
     internal bool Accepted { get; private set; }
     private bool modeless;
+    private readonly Button start, stop;
+
+    internal void CountdownEnded()
+    {
+        // Keep any duration the user is already editing.
+        if (stop != null) stop.Visibility = Visibility.Collapsed;
+        start.Content = "开始计时";
+    }
 
     internal void ShowModeless() { modeless = true; Show(); }
 
@@ -167,11 +175,11 @@ internal sealed class TimerDialog : Window
         var actions = new DockPanel { Margin = new Thickness(0, 9, 0, 0) };
         if (running)
         {
-            var stop = AddButton(actions, "停止计时", Accept);
+            stop = AddButton(actions, "停止计时", Accept);
             stop.Margin = new Thickness(10, 0, 0, 0);
             DockPanel.SetDock(stop, Dock.Right);
         }
-        var start = AddButton(actions, running ? "重新开始" : "开始计时", ReadDuration);
+        start = AddButton(actions, running ? "重新开始" : "开始计时", ReadDuration);
         start.IsDefault = true;
         start.Margin = new Thickness(0);
         start.SetResourceReference(StyleProperty, "PrimaryButton");

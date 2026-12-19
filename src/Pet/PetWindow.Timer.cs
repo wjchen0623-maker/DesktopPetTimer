@@ -67,6 +67,7 @@ internal sealed partial class PetWindow
         previewing = false;
         CancelAlertHold();
         alerting = true;
+        if (settingsDialog != null) settingsDialog.CountdownEnded();
         CloseReminderPreview();
         CancelClickGesture();
         if (chat != null) chat.SetAlertActive(true);
@@ -159,7 +160,8 @@ internal sealed partial class PetWindow
     {
         if (!alerting && !previewing) return;
         bool wasAlerting = alerting;
-        if (wasAlerting && !alwaysOnTop && alertHoldSeconds > 0)
+        // Pinned pets use the same brief repeat window even though their layer never changes.
+        if (wasAlerting && alertHoldSeconds > 0)
         {
             holdingAfterAlert = true;
             alertHoldTimer.Interval = TimeSpan.FromSeconds(alertHoldSeconds);

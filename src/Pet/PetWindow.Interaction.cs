@@ -91,7 +91,9 @@ internal sealed partial class PetWindow
             settingsDialog.Activate();
             return;
         }
-        var dialog = new TimerDialog(deadline.HasValue ? lastDuration : defaultDuration, deadline.HasValue, alwaysOnTop, playSound,
+        // Reuse the configured interval, never the time remaining at expiry or the saved default.
+        TimeSpan initial = deadline.HasValue || holdingAfterAlert ? lastDuration : defaultDuration;
+        var dialog = new TimerDialog(initial, deadline.HasValue, alwaysOnTop, playSound,
             SetLayer, delegate(bool value) { playSound = value; SavePreferences(); }, OpenAppearance,
             CurrentAlertEffect, SetEffect, PreviewEffect, defaultDuration, SetDefaultDuration,
             OpenReminders, ReminderSummary, appearance.Character,
