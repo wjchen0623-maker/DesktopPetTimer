@@ -62,6 +62,9 @@ internal sealed class ChatSession : IDisposable
     internal bool Busy { get { return State == ChatState.Waiting; } }
     internal bool BackupBusy { get; private set; }
     internal string LastSyncFolder { get { return sharedStorage.LoadSyncFolder(); } }
+    private const string SidebarOrderFile = "sidebar-role-order.json";
+    internal string[] LoadSidebarOrder() { return sharedStorage.Read<string[]>(SidebarOrderFile) ?? new string[0]; }
+    internal void SaveSidebarOrder(string[] ids) { sharedStorage.Write(SidebarOrderFile, ChatStorage.Json().Serialize(ids)); }
     private const string SettingsTabOrderFile = "settings-tab-order.json";
     internal string[] LoadSettingsTabOrder() { return sharedStorage.Read<string[]>(SettingsTabOrderFile); }
     internal void SaveSettingsTabOrder(string[] pages) { sharedStorage.Write(SettingsTabOrderFile, ChatStorage.Json().Serialize(pages)); }
@@ -521,6 +524,19 @@ internal sealed class ChatSession : IDisposable
         catch (ChatException) { return null; }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
+    }
+
+    internal async Task RefreshDueTopicFeedAsync(CancellationToken token)
+    {
+        try
+        {
+            string id = TopicLibrary.DueFeed(Now);
+            if (id != null) using (var client = new ChatTopicFeedClient()) await TopicLibrary.RefreshFeedAsync(id, client, Now, token);
+        }
+        catch (ChatException) { }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (OperationCanceledException) { }
     }
 
     internal ChatTopic ChooseOpeningTopic(ChatProactiveSettings settings, string previous)

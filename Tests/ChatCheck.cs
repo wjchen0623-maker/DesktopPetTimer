@@ -45,6 +45,7 @@ internal static class ChatCheck
             Await(TestCharacterChatStorage());
             Await(TestRoleDefaultPersonas());
             Await(TestTopicLibrary());
+            Await(TestTopicFeeds());
             Await(TestSharedMemory());
             Await(TestLongHistoryMemory());
             TestRetrievedMemory();
@@ -572,6 +573,33 @@ internal static class ChatCheck
                 "Reset follows later pack defaults and does not resurrect the original Sparxie customization");
         }
         Console.WriteLine("PASS role default persona fallback, isolation, persistence, proactive override and pack updates");
+    }
+
+    static async Task TestTopicFeeds()
+    {
+        var library = new ChatStorage(Path.Combine(root, "feeds")).OpenTopicLibrary();
+        var now = new DateTimeOffset(2026, 6, 14, 12, 0, 0, TimeSpan.Zero);
+        const string url = "http://127.0.0.1:12345/feed";
+        string id = library.SaveFeed(url, "测试订阅", "study", true);
+        library.SaveSettings(new ChatTopicLibrarySettings { Enabled = true });
+        Require(library.DueFeed(now) == null, "A new subscription is inactive until explicitly enabled");
+        library.SetSourceEnabled(id, true);
+        Require(library.DueFeed(now) == id, "An enabled automatic subscription is eligible for refresh");
+        const string rss = "<rss version=\"2.0\"><channel><item><guid>item-1</guid><title>科研动态</title><description>&lt;p&gt;测试摘录&lt;/p&gt;</description><link>https://example.invalid/a</link></item></channel></rss>";
+        using (var handler = new FixtureHandler { Response = rss })
+        using (var client = new ChatTopicFeedClient(handler))
+        {
+            Require(await library.RefreshFeedAsync(id, client, now, CancellationToken.None) == 1, "RSS is fetched and imported as a material");
+            Require(await library.RefreshFeedAsync(id, client, now.AddMinutes(1), CancellationToken.None) == 1 && library.LoadItems(id).Count == 1,
+                "A stable feed item is updated without duplication");
+        }
+        var material = library.LoadItems(id).Single();
+        Require(material.Excerpt == "测试摘录" && material.Topics.Single() == "study" && library.DueFeed(now.AddHours(1)) == null && library.DueFeed(now.AddHours(7)) == id,
+            "Feed HTML is cleaned, tagged and rate-limited");
+        const string atom = "<feed xmlns=\"http://www.w3.org/2005/Atom\"><entry><id>atom-1</id><title>生活动态</title><summary>内容</summary><link href=\"/article\"/></entry></feed>";
+        using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(atom)))
+            Require(ChatTopicFeedClient.Parse(stream, new Uri("https://example.invalid/feed"), "life").Single().Url == "https://example.invalid/article", "Atom entries and relative links are supported");
+        Console.WriteLine("PASS RSS and Atom feed import, stable items, source authorization and bounded refresh");
     }
 
     static async Task TestTopicLibrary()

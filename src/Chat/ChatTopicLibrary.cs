@@ -4,6 +4,8 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 
 internal sealed class ChatTopicLibrarySettings
 {
@@ -19,6 +21,10 @@ internal sealed class ChatTopicSource
     public int Version { get; set; }
     public string Name { get; set; }
     public bool Enabled { get; set; }
+    public string FeedUrl { get; set; }
+    public string FeedTopic { get; set; }
+    public bool RefreshAutomatically { get; set; }
+    public string LastFeedAttemptUtc { get; set; }
 
     public ChatTopicSource() { Version = 1; }
 }
@@ -167,7 +173,7 @@ internal sealed class ChatTopicLibrary
     }
 
     // A collector supplies normalized entries and stable IDs, without gaining access to the conversation or model.
-    internal void Import(string sourceId, string sourceName, IEnumerable<ChatTopicMaterial> entries, DateTimeOffset now)
+    internal void Import(string sourceId, string sourceName, IEnumerable<ChatTopicMaterial> entries, DateTimeOffset now, bool feedCache = false)
     {
         string file = SourceFile(sourceId, "items.json");
         string name = (sourceName ?? "").Trim();
@@ -189,11 +195,59 @@ internal sealed class ChatTopicLibrary
                     items[index] = material;
                 }
             }
-            if (items.Count > ItemsLimit) throw new ChatException("一个话题来源最多保存 500 条素材。");
+            if (items.Count > ItemsLimit)
+            {
+                if (!feedCache) throw new ChatException("一个话题来源最多保存 500 条素材。");
+                items = items.Where(item => item != null).OrderByDescending(item => ParseDate(item.PublishedUtc) ?? ParseDate(item.ImportedUtc) ?? DateTimeOffset.MinValue).Take(ItemsLimit).ToList();
+            }
             // Write the items first. An interrupted first import remains inactive until the source file exists.
             Write(file, items);
             if (source == null) Write(SourceFile(sourceId, "source.json"), new ChatTopicSource { Name = name, Enabled = sourceId == ManualId });
         }
+    }
+
+    internal string SaveFeed(string address, string name, string topic, bool automatic)
+    {
+        Uri uri = ChatTopicFeedClient.Address(address);
+        if (!ChatTopic.All.Any(item => item.Id == topic)) throw new ChatException("请选择订阅类别。");
+        string id = "feed-" + ChatBackupArchive.DerivedId(uri.AbsoluteUri);
+        string label = string.IsNullOrWhiteSpace(name) ? uri.Host : name.Trim();
+        if (label.Length > 80) throw new ChatException("来源名称最多 80 字。");
+        using (OpenWriteLock())
+        {
+            var source = LoadSource(id) ?? new ChatTopicSource();
+            source.Name = label; source.FeedUrl = uri.AbsoluteUri; source.FeedTopic = topic; source.RefreshAutomatically = automatic;
+            Write(SourceFile(id, "source.json"), source);
+        }
+        return id;
+    }
+
+    internal string DueFeed(DateTimeOffset now)
+    {
+        if (!LoadSettings().Enabled) return null;
+        foreach (var item in ListImportedSources())
+        {
+            var source = LoadSource(item.Id);
+            if (source != null && source.Enabled && source.RefreshAutomatically && !string.IsNullOrWhiteSpace(source.FeedUrl) &&
+                (!ParseDate(source.LastFeedAttemptUtc).HasValue || now - ParseDate(source.LastFeedAttemptUtc).Value >= TimeSpan.FromHours(6))) return item.Id;
+        }
+        return null;
+    }
+
+    internal async Task<int> RefreshFeedAsync(string id, ChatTopicFeedClient client, DateTimeOffset now, CancellationToken token)
+    {
+        ChatTopicSource source;
+        using (OpenWriteLock())
+        {
+            source = LoadSource(id);
+            if (source == null || string.IsNullOrWhiteSpace(source.FeedUrl)) throw new ChatException("请选择已保存的订阅来源。");
+            source.LastFeedAttemptUtc = now.ToUniversalTime().ToString("o");
+            Write(SourceFile(id, "source.json"), source);
+        }
+        var entries = await client.FetchAsync(source.FeedUrl, source.FeedTopic, token);
+        token.ThrowIfCancellationRequested();
+        Import(id, source.Name, entries, now, true);
+        return entries.Count;
     }
 
     internal void Remove(string sourceId, string itemId)

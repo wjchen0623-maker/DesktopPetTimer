@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -15,6 +16,10 @@ internal sealed class ChatTopicLibraryPanel : StackPanel
     private readonly TextBox title, excerpt, url;
     private readonly TextBlock feedback;
     private readonly Button remove;
+    private readonly TextBox feedName, feedUrl;
+    private readonly ComboBox feedTopic;
+    private readonly CheckBox feedAuto;
+    private bool refreshingFeed;
 
     internal ChatTopicLibraryPanel(ChatTopicLibrary library, Window owner)
     {
@@ -42,6 +47,20 @@ internal sealed class ChatTopicLibraryPanel : StackPanel
         sources.Children.Add(ChatUi.Button("启用来源", delegate { SetImportedSource(true); }));
         sources.Children.Add(ChatUi.Button("停用来源", delegate { SetImportedSource(false); }));
         Children.Add(sources);
+        Children.Add(ChatUi.Hint("RSS / Atom 订阅来源"));
+        feedName = AddField("订阅名称（可选）", 34, 80);
+        feedUrl = AddField("订阅地址", 34, 1000);
+        feedTopic = new ComboBox { ItemsSource = ChatTopic.All, DisplayMemberPath = "DisplayName", SelectedIndex = 0 };
+        Children.Add(feedTopic);
+        feedAuto = new CheckBox { Content = "允许已启用订阅在主动搭话前定期刷新（每6小时）" };
+        Children.Add(feedAuto);
+        var feedActions = new WrapPanel { Margin = new Thickness(0, 6, 0, 6) };
+        feedActions.Children.Add(ChatUi.Button("保存订阅", delegate
+        {
+            Run(delegate { RefreshSources(library.SaveFeed(feedUrl.Text, feedName.Text, ((ChatTopic)feedTopic.SelectedItem).Id, feedAuto.IsChecked == true)); }, "订阅已保存。新来源需启用后才用于搭话。");
+        }));
+        feedActions.Children.Add(ChatUi.Button("刷新所选订阅", RefreshFeed));
+        Children.Add(feedActions);
 
         entries = new ComboBox { DisplayMemberPath = "Title", Margin = new Thickness(0, 12, 0, 4) };
         AutomationProperties.SetName(entries, "手动录入的素材");
@@ -62,6 +81,38 @@ internal sealed class ChatTopicLibraryPanel : StackPanel
         feedback = ChatUi.Hint("");
         Children.Add(feedback);
         entries.SelectionChanged += delegate { ShowEntry(); };
+        importedSources.SelectionChanged += delegate
+        {
+            var selected = importedSources.SelectedItem as ChatTopicSourceInfo;
+            if (selected == null) return;
+            Run(delegate
+            {
+                var source = library.LoadSource(selected.Id);
+                feedName.Text = source == null || string.IsNullOrEmpty(source.FeedUrl) ? "" : source.Name;
+                feedUrl.Text = source == null ? "" : source.FeedUrl ?? "";
+                feedTopic.SelectedItem = ChatTopic.All.FirstOrDefault(item => source != null && item.Id == source.FeedTopic) ?? ChatTopic.All[0];
+                feedAuto.IsChecked = source != null && source.RefreshAutomatically;
+            }, "");
+        };
+    }
+
+    private async void RefreshFeed()
+    {
+        var selected = importedSources.SelectedItem as ChatTopicSourceInfo;
+        if (refreshingFeed || selected == null) return;
+        refreshingFeed = true;
+        feedback.Text = "正在读取订阅…";
+        try
+        {
+            using (var client = new ChatTopicFeedClient())
+            {
+                int count = await library.RefreshFeedAsync(selected.Id, client, DateTimeOffset.UtcNow, CancellationToken.None);
+                RefreshSources(selected.Id);
+                feedback.Text = "已读取 " + count + " 条订阅素材。";
+            }
+        }
+        catch (Exception error) { feedback.Text = error is ChatException ? error.Message : "订阅暂未刷新，请稍后重试。"; }
+        finally { refreshingFeed = false; }
     }
 
     internal void Refresh()

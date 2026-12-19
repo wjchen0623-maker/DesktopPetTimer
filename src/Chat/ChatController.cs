@@ -213,7 +213,7 @@ internal sealed class ChatController : IDisposable
         if (hint != null && (claimHint == null || !claimHint(hint))) return;
         var topic = hint == null ? session.ChooseOpeningTopic(config, previousTopic) : null;
         if (hint == null && topic == null) return;
-        var material = session.FindTopicMaterial(topic);
+        ChatTopicSelection material = null;
         string conversation = session.CurrentConversation.Id;
         bool useModel = hint == null || (hint.AllowModel && settingsNow.ReminderModelGreetings);
         string text = hint == null ? null : hint.Greeting;
@@ -224,6 +224,12 @@ internal sealed class ChatController : IDisposable
                 openingRequest = request;
                 try
                 {
+                    if (hint == null)
+                    {
+                        await session.RefreshDueTopicFeedAsync(request.Token);
+                        if (request.IsCancellationRequested || GetOpeningAvailability() != ProactiveAvailability.Ready) return;
+                        material = session.FindTopicMaterial(topic);
+                    }
                     string generated = await session.GenerateOpeningAsync(topic, request.Token, hint, material);
                     if (request.IsCancellationRequested || GetOpeningAvailability() != ProactiveAvailability.Ready ||
                         session.Settings.Proactive.IsQuiet(session.Now.ToLocalTime().Hour)) return;
