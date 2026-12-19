@@ -277,6 +277,13 @@ internal sealed partial class ReminderStore
         public long Created { get; set; }
         public long Updated { get; set; }
 
+        internal ReminderRecord Copy()
+        {
+            var copy = (ReminderRecord)MemberwiseClone();
+            if (Recurrence != null) copy.Recurrence = Recurrence.Copy();
+            return copy;
+        }
+
         internal static ReminderRecord FromEvent(ReminderEvent evt)
         {
             return new ReminderRecord

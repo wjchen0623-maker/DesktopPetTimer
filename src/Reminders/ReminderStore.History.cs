@@ -14,6 +14,13 @@ internal sealed partial class ReminderStore
         public string Outcome { get; set; }
         public bool FollowedUp { get; set; }
         public long ResultUtcTicks { get; set; }
+
+        internal HistoryEntry Copy()
+        {
+            var copy = (HistoryEntry)MemberwiseClone();
+            copy.Event = Event.Copy();
+            return copy;
+        }
     }
 
     internal sealed class HistoryDocument
@@ -28,6 +35,9 @@ internal sealed partial class ReminderStore
     internal string HistoryError { get; private set; }
     internal long HistoryRevision { get; private set; }
 
+    // 每次仍读取原文来识别外部替换。只复用完全相同的解析结果，编辑和失败回滚不共享对象。
+    private Tuple<string, HistoryDocument> historyCache;
+
     // 供本地历史读取。原始时段、是否收到与用户明确标记的完成状态均保留。
     internal List<HistoryEntry> ReadHistory()
     {
@@ -35,6 +45,10 @@ internal sealed partial class ReminderStore
         try { json = File.ReadAllText(pendingHistory != null && File.Exists(PendingPath) ? PendingPath : HistoryPath, Encoding.UTF8); }
         catch (FileNotFoundException) { if (pendingHistory != null) throw; return new List<HistoryEntry>(); }
         catch (DirectoryNotFoundException) { if (pendingHistory != null) throw; return new List<HistoryEntry>(); }
+        var cached = historyCache;
+        if (cached != null && cached.Item1 == json && (pendingHistory == null || pendingHistory == cached.Item2.Batch))
+            return cached.Item2.Events.Select(row => row.Copy()).ToList();
+
         var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
         try
         {
@@ -43,7 +57,8 @@ internal sealed partial class ReminderStore
                 doc.Events.Any(entry => entry == null || entry.Event == null || string.IsNullOrEmpty(entry.Event.Id)) ||
                 doc.Events.Select(entry => entry.Event.Id).Distinct().Count() != doc.Events.Count)
                 throw new IOException("日程历史格式无法识别。");
-            return doc.Events;
+            historyCache = Tuple.Create(json, doc);
+            return doc.Events.Select(row => row.Copy()).ToList();
         }
         catch (Exception error)
         {
@@ -55,7 +70,10 @@ internal sealed partial class ReminderStore
     private void WriteHistory(IEnumerable<HistoryEntry> entries)
     {
         var doc = new HistoryDocument { Version = 1, Events = entries.OrderBy(entry => entry.ArchivedUtcTicks).ToList() };
-        WriteAtomic(HistoryPath, new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(doc));
+        string json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(doc);
+        WriteAtomic(HistoryPath, json);
+        doc.Events = doc.Events.Select(row => row.Copy()).ToList();
+        historyCache = Tuple.Create(json, doc);
         HistoryRevision++;
     }
 

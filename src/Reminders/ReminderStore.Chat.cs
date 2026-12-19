@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 
@@ -31,7 +32,10 @@ internal sealed partial class ReminderStore
     {
         var yesterday = TimeZoneInfo.ConvertTime(now, zone).Date.AddDays(-1);
         var activeIds = new HashSet<string>(active.Select(evt => evt.Id));
-        foreach (var entry in history.Where(e => id == null ? !e.FollowedUp : e.Event.Id == id).OrderByDescending(e => e.Event.End))
+        string prefix = yesterday.ToString("yyyy-MM-dd ", CultureInfo.InvariantCulture);
+        foreach (var entry in history.Where(e => (id == null ? !e.FollowedUp : e.Event.Id == id) &&
+            e.Event.End != null && e.Event.End.StartsWith(prefix, StringComparison.Ordinal))
+            .OrderByDescending(e => e.Event.End, StringComparer.Ordinal))
         {
             var evt = entry.Event.ToEvent();
             if (evt == null || evt.Status != ReminderStatus.Pending || entry.Outcome == "未完成" ||

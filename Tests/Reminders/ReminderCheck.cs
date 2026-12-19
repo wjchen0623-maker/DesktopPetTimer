@@ -570,6 +570,24 @@ internal static class ReminderCheck
         {
             Require(store.TrySave(active) && store.ArchiveEnded(active,null,now,Zone), "昨日记录入库");
             var original = store.ReadHistory().Single();
+            string json = File.ReadAllText(store.HistoryPath);
+            original.Event.Recurrence = ReminderRecurrence.Start(evt.LocalStart,1,1,3);
+            original.Event.Title = "testA";
+            var fixture = new ReminderStore.HistoryDocument { Version = 1, Events = new List<ReminderStore.HistoryEntry> { original } };
+            var data = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(fixture);
+            File.WriteAllText(store.HistoryPath,data);
+            var view = store.HistoryForDisplay().Single();
+            view.Event.Recurrence.Number++;
+            view.Event.Title = "edited";
+            view.FollowedUp = true;
+            var clean = store.ReadHistory().Single();
+            Require(clean.Event.Recurrence.Number == 1 && clean.Event.Title == "testA" && !clean.FollowedUp,"历史快照不共享可变对象");
+            var stamp = File.GetLastWriteTimeUtc(store.HistoryPath);
+            File.WriteAllText(store.HistoryPath,data.Replace("testA","testB"));
+            File.SetLastWriteTimeUtc(store.HistoryPath,stamp);
+            Require(store.ReadHistory().Single().Event.Title == "testB","等长同时间外部修改仍可识别");
+            File.WriteAllText(store.HistoryPath,json);
+            original = store.ReadHistory().Single();
             var hint = store.FindChatHint(active,now,Zone,false,true);
             Require(hint != null && !store.RecordResult(active,original,"未完成",At(2,9,59),Zone), "不能提前补记");
             using (File.Open(store.HistoryPath,FileMode.Open,FileAccess.Read,FileShare.Read))
