@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="refresh" content="30">
+  <title>桌宠对话 · 开发进度</title>
+  <link rel="stylesheet" href="progress.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div class="eyebrow">DesktopPetTimer / 聊天模块</div>
+      <h1>桌宠对话开发进度</h1>
+      <p>本地框架优先，逐阶段验证。页面每 30 秒自动刷新，进度随 Git 提交更新。</p>
+      <a class="secondary" href="index.html">查看聊天记录 →</a>
+    </header>
+    <section class="overview" aria-label="当前基础">
+      <article><span>已具备</span><strong>本地对话</strong><p>角色与会话隔离、性格覆盖、用户画像、人工记忆、备份恢复。</p></article>
+      <article><span>已具备</span><strong>主动搭话</strong><p>话题预设、日程联动、素材库、免打扰与额度控制。</p></article>
+      <article><span>已有框架</span><strong>跨端连接</strong><p>文件夹同步、WebDAV、网页记录查看、本地模型接口。</p></article>
+    </section>
+    <section aria-label="阶段任务" class="roadmap">
+      <h2>建设路线</h2>
+      <article class="stage" id="p1">
+        <div class="stage-header"><span class="number">P1</span><h3>素材话题的连续对话</h3><span class="badge working">进行中</span></div>
+        <p>让桌宠以生活素材开场后，可以正常理解用户的追问，并遵守素材授权。</p>
+        <ul><li>同一会话内承接素材开场及后续回复。</li><li>切换话题、关闭来源或改变模型时重新判断授权。</li><li>验证跨会话隔离、本地记录及同步边界。</li></ul>
+        <div class="record">当前正在修复上下文衔接。</div>
+      </article>
+      <article class="stage" id="p2">
+        <div class="stage-header"><span class="number">P2</span><h3>长期记忆</h3><span class="badge pending">待建设</span></div>
+        <p>让重要内容能够跨越数百至上千轮对话被重新检索。</p>
+        <ul><li>候选记忆提取、用户确认、去重、更新及删除。</li><li>基于当前消息的相关性检索和上下文预算。</li><li>会话授权、重启持久化、长期历史验证。</li></ul>
+      </article>
+      <article class="stage" id="p3">
+        <div class="stage-header"><span class="number">P3</span><h3>用户画像与主动搭话智能</h3><span class="badge pending">待建设</span></div>
+        <ul><li>基础画像候选及用户编辑。</li><li>结合已授权画像、近期历史与兴趣选择话题。</li><li>话题反馈、自然语言开题、空闲时机改进。</li></ul>
+      </article>
+      <article class="stage" id="p4">
+        <div class="stage-header"><span class="number">P4</span><h3>记录查看与表情包</h3><span class="badge pending">待建设</span></div>
+        <ul><li>旧消息分页、关键词与日期查找。</li><li>角色专属表情接口、导入及语义匹配。</li></ul>
+      </article>
+      <article class="stage" id="p5">
+        <div class="stage-header"><span class="number">P5</span><h3>外部生活素材</h3><span class="badge pending">待建设</span></div>
+        <ul><li>统一来源发现、导入、去重、权限及停用框架。</li><li>平台授权与实际数据接入，如 QQ 空间。</li></ul>
+      </article>
+      <article class="stage" id="p6">
+        <div class="stage-header"><span class="number">P6</span><h3>跨端与多角色扩展</h3><span class="badge pending">待建设</span></div>
+        <ul><li>记忆、画像、角色设置的同步权限与冲突处理。</li><li>网页角色选择、聊天、学校云盘 WebDAV 联调。</li><li>模型接口扩展、流式回复及多桌宠互动框架。</li></ul>
+      </article>
+    </section>
+    <footer>进度页文件位于项目 web/progress.html。每阶段以实际验证及 Git 提交为准。</footer>
+  </main>
+</body>
+</html>

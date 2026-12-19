@@ -13,6 +13,8 @@ const png = 'image/png';
 const index = [file('./index.html'), 'text/html; charset=utf-8'];
 const routes = new Map([
   ['/', index], ['/index.html', index], ['/styles.css', [file('./styles.css'), 'text/css; charset=utf-8']],
+  ['/progress.html', [file('./progress.html'), 'text/html; charset=utf-8']],
+  ['/progress.css', [file('./progress.css'), 'text/css; charset=utf-8']],
   ['/app.mjs', [file('./app.mjs'), 'text/javascript; charset=utf-8']],
   ['/folder-connection.mjs', [file('./folder-connection.mjs'), 'text/javascript; charset=utf-8']],
   ['/sync-pack.mjs', [file('./sync-pack.mjs'), 'text/javascript; charset=utf-8']],
