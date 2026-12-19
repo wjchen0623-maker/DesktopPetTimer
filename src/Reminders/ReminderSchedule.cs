@@ -69,7 +69,7 @@ internal static class ReminderSchedule
         return slots;
     }
 
-    private static DateTime FirstReminder(ReminderEvent evt)
+    internal static DateTime FirstReminder(ReminderEvent evt)
     {
         if (evt.Level == ReminderLevel.AtTime) return evt.LocalRemindAt;
         return new DateTime(Math.Max(0, evt.LocalStart.Ticks - Math.Max(0, evt.LeadMinutes) * TimeSpan.TicksPerMinute));

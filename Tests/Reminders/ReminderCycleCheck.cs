@@ -12,6 +12,15 @@ internal static class ReminderCycleCheck
     private static void Main()
     {
         Calendar();
+        string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"cycles-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            Lifecycle(new ReminderStore(Path.Combine(root,"history")));
+            Overlap(new ReminderStore(Path.Combine(root,"overlap")));
+            Backup(root);
+        }
+        finally { Directory.Delete(root,true); }
         Console.WriteLine("ReminderCycleCheck passed");
     }
 
@@ -28,6 +37,82 @@ internal static class ReminderCycleCheck
             Recurrence = ReminderRecurrence.Start(First,unit,every,total),
             Important = true, AllowModelGreeting = true
         };
+    }
+
+    private static readonly DateTimeOffset Now = new DateTimeOffset(First,TimeSpan.Zero);
+
+    private static void Lifecycle(ReminderStore store)
+    {
+        var first = Sample(1,1,2);
+        var active = new List<ReminderEvent> { first };
+        ReminderSchedule.Complete(first,Now);
+        Require(store.TrySave(active), "save");
+        using (File.Open(store.FilePath + ".lock",FileMode.OpenOrCreate,FileAccess.Write,FileShare.None))
+            Require(!store.ArchiveEnded(active,null,Now,Zone) && active.Single() == first &&
+                first.Recurrence.HasNext, "locked write rollback");
+        Require(store.ArchiveEnded(active,null,Now,Zone) && active.Single().Recurrence.Number == 2 &&
+            store.ReadHistory().Single().Event.Recurrence.Closed, "complete advances once");
+        active = store.Load();
+        Require(store.TryRestore(active,first.Id,Now,Zone) && active.Count == 2, "restore just first");
+        ReminderSchedule.Complete(active.Single(item => item.Id == first.Id),Now);
+        Require(store.ArchiveEnded(active,null,Now,Zone) && active.Count == 1, "no branch after restore");
+        ReminderSchedule.Cancel(active.Single(),Now);
+        Require(store.ArchiveEnded(active,null,Now,Zone) && !store.Load().Any() &&
+            store.ReadHistory().Count == 2, "cancel final");
+        active.Add(Sample());
+        Require(store.ArchiveEnded(active,null,Now.AddDays(5),Zone) && store.ReadHistory().Count == 6 &&
+            active.Count == 2 && active.Last().Recurrence.Number == 6 &&
+            ReminderSchedule.Evaluate(active,Now.AddDays(5),Zone).Single().Event.Recurrence.Number == 5,
+            "sleep only recent catchup");
+        active = store.Load();
+        Require(store.ArchiveEnded(active,null,Now.AddDays(5),Zone) && active.Count == 2 &&
+            store.ReadHistory().Count == 7, "restart stable");
+    }
+
+    private static void Overlap(ReminderStore store)
+    {
+        var first = Sample();
+        first.Level = ReminderLevel.RepeatWithAsk;
+        first.LeadMinutes = 2880;
+        first.Muted = true;
+        var list = new List<ReminderEvent> { first };
+        while (list.Count < ReminderStore.MaxEvents) list.Add(new ReminderEvent {
+            Title = "保留", LocalStart = First.AddDays(4), LocalEnd = First.AddDays(5), LocalRemindAt = First.AddDays(4) });
+        Require(store.TrySave(list) && store.ArchiveEnded(list,first,Now,Zone) &&
+            first.Recurrence.HasNext && store.Load().Count == ReminderStore.MaxEvents, "no truncation");
+        list.RemoveRange(1,list.Count-1);
+        Require(store.ArchiveEnded(list,first,Now,Zone) && list.Count == 3 && first == list.First() &&
+            first.Recurrence.Closed && list.Last().Recurrence.HasNext &&
+            ReminderSchedule.Evaluate(list,Now,Zone).Count == 2, "early overlapping alerts");
+        var after = store.Load();
+        Require(store.ArchiveEnded(after,null,Now,Zone) && after.Count == 3 &&
+            after.Select(item => item.Id).Distinct().Count() == 3, "overlap restart");
+        var ask = Sample();
+        ask.Level = ReminderLevel.RepeatWithAsk;
+        ask.AskTiming = ReminderAskTiming.BeforeStart;
+        ask.AskLeadMinutes = 1440;
+        after.Add(ask);
+        Require(store.ArchiveEnded(after,null,Now,Zone) && after.Count == 5, "prepare before next start");
+    }
+
+    private static void Backup(string root)
+    {
+        var store = new ReminderStore(Path.Combine(root,"export"));
+        var target = new ReminderStore(Path.Combine(root,"restore"));
+        var file = Path.Combine(root,"cycle.json");
+        var list = new List<ReminderEvent> { Sample() };
+        Require(store.ExportBackup(file,list,Now), "export");
+        var active = target.Load();
+        var later = Now.AddDays(3);
+        var plan = target.PreviewBackup(file,active,later,Zone);
+        Require(plan != null && plan.Expired == 3 && plan.History.All(e => e.Event.Recurrence.Closed)
+            && plan.Active.Single().Recurrence.Number == 4 && !plan.Active.Single().AllowModelGreeting, "expired backup");
+        Require(target.MergeBackup(plan,active,false,later,Zone) && target.Load().Count == 1, "merge");
+        plan = target.PreviewBackup(file,active,later,Zone);
+        Require(plan.Skipped == 1 && plan.Active.Count == 0 && plan.History.Count == 0, "reimport");
+        var raw = File.ReadAllText(file);
+        File.WriteAllText(file,raw.Replace("\"Every\":1","\"Every\":0"));
+        Require(target.PreviewBackup(file,active,later,Zone) == null, "malformed cycle");
     }
 
     private static void Calendar()

@@ -88,6 +88,7 @@ internal sealed partial class ReminderStore
             if (active.Count >= MaxEvents) { SaveError = "日程已满，请先腾出一项再恢复。"; return false; }
             restored = RestorableEvents(active, now, zone).FirstOrDefault(evt => evt.Id == id);
             if (restored == null) { SaveError = "这项日程已结束或已恢复。"; return false; }
+            if (restored.Recurrence != null) restored.Recurrence.Closed = true;
             ReminderSchedule.Restore(restored, now, zone);
             return SaveLocked(active.Concat(new[] { restored }), id);
         });
@@ -115,7 +116,8 @@ internal sealed partial class ReminderStore
         ReminderQueue queue = null)
     {
         var ended = events.Where(evt => !evt.IsCurrent(now, zone)).ToList();
-        if (ended.Count == 0)
+        var rolling = events.Where(evt => ShouldAdvance(evt,now,zone)).ToList();
+        if (ended.Count == 0 && rolling.Count == 0)
         {
             bool ready = (restoredHistoryId == null && pendingHistory == null) || WithWriteLock(delegate { return true; });
             HistoryError = ready ? null : SaveError;
@@ -133,23 +135,19 @@ internal sealed partial class ReminderStore
             if (evt != showing && !laterAlert && !due.Contains(evt) && (queue == null || !queue.KeepTerminal(evt, now)))
                 retired.Add(evt);
         }
-        if (changed.Count == 0 && retired.Count == 0) return true;
+        if (changed.Count == 0 && retired.Count == 0 && rolling.Count == 0) return true;
         foreach (var evt in retired) if (!changed.Contains(evt)) changed.Add(evt);
+        var added = new List<ReminderEvent>();
+        var closed = new List<ReminderEvent>();
         bool saved = WithWriteLock(delegate
         {
+            if (rolling.Count > 0)
+                return AdvanceLocked(events,rolling,retired,changed,added,closed,now,zone);
             if (changed.Count != 0)
             {
                 var history = new Dictionary<string, HistoryEntry>();
                 foreach (var old in ReadHistory()) history[old.Event.Id] = old;
-                foreach (var evt in changed)
-                {
-                    HistoryEntry entry;
-                    if (!history.TryGetValue(evt.Id, out entry))
-                        history[evt.Id] = entry = new HistoryEntry { ArchivedUtcTicks = now.UtcTicks };
-                    entry.Event = ReminderRecord.FromEvent(evt);
-                    entry.Outcome = evt.Status == ReminderStatus.Done ? "已完成" :
-                        evt.Status == ReminderStatus.Cancelled ? "已取消" : "完成情况未确认";
-                }
+                foreach (var evt in changed) ArchiveOne(history,evt,now);
                 WriteHistory(history.Values);
             }
             return retired.Count == 0 || SaveLocked(events.Where(evt => !retired.Contains(evt)).ToList());
@@ -159,6 +157,8 @@ internal sealed partial class ReminderStore
         foreach (var evt in changed) archivedProgress[evt.Id] = evt.UpdatedUtcTicks;
         foreach (var evt in retired) archivedProgress.Remove(evt.Id);
         events.RemoveAll(retired.Contains);
+        foreach (var evt in closed) evt.Recurrence.Closed = true;
+        events.AddRange(added);
         return true;
     }
 }

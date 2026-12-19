@@ -50,14 +50,18 @@ internal sealed partial class ReminderStore
 
     private static void CheckBackup(BackupDocument doc)
     {
-        if (doc == null || doc.Format != BackupFormat || doc.Version != 1 || doc.Active == null || doc.History == null ||
+        if (doc == null || doc.Format != BackupFormat || (doc.Version != 1 && doc.Version != 2) || doc.Active == null || doc.History == null ||
             doc.Active.Count > MaxEvents || !ValidTicks(doc.ExportedUtcTicks) || doc.ExportedUtcTicks == 0 ||
             doc.QuietHours == null || !doc.QuietHours.Valid)
             throw new IOException("请选择桌宠导出的日程 JSON 备份，文件格式或版本不匹配。");
         var ids = new HashSet<string>(StringComparer.Ordinal);
+        var tails = new HashSet<string>();
         foreach (var record in doc.Active)
         {
             CheckBackupRecord(record,ids);
+            if (record.Recurrence != null && (doc.Version < 2 ||
+                (!record.Recurrence.Closed && !tails.Add(record.Recurrence.Key))))
+                throw new IOException("备份中的周期日程重复或版本不匹配。");
             if (Study(record.ToEvent()) || record.Status != (int)ReminderStatus.Pending)
                 throw new IOException("备份中含有无效的活动日程。");
         }
@@ -66,6 +70,8 @@ internal sealed partial class ReminderStore
             if (item == null || !ValidTicks(item.ArchivedUtcTicks) || !ValidTicks(item.ResultUtcTicks))
                 throw new IOException("备份中的归档时间无效。");
             CheckBackupRecord(item.Event,ids);
+            if (item.Event.Recurrence != null && (doc.Version < 2 || !item.Event.Recurrence.Closed))
+                throw new IOException("历史日程不能继续生成新日程。");
             bool valid = item.Event.Status == (int)ReminderStatus.Done ? item.Outcome == "已完成" :
                 item.Event.Status == (int)ReminderStatus.Cancelled ? item.Outcome == "已取消" :
                 item.Outcome == "完成情况未确认" || item.Outcome == "未完成";
@@ -83,12 +89,28 @@ internal sealed partial class ReminderStore
             foreach (var item in active)
             {
                 // 结束询问和稍后卡片可以同时出现在活动与历史中，备份只保留一个逻辑事件。
-                if (ids.Contains(item.Id) || Study(item)) continue;
+                if (Study(item)) continue;
+                if (ids.Contains(item.Id) || item.Status != ReminderStatus.Pending)
+                {
+                    // 完成已写入、归档尚未执行的短暂窗口也须保留下一次。
+                    if (item.Recurrence != null && item.Recurrence.HasNext)
+                    {
+                        var next = item.Recurrence.Next(item);
+                        if (next != null) doc.Active.Add(ReminderRecord.FromEvent(next));
+                    }
+                    if (ids.Contains(item.Id)) continue;
+                }
                 var record = ReminderRecord.FromEvent(item);
                 if (item.Status == ReminderStatus.Pending) doc.Active.Add(record);
-                else history.Add(new HistoryEntry { Event = record, ArchivedUtcTicks = now.UtcTicks,
-                    Outcome = item.Status == ReminderStatus.Done ? "已完成" : "已取消" });
+                else
+                {
+                    if (record.Recurrence != null) record.Recurrence.Closed = true;
+                    history.Add(new HistoryEntry { Event = record, ArchivedUtcTicks = now.UtcTicks,
+                        Outcome = item.Status == ReminderStatus.Done ? "已完成" : "已取消" });
+                }
             }
+            if (doc.Active.Any(evt => evt.Recurrence != null) || history.Any(row => row.Event.Recurrence != null))
+                doc.Version = 2;
             CheckBackup(doc);
             string json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(doc);
             if (BackupEncoding.GetByteCount(json) > BackupLimit) throw new IOException("备份超过 32 MB。");
@@ -130,19 +152,26 @@ internal sealed partial class ReminderStore
             if (!ids.Add(old.Event.Id)) { plan.Skipped++; continue; }
             plan.History.Add(old);
         }
+        var localSeries = new HashSet<string>(active.Where(e => e.Recurrence != null && !e.Recurrence.Closed)
+            .Select(e => e.Recurrence.Key));
         foreach (var record in source.Active)
         {
-            if (!ids.Add(record.Id)) { plan.Skipped++; continue; }
+            if (record.Recurrence != null && !record.Recurrence.Closed && localSeries.Contains(record.Recurrence.Key))
+            { plan.Skipped++; continue; }
             var evt = record.ToEvent();
             evt.AllowModelGreeting = false;
-            if (evt.IsCurrent(now,zone)) plan.Active.Add(evt);
-            else
+            while (evt != null)
             {
-                plan.Expired++;
+                if (!ids.Add(evt.Id)) { plan.Skipped++; break; }
+                if (evt.IsCurrent(now,zone)) { plan.Active.Add(evt); break; }
+                if (++plan.Expired > 10000) throw new IOException("备份需补记超过一万次过期日程，请选择较新的备份。");
+                var next = evt.Recurrence == null ? null : evt.Recurrence.Next(evt);
+                if (evt.Recurrence != null) evt.Recurrence.Closed = true;
                 evt.PendingCard = null;
                 evt.SnoozeUntilUtcTicks = 0;
                 plan.History.Add(new HistoryEntry { Event = ReminderRecord.FromEvent(evt),
                     ArchivedUtcTicks = now.UtcTicks, Outcome = "完成情况未确认" });
+                evt = next;
             }
         }
         if (active.Count + plan.Active.Count > MaxEvents)
