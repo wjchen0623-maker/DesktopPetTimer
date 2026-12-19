@@ -192,7 +192,7 @@ internal sealed class ChatSettingsWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(reminderTopics, "允许聊天提到日程");
         historyTopics = Option(reminders, "回访昨天未确认完成的日程", settings.ReminderHistoryTopics);
         modelGreetings = Option(reminders, "为已授权日程生成 AI 问候", settings.ReminderModelGreetings);
-        modelGreetings.ToolTip = "只有单独授权的日程才会发送到模型接口以生成问候。";
+        modelGreetings.ToolTip = "只为单独授权的日程发送标题、时段和询问类型。日程问候仅在本地回看，不随普通聊天发送。";
         Divider(proactiveOptions);
         AddHeading(proactiveOptions, "话题偏好");
         var topics = Columns(3, 140);

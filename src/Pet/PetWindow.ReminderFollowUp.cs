@@ -31,9 +31,10 @@ internal sealed partial class PetWindow
                 item = new ReminderFollowUp(saved.Event.ToEvent(),saved,null);
                 return item;
             });
+            var previousProfile = session.UserProfile;
             dialog.ShowDialog();
             if (dialog.ResultChanged && reminderDialog != null) reminderDialog.RefreshList();
-            if (controller == chat) controller.AfterReminderFollowUp(dialog.Compose,dialog.ResultChanged);
+            if (controller == chat) controller.AfterReminderFollowUp(dialog.Compose,dialog.ResultChanged,previousProfile);
         }
         catch (ChatException error) { DialogTheme.Message(owner,"日程跟进",error.Message); }
         catch (IOException) { DialogTheme.Message(owner,"日程跟进","暂时无法读取本机日程或聊天资料。"); }

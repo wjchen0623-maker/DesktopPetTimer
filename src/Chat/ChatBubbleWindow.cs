@@ -234,7 +234,8 @@ internal sealed class ChatBubbleWindow : Window
             if (material != null) content.Children.Add(ChatUi.TopicAttribution(material));
             var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
             var accept = ChatUi.Button("聊两句", acceptOpening, true);
-            accept.ToolTip = "接受后写入「" + session.CurrentConversation.Title + "」";
+            accept.ToolTip = "接受后写入「" + session.CurrentConversation.Title + "」" +
+                (FollowReminder == null ? "" : "。日程问候只在本地回看，想继续聊可用「日程跟进」加入草稿。");
             actions.Children.Add(accept);
             AddReminderAction(actions);
             actions.Children.Add(ChatUi.Button("稍后", dismiss));

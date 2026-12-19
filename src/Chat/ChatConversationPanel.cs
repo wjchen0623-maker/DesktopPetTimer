@@ -177,6 +177,26 @@ internal sealed class ChatConversationPanel : ScrollViewer
         RefreshLearning();
     }
 
+    // 跟进窗口只追加资料。合并新增段落，保留这里尚未保存的输入。
+    internal void MergeReminderProfile(ChatUserProfile before)
+    {
+        if (profileEditor.Visibility != Visibility.Visible || ReferenceEquals(before,session.UserProfile)) return;
+        AppendNewLines(interests,before.Interests,session.UserProfile.Interests);
+        AppendNewLines(background,before.Background,session.UserProfile.Background);
+        AppendNewLines(habits,before.Habits,session.UserProfile.Habits);
+        feedback.Text = "已同步日程新增的画像资料，当前编辑内容仍保留。";
+        RefreshLearning();
+    }
+
+    private static void AppendNewLines(TextBox field, string previous, string current)
+    {
+        if (current == previous || !current.StartsWith(previous,StringComparison.Ordinal)) return;
+        string addition = current.Substring(previous.Length).Trim();
+        if (addition.Length == 0 || field.Text.Trim() == current) return;
+        string draft = field.Text.TrimEnd();
+        field.Text = draft.Length == 0 ? addition : draft + Environment.NewLine + addition;
+    }
+
     private void SaveProfile()
     {
         var profile = new ChatUserProfile

@@ -340,12 +340,12 @@ internal sealed class ChatController : IDisposable
         reminderConversation = null;
     }
 
-    internal void AfterReminderFollowUp(bool compose, bool changed)
+    internal void AfterReminderFollowUp(bool compose, bool changed, ChatUserProfile previousProfile)
     {
         if (disposed) return;
         if (changed && openingHint != null && !CanShowHint(openingHint,openingConversation)) CloseOpening();
         if (changed && conversationHint != null && !CanShowHint(conversationHint,reminderConversation)) ClearReminderLink();
-        if (full != null) full.RefreshAfterReminder();
+        if (full != null) full.RefreshAfterReminder(previousProfile);
         if (compose) { PauseProactive(); visible = true; Present(true,true); }
         else if (visible && !alertActive) Present(false,false);
     }

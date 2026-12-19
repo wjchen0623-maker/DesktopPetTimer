@@ -170,7 +170,11 @@ internal sealed class ChatWindow : Window
         reminderFollowUp.Visibility = follow == null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    internal void RefreshAfterReminder() { Refresh(); }
+    internal void RefreshAfterReminder(ChatUserProfile previousProfile)
+    {
+        conversationOptions.MergeReminderProfile(previousProfile);
+        Refresh();
+    }
     internal void FocusInput() { Activate(); input.Focus(); input.CaretIndex = input.Text.Length; }
     private async void Send() { await session.SendAsync(input.Text, session.DraftStickerId); }
 

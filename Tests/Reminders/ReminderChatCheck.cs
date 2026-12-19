@@ -185,6 +185,11 @@ internal static class ReminderChatCheck
             int calls = fake.Calls.Count;
             controller.ResumeInMode(true);
             var full = (Window)Get(controller,"full");
+            ClickButton(full,"会话设置");
+            ClickButton(full,"编辑用户画像");
+            var options = Get(full,"conversationOptions");
+            var habitDraft = (TextBox)Get(options,"habits");
+            habitDraft.Text = "尚未保存的习惯";
             session.Draft = "先前草稿";
             Follow(full,dialog => {
                 var outcome = (ComboBox)Get(dialog,"outcome");
@@ -221,6 +226,11 @@ internal static class ReminderChatCheck
                 ((TextBox)Get(full,"input")).Text == session.Draft && fake.Calls.Count == calls &&
                 session.History.Count == turns + 1 && !((Button)Get(full,"reminderFollowUp")).IsVisible,
                 "追加草稿不自动发送，已回应的邀请移除");
+            Require(habitDraft.Text.Contains("尚未保存的习惯") && habitDraft.Text.EndsWith(session.UserProfile.Habits) &&
+                !session.UserProfile.Habits.Contains("尚未保存"),"合并已打开的画像编辑框且不代保存其他草稿");
+            ClickButton(full,"保存用户画像");
+            Require(session.UserProfile.Habits.Contains("尚未保存") && session.UserProfile.Habits.Contains("周五下午"),
+                "编辑器再次保存不丢跟进资料");
             Call(pet,"OpenReminders");
             var reminders = (Window)Get(pet,"reminderDialog");
             ClickButton(reminders,"历史日程");
