@@ -95,7 +95,7 @@ internal static class ReminderPackCheck
             if (plain.Reminders.voice != null) throw new Exception("未配置时误带台词");
             var start = DateTime.Today.AddDays(4).AddHours(9);
             var evt = new ReminderEvent { Title = "角色间共享的周期日程", LocalStart = start, LocalEnd = start.AddHours(1),
-                LocalRemindAt = start, Recurrence = ReminderRecurrence.Start(start,2,1,3) };
+                LocalRemindAt = start, AllowModelGreeting = true, Recurrence = ReminderRecurrence.Start(start,2,1,3) };
             string reason;
             if (!pet.SaveReminder(evt,out reason)) throw new Exception(reason);
             typeof(PetWindow).GetMethod("SetAppearance",Flags).Invoke(pet,new object[]{ plain.Appearances[0] });
@@ -106,6 +106,14 @@ internal static class ReminderPackCheck
             if (((ComboBox)Field(dialog,"cycleUnit")).SelectedIndex != 2 ||
                 !((TextBlock)Field(dialog,"cyclePreview")).Text.Contains(start.AddDays(7).ToString("yyyy/MM/dd")))
                 throw new Exception("缺省角色未读取原角色的每周日程");
+            var grant = (CheckBox)Field(dialog,"modelGreeting");
+            if (grant.IsChecked != true || !grant.Content.ToString().Contains("本次及以后"))
+                throw new Exception("新角色周期授权范围有误");
+            typeof(ReminderDialog).GetMethod("RefreshListAt",Flags).Invoke(dialog,
+                new object[]{ new DateTimeOffset(evt.LocalEnd) });
+            if (grant.IsChecked != false || Field(dialog,"editingId") != null || !evt.AllowModelGreeting)
+                throw new Exception("新角色转为新建后授权未隔离");
+            Console.WriteLine("PASS 新导入角色复用周期授权提示及新建重置");
             dialog.Close();
             var store = (ReminderStore)Field(pet,"reminderStore");
             var active = (System.Collections.Generic.List<ReminderEvent>)Field(pet,"reminderEvents");
