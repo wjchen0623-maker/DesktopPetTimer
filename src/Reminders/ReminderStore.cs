@@ -49,8 +49,11 @@ internal sealed partial class ReminderStore
             try
             {
                 loadedJson = BackupEncoding.GetString(original).TrimStart('\uFEFF');
-                int rejected = DecodeEvents(events);
-                if (rejected != 0) ProtectOriginal(original, "有 " + rejected + " 条异常日程未载入。");
+                bool invalidGrant;
+                int rejected = DecodeEvents(events, out invalidGrant);
+                if (rejected != 0 || invalidGrant)
+                    ProtectOriginal(original, (rejected == 0 ? "" : "有 " + rejected + " 条异常日程未载入。") +
+                        (invalidGrant ? "格式异常的模型问候授权已关闭。" : ""));
             }
             catch (Exception ex)
             {
@@ -265,7 +268,18 @@ internal sealed partial class ReminderStore
         public int AskTiming { get; set; }
         public int AskLead { get; set; }
         public bool Important { get; set; }
-        public bool AllowModelGreeting { get; set; }
+        // 保留 JSON 原始类型，防止 JavaScriptSerializer 把字符串 "true" 转成用户许可。
+        internal bool ModelAuthorized { get; private set; }
+        internal bool InvalidGrant { get; private set; }
+        public object AllowModelGreeting
+        {
+            get { return ModelAuthorized; }
+            set
+            {
+                InvalidGrant = !(value is bool);
+                ModelAuthorized = !InvalidGrant && (bool)value;
+            }
+        }
         public bool UpcomingMentioned { get; set; }
         public int Lead { get; set; }
         public int Repeat { get; set; }
@@ -339,7 +353,7 @@ internal sealed partial class ReminderStore
                 LocalRemindAt = remindAt,
                 LeadMinutes = Lead,
                 Important = Important,
-                AllowModelGreeting = AllowModelGreeting,
+                AllowModelGreeting = ModelAuthorized,
                 UpcomingMentioned = UpcomingMentioned,
                 RepeatMinutes = Repeat,
                 Muted = Muted,

@@ -77,7 +77,7 @@ internal static class ReminderBackupCheck
             resumed.RepeatMinutes == 1440 && active.Single(item=>item.Id == later.Id).SnoozeUntilUtcTicks == Now.AddMinutes(15).UtcTicks &&
             target.RestorableEvents(active,Now,Zone).Single().Id == early.Id &&
             target.ReadHistory().Single(row=>row.Event.Id == historical.Id).Outcome == "未完成" &&
-            target.ReadHistory().All(row=>!row.Event.AllowModelGreeting) && Directory.GetFiles(target.DaysDirectory).Length != 0,
+            target.ReadHistory().All(row=>!row.Event.ModelAuthorized) && Directory.GetFiles(target.DaysDirectory).Length != 0,
             "重启保留进度、提前完成、补记及镜像，拒绝通过文件授权");
         plan = target.PreviewBackup(file,active,Now,Zone);
         Require(plan.Skipped == 5 && target.MergeBackup(plan,active,false,Now,Zone) && active.Count == 3 &&

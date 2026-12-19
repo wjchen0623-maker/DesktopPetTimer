@@ -22,8 +22,9 @@ internal sealed partial class ReminderStore
     internal bool CanRepair { get { return readFailed && recoveryOriginal != null; } }
     internal string RecoveryNotice { get; private set; }
 
-    private int DecodeEvents(List<ReminderEvent> events)
+    private int DecodeEvents(List<ReminderEvent> events, out bool invalidGrant)
     {
+        invalidGrant = false;
         var json = Json();
         var doc = json.Deserialize<RawDocument>(loadedJson);
         if (doc == null) throw new ArgumentException("日程文件为空。");
@@ -45,6 +46,7 @@ internal sealed partial class ReminderStore
                     record.Status > 2 || record.AskTiming < 0 || record.AskTiming > 2 ||
                     !ValidTicks(record.LastFired) || !ValidTicks(record.LastAsk) ||
                     !ValidTicks(record.Created) || !ValidTicks(record.Updated)) continue;
+                invalidGrant |= record.InvalidGrant;
                 var item = record.ToEvent();
                 if (item == null) continue;
                 if (!ids.Add(item.Id)) duplicates.Add(item.Id);

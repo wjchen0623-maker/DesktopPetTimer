@@ -617,6 +617,9 @@ internal static class ReminderCheck
             File.WriteAllText(store.HistoryPath,data.Replace("testA","testB"));
             File.SetLastWriteTimeUtc(store.HistoryPath,stamp);
             Require(store.ReadHistory().Single().Event.Title == "testB","等长同时间外部修改仍可识别");
+            File.WriteAllText(store.HistoryPath,json.Replace("\"AllowModelGreeting\":false","\"AllowModelGreeting\":\"true\""));
+            var malformed = store.FindChatHint(active,now,Zone,false,true);
+            Require(malformed != null && !malformed.AllowModel,"历史回访不把字符串视为用户许可");
             File.WriteAllText(store.HistoryPath,json);
             original = store.ReadHistory().Single();
             var hint = store.FindChatHint(active,now,Zone,false,true);
@@ -766,6 +769,15 @@ internal static class ReminderCheck
             }
             Require(Directory.GetFiles(Path.GetDirectoryName(store.FilePath),"events.json.bad-*").Length == 2,
                 "同一坏档重启不重复复制");
+            foreach (var value in new[] { "\"true\"", "1", "null" })
+            {
+                string forged = original.Replace("\"AllowModelGreeting\":false","\"AllowModelGreeting\":" + value);
+                File.WriteAllText(store.FilePath,forged);
+                var rows = store.Load();
+                Require(rows.Count == 2 && !rows.Any(e => e.AllowModelGreeting) && store.CanRepair &&
+                    File.ReadAllText(store.FilePath) == forged && store.Repair(rows) &&
+                    !store.Load().Any(e => e.AllowModelGreeting),"非布尔授权默认关闭，保留日程和原件 " + value);
+            }
             File.WriteAllText(store.FilePath,original.Replace(bad.Id, good.Id));
             Require(store.Load().Count == 0 && store.ReadOnly, "冲突编号不绑定错误的回应与授权");
             File.WriteAllText(store.FilePath,original.Replace("\"Version\":1","\"Version\":2"));
