@@ -765,6 +765,13 @@ internal static class ChatCheck
             model.Calls[0].SetResult("桌宠回复");
             Require(await processing && session.History.Any(turn => turn.Id == id && turn.Assistant == "桌宠回复"), "Outbox message persists and publishes with its stable ID");
             Require(!await session.ProcessWebMessageAsync(exchange) && model.Calls.Count == 1, "Repeating outbox processing does not regenerate completed messages");
+            string completed = Guid.NewGuid().ToString("N");
+            File.WriteAllText(Path.Combine(queue, completed + ".json"), ChatStorage.Json().Serialize(new ChatWebRequest { Version = 2, Id = completed,
+                CharacterId = ChatCharacter.DefaultId, ConversationId = storage.DefaultBackupId(), Text = "网页直接提问", Assistant = "网页已有回复",
+                CreatedUtc = DateTimeOffset.UtcNow.AddSeconds(-1).ToString("o"), RepliedUtc = DateTimeOffset.UtcNow.ToString("o") }));
+            Require(await session.ProcessWebMessageAsync(exchange) && model.Calls.Count == 1 && session.History.Any(turn => turn.Id == completed && turn.Assistant == "网页已有回复"),
+                "A completed web reply merges without another model call");
+            Require(!await session.ProcessWebMessageAsync(exchange), "A completed web reply can only merge once");
             session.ClearHistory();
             Require(!await session.ProcessWebMessageAsync(exchange), "Deleted web messages do not reappear from an old queue");
         }

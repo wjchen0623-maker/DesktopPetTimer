@@ -95,6 +95,11 @@ button:disabled { color: #baa8b7; opacity: .55; cursor: default; }
 .message-content p + img { margin-top: .55rem; }
 .conflict { color: var(--rose); font-size: .82rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.web-composer details { margin-top: .5rem; }
+.web-composer summary { cursor: pointer; color: var(--rose); }
+.model-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .45rem; margin: .5rem 0; }
+.model-fields label { display: grid; gap: .2rem; font-size: .85rem; }
+.model-fields input { min-width: 0; padding: .35rem; color: inherit; background: var(--base); border: 1px solid var(--outline); border-radius: .35rem; }
 
 @media (min-width: 701px) {
   body { height: 100dvh; }

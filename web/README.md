@@ -29,9 +29,12 @@ node .\web\serve.mjs --open
 
 ## 验证
 
+网页连接共享文件夹后，可展开「网页独立模型」，填写 Chat Completions 接口地址、模型名、临时 API Key、可选角色性格并点击「网页直接回复」。请求由仅监听回环地址的本地预览服务转发，HTTPS 或本机 HTTP 均可；每次只携带当前会话最近最多六轮文字。模型设置留在页面，已完成回复写入 web-outbox 的版本 2 JSON 文件。网页刷新后可继续显示待合并的回复。在桌宠对应会话点击「处理网页消息」即可合并，无须再次请求模型。网页可手动重试写入未成功保存的回复。
+
 在项目目录运行桌宠测试，再把打印出的 `Test artifacts` 目录传给网页检查。这些同步包由桌宠的同步逻辑生成，使用测试数据。
 
 ```powershell
 .\scripts\Test.ps1 -Checks ChatCheck -KeepArtifacts
 node .\web\check-sync.mjs '上述 Test artifacts 目录'
+node .\web\check-model.mjs
 ```

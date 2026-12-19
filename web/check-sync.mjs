@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { copyFile, mkdtemp, readFile, rmdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readSyncFolder, readSyncPack, syncFileName, roleSyncFileName, listSyncRoles } from './sync-pack.mjs';
-import { queueMessage } from './web-outbox.mjs';
+import { queueMessage, queueCompleted, makeCompletedRequest, includeCompleted } from './web-outbox.mjs';
 
 const directory = process.argv[2];
 if (!directory) throw new Error('请指定 scripts/Test.ps1 -Checks ChatCheck -KeepArtifacts 输出的 Test artifacts 目录。');
@@ -29,6 +29,24 @@ const requestId = await queueMessage({ async getDirectoryHandle(name) {
 } }, initial.characterId, first.id, '网页请求');
 assert.equal(payload.Id, requestId);
 assert.equal(payload.Text, '网页请求');
+const complete = makeCompletedRequest(initial.characterId, first.id, '网页直接请求');
+complete.Assistant = '网页直接回复';
+complete.RepliedUtc = new Date().toISOString();
+const entries = new Map();
+const webFolder = { async getDirectoryHandle() { return {
+  async getFileHandle(name) { return { async createWritable() { return { async write(value) { entries.set(name, value); }, async close() {} }; } }; },
+  async *values() { for (const [name, content] of entries) yield { kind: 'file', name, async getFile() { return new Blob([content]); } }; }
+}; } };
+await queueCompleted(webFolder, complete);
+const pending = await includeCompleted(webFolder, await readFixture('initial'));
+assert.equal(pending.conversations.find(({ id }) => id === first.id).turns.at(-1).Assistant, '网页直接回复');
+assert.equal(pending.conversations.find(({ id }) => id === first.id).turns.at(-1).PendingWeb, true);
+await includeCompleted(webFolder, pending);
+assert.equal(pending.conversations.find(({ id }) => id === first.id).turns.length, 2);
+const deleted = await readFixture('initial');
+deleted.conversations.find(({ id }) => id === first.id).deleted.push(complete.Id);
+await includeCompleted(webFolder, deleted);
+assert.equal(deleted.conversations.find(({ id }) => id === first.id).turns.length, 1);
 assert.equal(first.turns.length, 1);
 assert.equal(first.turns[0].User, '第一轮');
 assert.equal(first.turns[0].Assistant, '开始');

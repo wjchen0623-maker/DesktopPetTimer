@@ -1,6 +1,6 @@
 import { readSyncFolder, readSyncPack, syncFileName, listSyncRoles } from './sync-pack.mjs';
 import { loadRememberedFolder, saveRememberedFolder } from './folder-connection.mjs';
-import { queueMessage } from './web-outbox.mjs';
+import { queueMessage, makeCompletedRequest, queueCompleted, completedTurn, includeCompleted } from './web-outbox.mjs';
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -8,14 +8,16 @@ const ui = {
   status: $('status'), source: $('source'),
   search: $('search'), count: $('count'), list: $('conversations'), listEmpty: $('list-empty'), intro: $('intro'), introTitle: $('empty-title'),
   guide: $('guide'), conversation: $('conversation'), title: $('conversation-title'), turnCount: $('turn-count'), transcript: $('transcript'),
-  earlier: $('load-earlier'), messages: $('message-list'), composer: $('web-composer'), webMessage: $('web-message'), webSend: $('web-send')
+  earlier: $('load-earlier'), messages: $('message-list'), composer: $('web-composer'), webMessage: $('web-message'), webSend: $('web-send'),
+  modelUrl: $('web-model-url'), modelName: $('web-model-name'), modelKey: $('web-model-key'), modelPersona: $('web-model-persona'),
+  webDirect: $('web-direct'), webDiscard: $('web-discard')
 };
 const chunkSize = 100;
 const canChooseFolder = typeof window.showDirectoryPicker === 'function';
 const readOnly = { mode: 'read' };
 const state = {
   folder: null, needsFolderAccess: false, snapshot: null, snapshotFromFolder: false,
-  activeId: null, visibleTurns: chunkSize, busy: false, imageUrls: new Map()
+  activeId: null, visibleTurns: chunkSize, busy: false, imageUrls: new Map(), unsaved: null
 };
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'short', day: 'numeric' });
 const clockFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -51,7 +53,12 @@ function updateButtons() {
   ui.disconnect.hidden = !state.folder;
   ui.disconnect.disabled = state.busy;
   ui.role.disabled = state.busy;
-  ui.webSend.disabled = state.busy;
+  ui.webSend.disabled = state.busy || Boolean(state.unsaved);
+  ui.webDirect.disabled = state.busy;
+  ui.webMessage.disabled = state.busy;
+  ui.webDirect.textContent = state.unsaved ? '重试保存网页回复' : '网页直接回复';
+  ui.webDiscard.hidden = !state.unsaved;
+  ui.webDiscard.disabled = state.busy;
 }
 
 function setBusy(busy) {
@@ -61,6 +68,7 @@ function setBusy(busy) {
 }
 
 function select(id) {
+  if (state.busy) return;
   const previous = ui.list.querySelector('[aria-current="true"]');
   previous?.removeAttribute('aria-current');
   const current = [...ui.list.querySelectorAll('button')].find((button) => button.dataset.conversation === id);
@@ -169,6 +177,7 @@ function renderTranscript(scroll = 'keep') {
     day = label;
     const article = element('article', 'turn');
     if (turn.ConflictedFromId) article.append(element('p', 'conflict', '同步冲突副本'));
+    if (turn.PendingWeb) article.append(element('p', 'metadata', '网页回复 · 等待桌宠合并'));
     if (!turn.IsOpening) appendMessage(article, { speaker: '我', text: turn.User, sticker: turn.UserStickerId, date: sent, me: true });
     const name = roleName(state.snapshot.characterId);
     appendMessage(article, { speaker: turn.IsOpening ? `${name} · 主动搭话` : name, text: turn.Assistant, sticker: turn.AssistantStickerId, date: replied });
@@ -253,7 +262,8 @@ async function refreshFolder({ askForAccess = false, remember = false } = {}) {
     ui.role.replaceChildren(...roles.map(id => { const option = element('option', '', roleName(id)); option.value = id; return option; }));
     ui.role.value = roles.includes(previous) ? previous : roles.includes('sparxie') ? 'sparxie' : roles[0];
     ui.role.hidden = false;
-    showSnapshot(await readSyncFolder(folder, ui.role.value), folder.name, true);
+    const snapshot = await readSyncFolder(folder, ui.role.value);
+    showSnapshot(await includeCompleted(folder, snapshot), folder.name, true);
   } catch (error) {
     if (error.name === 'NotAllowedError' || error.name === 'SecurityError') state.needsFolderAccess = true;
     readError(error);
@@ -337,6 +347,55 @@ ui.webSend.addEventListener('click', async () => {
     feedback('待发消息已写入文件夹。请在桌宠对应会话处理网页消息。');
   } catch (error) { feedback(error.message || '待发消息暂未保存。', true); }
   finally { setBusy(false); }
+});
+
+ui.webDirect.addEventListener('click', async () => {
+  if (!state.folder || !state.snapshotFromFolder || !state.activeId || state.busy) return;
+  const item = state.snapshot.conversations.find(({ id }) => id === state.activeId);
+  const text = ui.webMessage.value.trim();
+  if (!item || (!text && !state.unsaved)) return;
+  setBusy(true);
+  try {
+    if (state.unsaved && (state.unsaved.folder !== state.folder || state.unsaved.request.ConversationId !== item.id || state.unsaved.request.CharacterId !== state.snapshot.characterId))
+      throw new Error('请返回原文件夹及原会话保存这条回复，或选择舍弃未保存回复。');
+    if (await state.folder.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error('网页回复需要该文件夹的写入授权。');
+    if (!state.unsaved) {
+      const request = makeCompletedRequest(state.snapshot.characterId, item.id, text);
+      const messages = [{ role: 'system', content: `你是桌宠${roleName(state.snapshot.characterId)}。自然、清楚地回应用户。${ui.modelPersona.value.trim()}` }];
+      const history = [];
+      let budget = 15000;
+      for (const turn of item.turns.slice(-6).reverse()) {
+        const user = turn.User.slice(-2000), assistant = turn.Assistant.slice(-2000);
+        if (user.length + assistant.length > budget) break;
+        if (assistant) history.unshift({ role: 'assistant', content: assistant });
+        if (user) history.unshift({ role: 'user', content: user });
+        budget -= user.length + assistant.length;
+      }
+      messages.push(...history, { role: 'user', content: text });
+      feedback('网页模型正在回复…');
+      const response = await fetch('/api/model-reply', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: ui.modelUrl.value.trim(), model: ui.modelName.value, key: ui.modelKey.value, messages }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || '模型请求未完成。');
+      request.Assistant = result.reply;
+      request.RepliedUtc = new Date().toISOString();
+      state.unsaved = { folder: state.folder, request };
+    }
+    const request = state.unsaved.request;
+    await queueCompleted(state.folder, request);
+    if (!item.turns.some(turn => turn.Id === request.Id)) item.turns.push(completedTurn(request));
+    state.unsaved = null;
+    if (ui.webMessage.value.trim() === request.Text) ui.webMessage.value = '';
+    renderList(); renderTranscript('bottom');
+    feedback('网页回复已保存，桌宠可在对应会话合并。');
+  } catch (error) { feedback(state.unsaved ? `${error.message} 回复仍在当前页面，可以重试保存。` : error.message, true); }
+  finally { setBusy(false); }
+});
+ui.webDiscard.addEventListener('click', () => {
+  if (state.busy || !state.unsaved || !window.confirm('舍弃当前未成功保存的网页回复？')) return;
+  state.unsaved = null;
+  updateButtons();
+  feedback('未保存的网页回复已舍弃。');
 });
 ui.search.addEventListener('input', renderList);
 ui.earlier.addEventListener('click', () => {

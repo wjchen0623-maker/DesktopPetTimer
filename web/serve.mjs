@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
+import { handleModelRequest } from './model-proxy.mjs';
 
 const file = (path) => fileURLToPath(new URL(path, import.meta.url));
 function asset(primary, legacy) {
@@ -32,13 +33,17 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('端口
 
 const headers = {
   'Cache-Control': 'no-store',
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff'
 };
 const server = createServer((request, response) => {
   if (request.headers.host !== `${host}:${server.address().port}`) {
     response.writeHead(403, headers).end();
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/model-reply') {
+    void handleModelRequest(request, response, headers, `http://${host}:${server.address().port}`, server.address().port);
     return;
   }
   if (request.method !== 'GET' && request.method !== 'HEAD') {

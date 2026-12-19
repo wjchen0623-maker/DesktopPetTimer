@@ -11,6 +11,18 @@ internal sealed class ChatWebRequest
     public string ConversationId { get; set; }
     public string Text { get; set; }
     public string CreatedUtc { get; set; }
+    public string Assistant { get; set; }
+    public string RepliedUtc { get; set; }
+
+    internal bool Completed
+    {
+        get
+        {
+            DateTimeOffset sent, replied;
+            return Version == 2 && !string.IsNullOrWhiteSpace(Assistant) && Assistant.Length <= 16000 &&
+                DateTimeOffset.TryParse(CreatedUtc, out sent) && DateTimeOffset.TryParse(RepliedUtc, out replied) && replied >= sent;
+        }
+    }
 }
 
 internal static class ChatWebOutbox
@@ -24,12 +36,12 @@ internal static class ChatWebOutbox
         foreach (string path in Directory.EnumerateFiles(folder, "*.json"))
         {
             string id = Path.GetFileNameWithoutExtension(path);
-            if (!ChatBackupArchive.IsId(id) || processed.Contains(id) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 || new FileInfo(path).Length > 32768) continue;
+            if (!ChatBackupArchive.IsId(id) || processed.Contains(id) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 || new FileInfo(path).Length > 128 * 1024) continue;
             ChatWebRequest request;
             try { request = ChatStorage.Json().Deserialize<ChatWebRequest>(File.ReadAllText(path)); }
             catch (ArgumentException) { continue; }
             catch (InvalidOperationException) { continue; }
-            if (request == null || request.Version != 1 || request.Id != id || request.CharacterId != characterId || request.ConversationId != conversationId ||
+            if (request == null || (request.Version != 1 && !request.Completed) || request.Id != id || request.CharacterId != characterId || request.ConversationId != conversationId ||
                 string.IsNullOrWhiteSpace(request.Text) || request.Text.Length > 4000) continue;
             result.Add(request);
         }

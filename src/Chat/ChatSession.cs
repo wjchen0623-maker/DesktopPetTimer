@@ -459,7 +459,21 @@ internal sealed class ChatSession : IDisposable
             await SyncFolderAsync(directory);
             if (CurrentConversation.Id != selected || HasDraft) throw new ChatException("当前会话已经改变，请重试。");
             if (History.Any(turn => turn.Id == request.Id) || storage.LoadSyncState(selected, true).DeletedTurnIds.Contains(request.Id)) return false;
-            await SendAsync(request.Text, null, request.Id);
+            if (request.Completed)
+            {
+                var turn = new ChatTurn { Id = request.Id, User = request.Text, Assistant = request.Assistant,
+                    UserTimeUtc = DateTimeOffset.Parse(request.CreatedUtc).ToUniversalTime().ToString("o"),
+                    TimeUtc = DateTimeOffset.Parse(request.RepliedUtc).ToUniversalTime().ToString("o") };
+                SaveTurn(turn);
+                Reply = turn.Assistant; LastInput = turn.User; Error = ErrorSummary = "";
+                ReplyStickerId = LastInputStickerId = null;
+                State = ChatState.Replied;
+                try { Memory.CollectCandidates(CurrentConversation.Id, new[] { turn }); }
+                catch (IOException) { Notice = "回复已保存，记忆候选暂未保存。"; }
+                catch (UnauthorizedAccessException) { Notice = "回复已保存，记忆候选目录无法访问。"; }
+                Notify();
+            }
+            else await SendAsync(request.Text, null, request.Id);
             if (State != ChatState.Replied || !History.Any(turn => turn.Id == request.Id)) throw new ChatException("网页消息尚未获得回复，可稍后重试。");
             await SyncFolderAsync(directory);
         }

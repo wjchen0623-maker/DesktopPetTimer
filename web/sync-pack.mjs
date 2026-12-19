@@ -162,7 +162,7 @@ function makeConversation(item, id) {
     used.add(turn.Id);
     if (!deleted.has(turn.Id) && !deleted.has(turn.ConflictedFromId)) turns.push(turn);
   }
-  return { id, title: item.Title, turns };
+  return { id, title: item.Title, turns, deleted: [...deleted] };
 }
 
 export function roleSyncFileName(roleId) {
