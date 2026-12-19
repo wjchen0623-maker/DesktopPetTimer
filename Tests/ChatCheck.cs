@@ -47,6 +47,7 @@ internal static class ChatCheck
             Await(TestTopicLibrary());
             Await(TestSharedMemory());
             Await(TestLongHistoryMemory());
+            TestRetrievedMemory();
             Await(TestStickers());
             Await(TestBackup());
             Await(TestFolderSync());
@@ -700,6 +701,22 @@ internal static class ChatCheck
         model.Calls.Last().SetResult("好的。");
         await request;
         return system;
+    }
+
+    static void TestRetrievedMemory()
+    {
+        var storage = new ChatStorage(Path.Combine(root, "retrieval-memory"));
+        var memory = new ChatMemoryLibrary(storage);
+        memory.CollectCandidates("default", new[] { new ChatTurn { Id = "old", User = "我喜欢天文学和观测星空。今天天气很好。", Assistant = "好的" } });
+        Require(memory.Candidates.Count == 1 && memory.ForRequest("default", "天文学").Count == 0, "Unconfirmed candidates stay outside model context");
+        memory.ResolveCandidate(memory.Candidates[0].Id, "用户喜欢天文学和观测星空", true);
+        memory = new ChatMemoryLibrary(storage);
+        Require(memory.ForRequest("default", "你认为天文学如何").Single().Contains("观测星空") && memory.ForRequest("other", "天文学").Count == 0,
+            "Confirmed memory is retrieved by relevance after restart and remains scoped to its source conversation");
+        Require(memory.ForRequest("default", "今天吃什么").Count == 0, "Irrelevant confirmed memories are skipped");
+        memory.Update(memory.Notes.Single().Id, "用户喜欢天文学和行星观测");
+        Require(memory.ForRequest("default", "行星观测").Single().Contains("行星观测"), "Editing replaces the retrieved text");
+        Console.WriteLine("PASS local memory candidates, user confirmation, relevance, conversation scope, edit and restart");
     }
 
     static async Task TestLongHistoryMemory()

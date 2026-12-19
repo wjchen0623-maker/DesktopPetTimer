@@ -115,7 +115,7 @@ internal sealed class ChatWindow : Window
         scroll = new ScrollViewer { Content = messages, Height = Math.Max(100, Math.Min(320, SystemParameters.WorkArea.Height - 420)),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         body.Children.Add(scroll);
-        memory = new ChatMemoryPanel(session.Memory) { Height = scroll.Height, Visibility = Visibility.Collapsed };
+        memory = new ChatMemoryPanel(session) { Height = scroll.Height, Visibility = Visibility.Collapsed };
         body.Children.Add(memory);
         conversationOptions = new ChatConversationPanel(session) { Height = scroll.Height, Visibility = Visibility.Collapsed };
         body.Children.Add(conversationOptions);

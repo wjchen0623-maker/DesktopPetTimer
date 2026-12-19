@@ -8,16 +8,20 @@ using System.Windows.Controls;
 internal sealed class ChatMemoryPanel : ScrollViewer
 {
     private readonly ChatMemoryLibrary library;
+    private readonly ChatSession session;
     private readonly TextBox editor;
     private readonly ComboBox source;
     private readonly StackPanel entries;
+    private readonly StackPanel candidates;
     private readonly TextBlock feedback;
     private string conversationId;
     private IList<ChatConversation> catalog;
+    private IList<ChatMemoryCandidate> displayedCandidates;
 
-    internal ChatMemoryPanel(ChatMemoryLibrary library)
+    internal ChatMemoryPanel(ChatSession session)
     {
-        this.library = library;
+        this.session = session;
+        library = session.Memory;
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         var body = new StackPanel();
@@ -44,6 +48,12 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         feedback.SetResourceReference(TextBlock.ForegroundProperty, "Error");
         feedback.Visibility = Visibility.Collapsed;
         body.Children.Add(feedback);
+        body.Children.Add(ChatUi.Button("从本会话记录提取候选", delegate
+        {
+            if (TryUpdate(session.CollectCurrentMemoryCandidates)) RefreshCandidates();
+        }));
+        candidates = new StackPanel();
+        body.Children.Add(candidates);
         entries = new StackPanel();
         body.Children.Add(entries);
         source.SelectionChanged += delegate { RefreshNotes(); };
@@ -51,7 +61,11 @@ internal sealed class ChatMemoryPanel : ScrollViewer
 
     internal void ShowFor(string id, IList<ChatConversation> conversations)
     {
-        if (conversationId == id && ReferenceEquals(catalog, conversations)) return;
+        if (conversationId == id && ReferenceEquals(catalog, conversations))
+        {
+            if (!ReferenceEquals(displayedCandidates, library.Candidates)) RefreshCandidates();
+            return;
+        }
         conversationId = id;
         catalog = conversations;
         var previous = source.SelectedItem as ChatConversation;
@@ -59,6 +73,30 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         source.ItemsSource = sources;
         source.SelectedItem = sources.FirstOrDefault(item => item.Id == (previous == null ? null : previous.Id)) ?? sources[0];
         feedback.Visibility = Visibility.Collapsed;
+        RefreshCandidates();
+    }
+
+    private void RefreshCandidates()
+    {
+        displayedCandidates = library.Candidates;
+        candidates.Children.Clear();
+        foreach (var candidate in displayedCandidates.Where(item => !item.Resolved && item.ConversationId == conversationId))
+        {
+            var text = ChatUi.Input(candidate.Text, true, 46);
+            text.MaxLength = ChatMemoryLibrary.TextLimit;
+            candidates.Children.Add(ChatUi.Hint("待确认记忆"));
+            candidates.Children.Add(text);
+            var actions = new WrapPanel();
+            actions.Children.Add(ChatUi.Button("确认记忆", delegate
+            {
+                if (TryUpdate(delegate { library.ResolveCandidate(candidate.Id, text.Text, true); })) { RefreshNotes(); RefreshCandidates(); }
+            }, true));
+            actions.Children.Add(ChatUi.Button("忽略", delegate
+            {
+                if (TryUpdate(delegate { library.ResolveCandidate(candidate.Id, null, false); })) RefreshCandidates();
+            }));
+            candidates.Children.Add(actions);
+        }
     }
 
     private void RefreshNotes()
@@ -76,6 +114,23 @@ internal sealed class ChatMemoryPanel : ScrollViewer
             delete.Margin = new Thickness(8, 0, 0, 0);
             DockPanel.SetDock(delete, Dock.Right);
             row.Children.Add(delete);
+            var edit = ChatUi.Button("修改", delegate
+            {
+                var dialog = new Window { Title = "修改记忆", Owner = Window.GetWindow(this), Width = 350, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+                var panel = new StackPanel { Margin = new Thickness(16) };
+                DialogTheme.Apply(dialog, panel);
+                ChatUi.Resources(dialog, false);
+                var input = ChatUi.Input(note.Text, true, 100);
+                input.MaxLength = ChatMemoryLibrary.TextLimit;
+                panel.Children.Add(input);
+                panel.Children.Add(ChatUi.Button("保存修改", delegate
+                {
+                    if (TryUpdate(delegate { library.Update(note.Id, input.Text); })) { dialog.Close(); RefreshNotes(); }
+                }, true));
+                dialog.ShowDialog();
+            });
+            DockPanel.SetDock(edit, Dock.Right);
+            row.Children.Add(edit);
             var check = new CheckBox
             {
                 Content = new TextBlock { Text = note.Text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center },

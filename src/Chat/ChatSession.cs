@@ -445,6 +445,8 @@ internal sealed class ChatSession : IDisposable
 
     internal Task RetryAsync() { return SendAsync(LastInput, LastInputStickerId); }
 
+    internal void CollectCurrentMemoryCandidates() { Memory.CollectCandidates(CurrentConversation.Id, history); }
+
     internal async Task SendAsync(string text, string stickerId = null)
     {
         if (disposed || Busy || BackupBusy || (string.IsNullOrWhiteSpace(text) && string.IsNullOrEmpty(stickerId))) return;
@@ -466,7 +468,7 @@ internal sealed class ChatSession : IDisposable
             Draft = text; DraftStickerId = stickerId; Notify(); return;
         }
         DateTimeOffset sentAt = utcNow().ToUniversalTime();
-        var memories = Memory.ForConversation(CurrentConversation.Id);
+        var memories = Memory.ForRequest(CurrentConversation.Id, text);
         var profile = UsesUserProfile ? UserProfile : null;
         bool wantsOpening = string.IsNullOrEmpty(stickerId) && ChatTopic.IsOpeningRequest(text);
         var topic = wantsOpening ? ChatTopic.Next(settings.Proactive, previousRequestedTopic) : null;
@@ -496,8 +498,12 @@ internal sealed class ChatSession : IDisposable
             ReplyStickerId = replySticker;
             if (topic != null) previousRequestedTopic = topic.Id;
             NoteTopicUsed(material);
-            SaveTurn(new ChatTurn { User = text, Assistant = reply, UserStickerId = stickerId, AssistantStickerId = replySticker, UserTimeUtc = sentAt.ToString("o"),
-                TimeUtc = utcNow().ToUniversalTime().ToString("o"), TopicMaterial = material == null ? continuation : material.Reference });
+            var turn = new ChatTurn { User = text, Assistant = reply, UserStickerId = stickerId, AssistantStickerId = replySticker, UserTimeUtc = sentAt.ToString("o"),
+                TimeUtc = utcNow().ToUniversalTime().ToString("o"), TopicMaterial = material == null ? continuation : material.Reference };
+            SaveTurn(turn);
+            try { Memory.CollectCandidates(CurrentConversation.Id, new[] { turn }); }
+            catch (IOException) { Notice = "回复已保存，记忆候选暂未保存。"; }
+            catch (UnauthorizedAccessException) { Notice = "回复已保存，记忆候选目录无法访问。"; }
             State = ChatState.Replied;
         }
         catch (OperationCanceledException)

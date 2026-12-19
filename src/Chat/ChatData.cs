@@ -375,6 +375,14 @@ internal sealed class ChatStorage
 
     internal void SaveMemory(List<ChatMemoryNote> notes) { Write("shared-memory.json", Json().Serialize(notes)); }
 
+    internal List<ChatMemoryCandidate> LoadMemoryCandidates()
+    {
+        return (Read<List<ChatMemoryCandidate>>("memory-candidates.json") ?? new List<ChatMemoryCandidate>())
+            .Where(item => item != null && !string.IsNullOrWhiteSpace(item.Id) && !string.IsNullOrWhiteSpace(item.Text) && !string.IsNullOrWhiteSpace(item.ConversationId)).ToList();
+    }
+
+    internal void SaveMemoryCandidates(List<ChatMemoryCandidate> candidates) { Write("memory-candidates.json", Json().Serialize(candidates)); }
+
     internal List<ChatSticker> LoadStickers()
     {
         var stickers = new List<ChatSticker>();
