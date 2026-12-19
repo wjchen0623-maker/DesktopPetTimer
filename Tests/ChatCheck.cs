@@ -50,8 +50,11 @@ internal static class ChatCheck
             Await(TestLongHistoryMemory());
             TestRetrievedMemory();
             TestAutomaticMemoryLearning();
+            TestMemoryRevisions();
             Await(TestMemoryAnalysis());
             Await(TestProfileLearning());
+            TestProfileRevisions();
+            Await(TestRevisionContext());
             TestPersonalizedTopics();
             TestAdaptiveHabits();
             TestKnowledgeTransfer();
@@ -997,6 +1000,171 @@ internal static class ChatCheck
                 "Enabling automatic memory backfills existing local history without a model request");
         }
         Console.WriteLine("PASS opt-in automatic memory, evidence, ambiguous and conflicting review, source scope, correction, batch review and durable withdrawal");
+    }
+
+    static ChatTurn RevisionTurn(string id, string user, DateTimeOffset time)
+    {
+        return new ChatTurn { Id = id, User = user, Assistant = "收到", UserTimeUtc = time.ToString("o"), TimeUtc = time.AddSeconds(1).ToString("o") };
+    }
+
+    static void TestMemoryRevisions()
+    {
+        var change = ChatFactRevision.Parse("我以前喜欢咖啡，现在不喜欢了。");
+        Require(change != null && change.Current.Evidence == "我不喜欢咖啡" && change.Replaces(ChatPersonalFact.Parse("我喜欢咖啡")), "Explicit elliptical correction is normalized to the current fact");
+        Require(ChatFactRevision.Parse("我以前习惯晚睡，现在改成早起。").Current.Field == "Habits" &&
+            ChatFactRevision.Parse("我的研究方向从控制改为流体。").Previous.Evidence == "我的研究方向是控制" &&
+            ChatFactRevision.Parse("我已经毕业了。").Current.Field == "Background", "Routine and life-stage changes have explicit structured subjects");
+        Require(ChatFactRevision.Parse("如果我不再喜欢咖啡？") == null && ChatFactRevision.Parse("我以前喜欢咖啡，现在更喜欢茶。") == null &&
+            ChatFactRevision.Parse("今天我不再喜欢咖啡。") == null, "Temporary, hypothetical and comparative statements are not automatic revisions");
+
+        var storage = new ChatStorage(Path.Combine(root, "memory-versions"));
+        var library = new ChatMemoryLibrary(storage);
+        var now = DateTimeOffset.UtcNow.AddMinutes(1);
+        var first = RevisionTurn("first", "我喜欢咖啡。", now);
+        var second = RevisionTurn("second", "我不再喜欢咖啡了。", now.AddMinutes(1));
+        var third = RevisionTurn("third", "我现在喜欢咖啡了。", now.AddMinutes(2));
+        library.CollectCandidates("default", new[] { first }, true, true);
+        var original = library.Notes.Single(); library.SetEnabled(original.Id, "other", true);
+        Require(!library.ForRequest("default", second.User).Contains(original.Text), "The current explicit correction suppresses the previous fact even before its model reply");
+        library.CollectCandidates("default", new[] { second }, true, true);
+        var negative = library.Notes.Single(note => note.IsEnabled("default"));
+        Require(negative.Text == "我不喜欢咖啡" && negative.Automatic && library.Notes.Single(note => note.Id == original.Id).IsEnabled("other") &&
+            !library.Notes.Single(note => note.Id == original.Id).IsEnabled("default"), "Explicit newer correction versions an automatic note only in its authorized conversation");
+        library.CollectCandidates("default", new[] { third }, true, true);
+        var newest = library.Notes.Single(note => note.IsEnabled("default"));
+        Require(newest.Text == "我喜欢咖啡" && newest.Id != original.Id && library.ReplacedBy(library.Notes.Single(note => note.Id == negative.Id), "default") == newest.Id,
+            "A later explicit reversion is a new observation rather than resurrecting the historical note");
+        library = new ChatMemoryLibrary(storage);
+        library.CollectCandidates("default", new[] { first, second, third, RevisionTurn("historical", "我不再喜欢咖啡。", now.AddMinutes(-1)) }, true);
+        Require(library.Notes.Single(note => note.IsEnabled("default")).Id == newest.Id && !library.IsSuspended(newest, "default"), "An older correction cannot override or suspend a newer fact on rescan");
+        library.RestoreVersion(negative.Id, "default");
+        Require(library.Notes.Single(note => note.IsEnabled("default")).Id == negative.Id && library.Notes.Single(note => note.Id == original.Id).IsEnabled("other"), "User restores the prior scoped version without changing another conversation");
+
+        library.Add("我喜欢绿茶", "default");
+        var manual = library.Notes.Single(note => note.Text == "我喜欢绿茶");
+        var manualChange = RevisionTurn("manual-change", "我不再喜欢绿茶。", now.AddMinutes(5));
+        library.CollectCandidates("default", new[] { manualChange }, true, true);
+        var pending = library.Candidates.Single(candidate => candidate.TurnId == manualChange.Id);
+        Require(!pending.Resolved && library.IsSuspended(manual, "default") && !library.ForRequest("default", "绿茶").Contains(manual.Text) && manual.IsEnabled("default"),
+            "A newer contradiction of a manually confirmed memory is suspended pending user review, not overwritten");
+        library.ResolveCandidate(pending.Id, pending.Text, false);
+        Require(!library.IsSuspended(manual, "default"), "Ignoring the proposed correction re-enables the prior context");
+        library.CollectCandidates("default", new[] { RevisionTurn("manual-change-2", "我现在不喜欢绿茶了。", now.AddMinutes(6)) }, true, true);
+        pending = library.Candidates.Single(candidate => candidate.TurnId == "manual-change-2");
+        library.ResolveCandidate(pending.Id, pending.Text, true);
+        Require(library.Notes.Any(note => note.Text == "我不喜欢绿茶" && note.IsEnabled("default")) && library.ReplacedBy(library.Notes.Single(note => note.Id == manual.Id), "default") != null,
+            "A single explicit confirmation retires the protected old memory and activates the correction");
+        library.CollectCandidates("default", new[] { RevisionTurn("plain-1", "我喜欢木工。", now.AddMinutes(7)) }, true, true);
+        var woodworking = library.Notes.Single(note => note.Text == "我喜欢木工");
+        library.CollectCandidates("default", new[] { RevisionTurn("plain-2", "我不喜欢木工。", now.AddMinutes(8)) }, true, true);
+        Require(library.IsSuspended(woodworking, "default") && !library.Candidates.Single(candidate => candidate.TurnId == "plain-2").Resolved, "Plain direct contradiction is recognized and held for review instead of automatic revision");
+        library.CollectCandidates("default", new[] { RevisionTurn("tea-a", "我喜欢薄荷茶。", now.AddMinutes(10)) }, true, true);
+        library.CollectCandidates("other", new[] { RevisionTurn("tea-b", "我喜欢薄荷茶。", now.AddMinutes(20)) }, true, true);
+        library.CollectCandidates("other", new[] { RevisionTurn("tea-early", "我不再喜欢薄荷茶。", now.AddMinutes(15)) }, true);
+        var mint = library.Notes.Single(note => note.Text == "我喜欢薄荷茶");
+        Require(mint.IsEnabled("other") && !library.IsSuspended(mint, "other"), "A newer reaffirmation in another conversation protects that scope against older evidence");
+        string transfer = Path.Combine(root, "memory-versions-export.json");
+        ChatKnowledgeTransfer.Export(transfer, ChatCharacter.DefaultId, new ChatUserProfile().Normalize(), "", library.Notes);
+        var exchanged = ChatKnowledgeTransfer.Read(transfer, ChatCharacter.DefaultId);
+        Require(!exchanged.Memories.Any(note => library.Notes.Any(local => local.Id == note.Id && local.IsRetiredEverywhere)), "Historical-only memory versions do not enter the existing knowledge exchange package");
+
+        var historical = new ChatMemoryLibrary(new ChatStorage(Path.Combine(root, "historical-revisions")));
+        historical.CollectCandidates("default", new[] { first, second, third }, true);
+        Require(historical.Notes.Count(note => note.IsEnabled("default")) == 1 && historical.Notes.Single(note => note.IsEnabled("default")).Text == "我喜欢咖啡", "Historical backfill selects the last explicit change, not the first obsolete statement");
+        Console.WriteLine("PASS explicit revision parsing, chronology, scoped versioning, suspension, protected confirmation, reversion and restart");
+    }
+
+    static void TestProfileRevisions()
+    {
+        var storage = new ChatStorage(Path.Combine(root, "profile-versions"));
+        var profile = new ChatProfileLearning(storage);
+        var manual = new ChatUserProfile { PreferredName = "旧称", Interests = "咖啡\n电影" }.Normalize();
+        var now = DateTimeOffset.UtcNow.AddMinutes(1);
+        var initial = new[] { RevisionTurn("i1", "我喜欢观星。", now), RevisionTurn("i2", "我习惯晚睡。", now.AddSeconds(1)),
+            RevisionTurn("i3", "我的研究方向是控制。", now.AddSeconds(2)) };
+        profile.CollectLocal("role-a", "default", initial, ChatProfileLearning.Automatic, manual, true);
+        Require(profile.Effective(manual).Habits.Contains("晚睡") && profile.Effective(manual).Background.Contains("控制"), "Habit and background are current learned profile fields");
+        var oldInterest = profile.Entries.Single(item => item.Text.Contains("观星"));
+        var corrections = new[] { RevisionTurn("r1", "我不再喜欢观星。", now.AddMinutes(1)),
+            RevisionTurn("r2", "我以前习惯晚睡，现在改成早起。", now.AddMinutes(2)), RevisionTurn("r3", "我的研究方向从控制改为流体。", now.AddMinutes(3)) };
+        profile.CollectLocal("role-a", "default", corrections, ChatProfileLearning.Automatic, manual, true);
+        var effective = profile.Effective(manual);
+        Require(effective.Interests.Contains("我不喜欢观星") && !effective.Interests.Contains("我喜欢观星") && effective.Habits.Contains("早起") && !effective.Habits.Contains("晚睡") && effective.Background.Contains("流体") && !effective.Background.Contains("控制"),
+            "Explicit newer automatic profile corrections replace earlier preference, habit and background globally");
+        Require(profile.Entries.Single(item => item.Id == oldInterest.Id).SupersededBy != null, "Previous learned version is retained for restoration");
+        profile.CollectLocal("role-b", "default", new[] { RevisionTurn("old-other-role", "我现在喜欢观星了。", now.AddMinutes(-1)) }, ChatProfileLearning.Automatic, manual);
+        Require(profile.Effective(manual).Interests.Contains("我不喜欢观星") && !profile.IsSuspended(profile.Entries.Single(item => item.Active && item.Text.Contains("观星")), "role-b", "default"),
+            "Historical evidence from another role cannot supersede newer global profile evidence");
+        var nameChange = RevisionTurn("name", "以后改叫我新称。", now.AddMinutes(4));
+        profile.CollectLocal("role-a", "default", new[] { nameChange }, ChatProfileLearning.Automatic, manual, true);
+        var name = profile.Entries.Single(item => item.TurnId == nameChange.Id);
+        Require(!name.Resolved && profile.Effective(manual, "role-a", "default").PreferredName == "" && profile.Effective(manual, "role-b", "default").PreferredName == "旧称",
+            "A protected manual nickname is temporarily hidden only in the source conversation until reviewed");
+        profile.Resolve(name.Id, name.Text, true, manual);
+        Require(profile.Effective(manual).PreferredName == "新称" && manual.PreferredName == "旧称", "Confirmed global correction masks only the matching old manually entered value");
+        var changedManual = new ChatUserProfile { PreferredName = "手动新称", Interests = manual.Interests }.Normalize();
+        Require(profile.Effective(changedManual).PreferredName == "手动新称", "A later manual edit takes priority over a previously approved overlay");
+        profile.Resolve(name.Id, null, false, manual);
+        Require(profile.Effective(manual).PreferredName == "旧称", "Withdrawing a confirmed correction restores the original manual value");
+
+        var coffee = RevisionTurn("coffee", "我不再喜欢咖啡。", now.AddMinutes(5));
+        profile.CollectLocal("role-a", "default", new[] { coffee }, ChatProfileLearning.Automatic, manual, true);
+        var coffeeCandidate = profile.Entries.Single(item => item.TurnId == coffee.Id);
+        Require(!coffeeCandidate.Resolved && profile.Effective(manual, "role-a", "default").Interests.Contains("电影") && !profile.Effective(manual, "role-a", "default").Interests.Contains("咖啡") &&
+            profile.Effective(manual, "role-b", "default").Interests.Contains("咖啡"), "Suspending one contradicted manual line retains unrelated interests and other roles' profile until confirmation");
+        profile.Resolve(coffeeCandidate.Id, coffeeCandidate.Text, true, manual);
+        Require(profile.Effective(manual).Interests.Contains("我不喜欢咖啡") && profile.Effective(manual).Interests.Contains("电影") && manual.Interests.Contains("咖啡"), "Review updates the effective profile while retaining the old hand-written source");
+        profile = new ChatProfileLearning(storage);
+        profile.CollectLocal("role-a", "default", initial.Concat(corrections), ChatProfileLearning.Automatic, manual);
+        Require(profile.Effective(manual).Habits.Contains("早起") && profile.Effective(manual).Interests.Contains("我不喜欢观星"), "Version decisions persist across restart and rescan");
+        profile.RestoreVersion(oldInterest.Id, manual);
+        Require(profile.Effective(manual).Interests.Contains("我喜欢观星") && !profile.Effective(manual).Interests.Contains("我不喜欢观星"), "An explicitly selected historical learned profile version can be restored globally");
+        profile.CollectLocal("role-a", "default", new[] { RevisionTurn("writing-1", "我喜欢书法。", now.AddMinutes(10)) }, ChatProfileLearning.Automatic, manual, true);
+        profile.CollectLocal("role-b", "default", new[] { RevisionTurn("writing-2", "我喜欢书法。", now.AddMinutes(20)) }, ChatProfileLearning.Automatic, manual, true);
+        profile.CollectLocal("role-a", "default", new[] { RevisionTurn("writing-old", "我不再喜欢书法。", now.AddMinutes(15)) }, ChatProfileLearning.Automatic, manual);
+        Require(profile.Effective(manual).Interests.Contains("我喜欢书法") && !profile.Effective(manual).Interests.Contains("我不喜欢书法"), "A later reaffirmation of an unchanged shared profile protects it from stale corrections");
+        profile.CollectLocal("role-a", "default", new[] { RevisionTurn("writing-3", "我不喜欢书法。", now.AddMinutes(21)) }, ChatProfileLearning.Automatic, manual, true);
+        var plain = profile.Entries.Single(item => item.TurnId == "writing-3");
+        Require(!plain.Resolved && !profile.Effective(manual, "role-a", "default").Interests.Contains("我喜欢书法") && profile.Effective(manual, "role-b", "default").Interests.Contains("我喜欢书法"),
+            "Direct contradictory profile evidence without clear change wording waits for confirmation and only suspends the source conversation");
+        Console.WriteLine("PASS shared profile version chronology, habits and life facts, manual protection, scoped review, restore and restart");
+    }
+
+    static async Task TestRevisionContext()
+    {
+        var storage = new ChatStorage(Path.Combine(root, "revision-context"));
+        storage.SaveSettings(Config());
+        var now = DateTimeOffset.UtcNow.AddMinutes(1);
+        storage.SaveHistory(new List<ChatTurn> { RevisionTurn("source", "我喜欢咖啡。", now) });
+        var model = new ControlledModel();
+        using (var session = new ChatSession(storage, model, () => now.AddMinutes(1)))
+        {
+            session.SetAutomaticMemorySave(true);
+            session.SetProfileLearningMode(ChatProfileLearning.Automatic);
+            Task<bool> analysis = session.AnalyzeMemoryAsync();
+            model.Calls[0].SetResult(ChatStorage.Json().Serialize(new ChatMemoryAnalysisReply { Summary = "旧摘要：用户喜欢咖啡。", Candidates = new List<ChatMemoryAnalysisItem>(), ProfileCandidates = new List<ChatProfileProposal>() }));
+            Require(await analysis, "Initial summary produced"); session.SaveApprovedSummary(session.MemoryAnalysis.Draft);
+            Task reply = session.SendAsync("我不再喜欢咖啡了。");
+            string prompt = model.Messages[1][0].content;
+            Require(!prompt.Contains("【用户已确认的本会话历史摘要】") && !prompt.Contains("我喜欢咖啡"), "Current correction excludes stale memory, profile and approved summary before sending the request");
+            model.Calls[1].SetResult("我记住你不再喜欢咖啡了。"); await reply;
+            Require(session.ApprovedMemorySummary == null && session.MemoryAnalysis.Approved.Contains("旧摘要"), "Explicit change invalidates the old approved summary without deleting its original text");
+            bool staleApprovalBlocked = false;
+            try { session.SaveApprovedSummary(session.MemoryAnalysis.Draft); }
+            catch (ChatException) { staleApprovalBlocked = true; }
+            Require(staleApprovalBlocked, "A summary which predates the latest revision cannot be reapproved before the updated history is analyzed");
+            Task next = session.SendAsync("你记得我的偏好吗？");
+            prompt = model.Messages[2][0].content;
+            Require(prompt.Contains("我不喜欢咖啡") && !prompt.Contains("我喜欢咖啡") && !prompt.Contains("【用户已确认的本会话历史摘要】"),
+                "New current memory and profile enter subsequent requests without stale summary");
+            model.Calls[2].SetResult("你不喜欢咖啡。"); await next;
+            Task<bool> updated = session.AnalyzeMemoryAsync();
+            model.Calls[3].SetResult(ChatStorage.Json().Serialize(new ChatMemoryAnalysisReply { Summary = "新摘要：用户不喜欢咖啡。", Candidates = new List<ChatMemoryAnalysisItem>(), ProfileCandidates = new List<ChatProfileProposal>() }));
+            Require(await updated, "New summary incorporates the latest correction");
+            session.SaveApprovedSummary(session.MemoryAnalysis.Draft);
+            Require(session.ApprovedMemorySummary == "新摘要：用户不喜欢咖啡。", "Reanalysis permits approval of the current summary");
+        }
+        Console.WriteLine("PASS correction-aware current and subsequent request context and stale summary invalidation");
     }
 
     static async Task TestProfileLearning()

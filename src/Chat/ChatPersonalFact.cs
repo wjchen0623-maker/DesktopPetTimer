@@ -20,7 +20,7 @@ internal sealed class ChatPersonalFact
     internal static bool PotentialMemory(string text)
     {
         string clean = Clean(text);
-        return new[] { "记住", "请记住", "我喜欢", "我不喜欢", "我一直喜欢", "我一直不喜欢", "我平时喜欢", "我长期喜欢", "我长期从事", "我习惯", "我不习惯", "我的偏好是", "我希望你以后", "我希望你每次", "我希望你回答时", "我希望你叫我", "以后叫我", "请称呼我", "我的研究方向是", "我的长期目标是", "我不再喜欢", "我不再习惯", "我以前喜欢", "我以前习惯", "我更喜欢" }.Any(clean.StartsWith);
+        return new[] { "记住", "请记住", "我喜欢", "我不喜欢", "我一直喜欢", "我一直不喜欢", "我平时喜欢", "我长期喜欢", "我长期从事", "我习惯", "我不习惯", "我的偏好是", "我希望你以后", "我希望你每次", "我希望你回答时", "我希望你叫我", "以后叫我", "请称呼我", "我的研究方向是", "我的长期目标是", "我的工作方向是", "我的学习阶段是", "我的工作状态是", "我不再喜欢", "我不再习惯", "我以前喜欢", "我以前习惯", "我更喜欢" }.Any(clean.StartsWith) || ChatFactRevision.Parse(text) != null;
     }
 
     internal static ChatPersonalFact Parse(string evidence)
@@ -36,15 +36,15 @@ internal sealed class ChatPersonalFact
             if (text.StartsWith(prefix, StringComparison.Ordinal)) return Create("PreferredName", text.Substring(prefix.Length), "name", original, false, true);
         foreach (string prefix in new[] { "我一直不喜欢", "我不喜欢", "我一直喜欢", "我平时喜欢", "我长期喜欢", "我更喜欢", "我的偏好是", "我喜欢" })
             if (text.StartsWith(prefix, StringComparison.Ordinal)) return Create("Interests", text.Substring(prefix.Length), null, original, prefix.Contains("不喜欢"));
-        foreach (string prefix in new[] { "我的研究方向是", "我的长期目标是", "我长期从事" })
-            if (text.StartsWith(prefix, StringComparison.Ordinal)) return Create("Background", text.Substring(prefix.Length), prefix, original, false);
+        foreach (string prefix in new[] { "我的研究方向是", "我的长期目标是", "我的工作方向是", "我的学习阶段是", "我的工作状态是", "我长期从事" })
+            if (text.StartsWith(prefix, StringComparison.Ordinal)) return Create("Background", text.Substring(prefix.Length), (prefix == "我长期从事" ? "我的工作方向是" : prefix), original, false);
         foreach (string prefix in new[] { "我希望你以后", "我希望你每次", "我希望你回答时", "我不习惯", "我习惯" })
             if (text.StartsWith(prefix, StringComparison.Ordinal))
             {
                 string value = text.Substring(prefix.Length);
                 if (prefix == "我希望你回答时" || new[] { "回答", "回复", "解释", "交流", "说话", "详细", "简短", "结论", "例子", "推导", "语气", "提问", "思考", "学习", "阅读", "先看", "先听" }.Any(value.Contains))
                     return Create("Communication", value, null, original, prefix == "我不习惯");
-                return prefix == "我习惯" || prefix == "我不习惯" ? Create("MemoryOnly", value, null, original, prefix == "我不习惯") : null;
+                return prefix == "我习惯" || prefix == "我不习惯" ? Create("Habits", value, null, original, prefix == "我不习惯") : null;
             }
         int identifier = text.IndexOf("代号是", StringComparison.Ordinal);
         if (identifier < 0) identifier = text.IndexOf("编号是", StringComparison.Ordinal);

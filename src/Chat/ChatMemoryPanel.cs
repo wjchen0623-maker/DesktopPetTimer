@@ -114,7 +114,7 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         automaticSave.IsChecked = session.CurrentOptions.AutomaticMemorySave;
         summary.Text = displayedAnalysis.Draft ?? displayedAnalysis.Approved ?? "";
         analysisStatus.Text = "已分析 " + (displayedAnalysis.AnalyzedKeys == null ? 0 : displayedAnalysis.AnalyzedKeys.Count) + " 轮 · " +
-            (string.IsNullOrEmpty(session.ApprovedMemorySummary) ? "摘要尚未授权或需重新分析" : "本会话已使用确认摘要") +
+            (string.IsNullOrEmpty(session.ApprovedMemorySummary) ? (!string.IsNullOrEmpty(displayedAnalysis.RequiredSummaryKey) ? "资料已更正，重新分析后确认摘要" : "摘要尚未授权或需重新分析") : "本会话已使用确认摘要") +
             (session.CurrentOptions.ProfileLearningMode == ChatProfileLearning.Off ? "" : " · 画像已分析 " + (displayedAnalysis.ProfileAnalyzedKeys == null ? 0 : displayedAnalysis.ProfileAnalyzedKeys.Count) + " 轮");
     }
 
@@ -147,7 +147,10 @@ internal sealed class ChatMemoryPanel : ScrollViewer
             var text = ChatUi.Input(candidate.Text, true, 46);
             text.MaxLength = ChatMemoryLibrary.TextLimit;
             edited.Add(candidate.Id, text);
-            candidates.Children.Add(ChatUi.Hint(library.HasConflict(candidate) ? "待确认记忆 · 可能与现有记忆冲突，请核对" : "待确认记忆"));
+            bool correction = ChatFactRevision.Parse(candidate.Evidence) != null || candidate.RevisionTargets != null && candidate.RevisionTargets.Count > 0;
+            candidates.Children.Add(ChatUi.Hint(correction ? "待确认更正 · 请核对旧值及新值" : library.HasConflict(candidate) ? "待确认记忆 · 可能与现有记忆冲突，请核对" : "待确认记忆"));
+            if (correction && candidate.RevisionTargets != null && candidate.RevisionTargets.Count > 0)
+                candidates.Children.Add(ChatUi.Hint("暂缓使用旧资料：" + string.Join("；", candidate.RevisionTargets.Select(item => item.Text))));
             candidates.Children.Add(text);
             if (!string.IsNullOrWhiteSpace(candidate.Evidence) && ChatPersonalFact.Clean(candidate.Evidence) != candidate.Text)
                 candidates.Children.Add(ChatUi.Hint("原话：" + candidate.Evidence));
@@ -155,13 +158,13 @@ internal sealed class ChatMemoryPanel : ScrollViewer
             var include = new CheckBox { Content = "批量确认", Margin = new Thickness(0, 4, 7, 4),
                 IsChecked = !library.HasConflict(candidate) && ChatPersonalFact.Parse(candidate.Evidence) != null && ChatPersonalFact.Clean(candidate.Evidence) == candidate.Text };
             selected.Add(candidate.Id, include); actions.Children.Add(include);
-            actions.Children.Add(ChatUi.Button("确认记忆", delegate
+            actions.Children.Add(ChatUi.Button(correction ? "确认更正" : "确认记忆", delegate
             {
                 if (TryUpdate(delegate { library.ResolveCandidate(candidate.Id, text.Text, true); })) { RefreshNotes(); RefreshCandidates(); }
             }, true));
             actions.Children.Add(ChatUi.Button("忽略", delegate
             {
-                if (TryUpdate(delegate { library.ResolveCandidate(candidate.Id, null, false); })) RefreshCandidates();
+                if (TryUpdate(delegate { library.ResolveCandidate(candidate.Id, null, false); })) { RefreshCandidates(); RefreshNotes(); }
             }));
             candidates.Children.Add(actions);
         }
@@ -178,6 +181,13 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         foreach (var note in notes)
         {
             var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
+            bool archived = library.ReplacedBy(note, conversationId) != null;
+            if (archived)
+            {
+                var restore = ChatUi.Button("恢复旧版", delegate { if (TryUpdate(delegate { library.RestoreVersion(note.Id, conversationId); })) RefreshNotes(); });
+                restore.ToolTip = "仅在当前会话切回旧版本并暂停当前替代条目。";
+                DockPanel.SetDock(restore, Dock.Right); row.Children.Add(restore);
+            }
             var delete = ChatUi.Button("删除", delegate { Remove(note.Id); });
             delete.VerticalAlignment = VerticalAlignment.Center;
             delete.Margin = new Thickness(8, 0, 0, 0);
@@ -202,9 +212,10 @@ internal sealed class ChatMemoryPanel : ScrollViewer
             row.Children.Add(edit);
             var check = new CheckBox
             {
-                Content = new TextBlock { Text = (note.Automatic ? "自动记录 · " : "") + note.Text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center },
+                Content = new TextBlock { Text = (archived ? "历史版本 · " : library.IsSuspended(note, conversationId) ? "待更正，暂缓使用 · " : note.Automatic ? "自动记录 · " : "") + note.Text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center },
                 IsChecked = note.IsEnabled(conversationId), VerticalAlignment = VerticalAlignment.Center
             };
+            if (archived) check.IsEnabled = false;
             if (!string.IsNullOrWhiteSpace(note.SourceEvidence)) check.ToolTip = "来源原话：" + note.SourceEvidence;
             System.Windows.Automation.AutomationProperties.SetName(check, note.Text);
             check.Click += delegate

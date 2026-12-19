@@ -78,7 +78,7 @@ internal static class ChatKnowledgeSync
     {
         return new ChatKnowledgePackage { Version = 1, CharacterId = characterId,
             Profile = options.Profile ? profile.Normalize() : new ChatUserProfile(), Persona = options.Persona ? persona : "",
-            Memories = options.Memories ? notes.Select(note => new ChatMemoryNote { Id = note.Id, Text = note.Text,
+            Memories = options.Memories ? notes.Where(note => !note.IsRetiredEverywhere).Select(note => new ChatMemoryNote { Id = note.Id, Text = note.Text,
                 RetrieveWhenRelevant = note.RetrieveWhenRelevant, ConversationIds = new List<string>() }).ToList() : new List<ChatMemoryNote>() };
     }
 
@@ -90,7 +90,7 @@ internal static class ChatKnowledgeSync
                 PreferredName = NewValue(seen, "name", scoped.Profile.PreferredName),
                 Interests = NewValue(seen, "interests", scoped.Profile.Interests),
                 Communication = NewValue(seen, "communication", scoped.Profile.Communication),
-                Background = NewValue(seen, "background", scoped.Profile.Background) },
+                Background = NewValue(seen, "background", scoped.Profile.Background), Habits = NewValue(seen, "habits", scoped.Profile.Habits) },
             Persona = NewValue(seen, "persona", scoped.Persona),
             Memories = scoped.Memories.Where(note => NewValue(seen, "memory", note.Text) != "").ToList() };
     }

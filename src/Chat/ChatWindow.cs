@@ -335,6 +335,7 @@ internal sealed class ChatWindow : Window
             memoryButton.Content = pending > 0 ? "共享记忆（" + pending + "待确认）" : "共享记忆";
         }
         if (conversationOptions.Visibility == Visibility.Visible) conversationOptions.ShowCurrent();
+        else optionsButton.Content = session.PendingProfileRevisionCount > 0 ? "会话设置（" + session.PendingProfileRevisionCount + "画像更正）" : "会话设置";
     }
 
     private void RefreshConversationPicker()

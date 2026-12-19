@@ -253,6 +253,8 @@ internal sealed class ChatBubbleWindow : Window
         }
         if ((kind == ChatBubbleKind.Input || kind == ChatBubbleKind.Reply) && session.PendingMemoryCount > 0)
             content.Children.Add(ChatUi.Hint("有 " + session.PendingMemoryCount + " 条待确认记忆，可在完整聊天的「共享记忆」中查看。"));
+        if ((kind == ChatBubbleKind.Input || kind == ChatBubbleKind.Reply) && session.PendingProfileRevisionCount > 0)
+            content.Children.Add(ChatUi.Hint("有 " + session.PendingProfileRevisionCount + " 条画像更正待确认，可在完整聊天的「会话设置」中核对。"));
         if (!string.IsNullOrEmpty(session.Notice)) content.Children.Add(ChatUi.Hint(session.Notice));
         Reposition();
         if (!IsVisible) Show();

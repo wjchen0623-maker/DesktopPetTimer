@@ -14,7 +14,7 @@ internal sealed class ChatConversationPanel : ScrollViewer
     private readonly CheckBox allowReminders;
     private bool refreshing;
     private readonly StackPanel profileEditor, learnedEntries;
-    private readonly TextBox preferredName, interests, communication, background;
+    private readonly TextBox preferredName, interests, communication, background, habits;
     private readonly TextBlock feedback;
     private readonly TextBlock learningStatus, effectivePreview;
     private IList<ChatLearnedProfileEntry> displayedLearning;
@@ -75,6 +75,7 @@ internal sealed class ChatConversationPanel : ScrollViewer
         interests = ProfileField("兴趣与偏好", true);
         communication = ProfileField("交流与思考习惯", true);
         background = ProfileField("学习、工作与长期目标", true);
+        habits = ProfileField("生活与使用习惯", true);
         profileEditor.Children.Add(ChatUi.Button("从已确认记忆补充兴趣候选", delegate
         {
             string draft = interests.Text.Trim();
@@ -164,6 +165,7 @@ internal sealed class ChatConversationPanel : ScrollViewer
         interests.Text = session.UserProfile.Interests;
         communication.Text = session.UserProfile.Communication;
         background.Text = session.UserProfile.Background;
+        habits.Text = session.UserProfile.Habits;
         RefreshLearning();
     }
 
@@ -173,7 +175,7 @@ internal sealed class ChatConversationPanel : ScrollViewer
         {
             PreferredName = preferredName.Text,
             Interests = interests.Text,
-            Communication = communication.Text, Background = background.Text
+            Communication = communication.Text, Background = background.Text, Habits = habits.Text
         };
         if (TrySave(delegate { session.SaveUserProfile(profile); }, "已保存用户画像。")) RefreshLearning();
     }
@@ -198,7 +200,7 @@ internal sealed class ChatConversationPanel : ScrollViewer
         learningStatus.Text = "本会话已分析画像 " + (displayedAnalysis.ProfileAnalyzedKeys == null ? 0 : displayedAnalysis.ProfileAnalyzedKeys.Count) + " 轮；全局待确认 " + displayedLearning.Count(item => !item.Resolved) + " 条。";
         var effective = session.EffectiveUserProfile;
         effectivePreview.Text = "当前生效画像（手填资料优先）\n" + string.Join("\n", new[] {
-            "称呼：" + effective.PreferredName, "兴趣：" + effective.Interests, "交流：" + effective.Communication, "背景：" + effective.Background });
+            "称呼：" + effective.PreferredName, "兴趣：" + effective.Interests, "交流：" + effective.Communication, "背景：" + effective.Background, "习惯：" + effective.Habits });
         learnedEntries.Children.Clear();
         var pending = new Dictionary<string, TextBox>();
         var selected = new Dictionary<string, CheckBox>();
@@ -206,13 +208,26 @@ internal sealed class ChatConversationPanel : ScrollViewer
         {
             TrySave(delegate { session.ConfirmProfileEntries(pending.Where(item => selected[item.Key].IsChecked == true).ToDictionary(item => item.Key, item => item.Value.Text)); }, "已合并可确认的候选，剩余内容请单独审核。");
         }, true));
-        foreach (var entry in displayedLearning.Where(item => item.Active || !item.Resolved))
+        foreach (var entry in displayedLearning.Where(item => item.Active || !item.Resolved || item.SupersededBy != null))
         {
-            learnedEntries.Children.Add(ChatUi.Hint(ChatProfileLearning.Label(entry.Field) + (entry.Active ? (entry.Automatic ? " · 自动补充" : " · 已确认") : " · 待确认")));
+            bool archived = !entry.Active && entry.SupersededBy != null;
+            bool correction = ChatProfileLearning.EntryRevision(entry) != null;
+            bool suspended = session.ProfileLearning.IsSuspended(entry, session.Character.Id, session.CurrentConversation.Id);
+            learnedEntries.Children.Add(ChatUi.Hint(ChatProfileLearning.Label(entry.Field) + (archived ? " · 历史版本" : suspended ? " · 待更正，暂缓使用" : entry.Active ? (entry.Automatic ? " · 自动补充" : " · 已确认") : correction ? " · 待确认更正" : " · 待确认")));
             var text = ChatUi.Input(entry.Text, true, 46); text.MaxLength = ChatUserProfile.FieldLimit;
+            text.IsReadOnly = archived;
             learnedEntries.Children.Add(text);
             learnedEntries.Children.Add(ChatUi.Hint("来源角色：" + entry.CharacterId + " · 原话：" + entry.Evidence));
+            if (!entry.Resolved && correction && entry.RevisionTargets != null && entry.RevisionTargets.Count > 0)
+                learnedEntries.Children.Add(ChatUi.Hint("当前来源会话暂缓使用：" + string.Join("；", entry.RevisionTargets.Select(item => item.Text))));
+            if (entry.ManualBefore != null) learnedEntries.Children.Add(ChatUi.Hint("对应的旧手填资料：" + entry.ManualBefore));
             var actions = new WrapPanel();
+            if (archived)
+            {
+                actions.Children.Add(ChatUi.Button("恢复旧版", delegate { TrySave(delegate { session.RestoreProfileVersion(entry.Id); }, "已恢复此画像版本。"); }));
+                learnedEntries.Children.Add(actions);
+                continue;
+            }
             if (!entry.Resolved)
             {
                 pending.Add(entry.Id, text);
@@ -221,7 +236,7 @@ internal sealed class ChatConversationPanel : ScrollViewer
                     IsChecked = fact != null && fact.Field == entry.Field && fact.Value == entry.Text };
                 selected.Add(entry.Id, include); actions.Children.Add(include);
             }
-            actions.Children.Add(ChatUi.Button(entry.Active ? "保存修改" : "确认画像", delegate
+            actions.Children.Add(ChatUi.Button(entry.Active ? "保存修改" : correction ? "确认画像更正" : "确认画像", delegate
                 { TrySave(delegate { session.ResolveProfileEntry(entry.Id, text.Text, true); }, "画像资料已保存。"); }, true));
             actions.Children.Add(ChatUi.Button(entry.Active ? "撤回画像" : "忽略画像", delegate
                 { TrySave(delegate { session.ResolveProfileEntry(entry.Id, null, false); }, "已撤回或忽略该条资料。"); }));

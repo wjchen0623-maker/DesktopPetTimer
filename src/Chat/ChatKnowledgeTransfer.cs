@@ -18,7 +18,7 @@ internal static class ChatKnowledgeTransfer
     {
         path = Path.GetFullPath(path);
         var package = new ChatKnowledgePackage { Version = 1, CharacterId = characterId, Profile = profile, Persona = persona,
-            Memories = memories.Select(note => new ChatMemoryNote { Id = note.Id, Text = note.Text, RetrieveWhenRelevant = note.RetrieveWhenRelevant,
+            Memories = memories.Where(note => !note.IsRetiredEverywhere).Select(note => new ChatMemoryNote { Id = note.Id, Text = note.Text, RetrieveWhenRelevant = note.RetrieveWhenRelevant,
                 ConversationIds = new List<string>() }).ToList() };
         string json = ChatStorage.Json().Serialize(package);
         if (package.Memories.Count > 5000 || System.Text.Encoding.UTF8.GetByteCount(json) > 4 * 1024 * 1024)
