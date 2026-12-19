@@ -84,7 +84,7 @@ internal static class CharacterThemeCheck
         Require(seen.Count >= 4, "四款内置主题使用不同的主色");
         var library = (PetCharacterLibrary)typeof(PetWindow).GetField("characters",Member).GetValue(pet);
         string file = Path.Combine(folder,"sample.petpack");
-        DateTime eventStart = DateTime.Now.AddMinutes(10);
+        DateTime eventStart = DateTime.Now.AddSeconds(45);
         var evt = new ReminderEvent { Title = "导入角色测试{start}", LocalStart = eventStart, LocalEnd = eventStart.AddHours(1),
             LocalRemindAt = DateTime.Now, Level = ReminderLevel.AtTime };
         string failure;
@@ -93,12 +93,18 @@ internal static class CharacterThemeCheck
         var card = (ReminderBubbleWindow)typeof(PetWindow).GetField("reminderBubble",Member).GetValue(pet);
         Require(card != null && evt.LastFiredUtcTicks > 0, "正常日程入口产生提醒");
         long fired = evt.LastFiredUtcTicks;
+        var second = new ReminderEvent { Title = "队列适配", LocalStart = eventStart.AddHours(2), LocalEnd = eventStart.AddHours(3),
+            LocalRemindAt = DateTime.Now, Level = ReminderLevel.AtTime };
+        Require(pet.SaveReminder(second, out failure), failure);
+        typeof(PetWindow).GetMethod("CheckReminders",Member).Invoke(pet,null);
         WritePack(file,System.Drawing.Color.FromArgb(40,180,130),true);
         var sample = library.Import(file);
         switchPose.Invoke(pet,new object[]{sample.Appearances[0]});
         var mint = CharacterTheme.Current.Style;
         Pump();
         Require(Visuals(card).OfType<TextBlock>().Any(t => t.Text == "样本通知·" + evt.Title) && card.Icon == mint.Portrait, "导入角色即时接管已展示的日程卡");
+        Require(Visuals(card).OfType<TextBlock>().Any(t => t.Text.Contains("1 / 2")) && second.LastFiredUtcTicks == 0,
+            "导入角色共用待处理数量，其他日程不被消费");
         var checkAt = typeof(PetWindow).GetMethod("CheckRemindersAt", Member);
         checkAt.Invoke(pet, new object[] { new DateTimeOffset(eventStart) });
         Require(Visuals(card).OfType<TextBlock>().Any(t => t.Text == "样本到点·" + evt.Title) && evt.LastFiredUtcTicks == fired,

@@ -297,6 +297,7 @@ internal sealed partial class PetWindow : Window
         if (AlertRaised) StartVisuals();
         SavePreferences();
         if (characterChanged) RebindChatAfterAppearance();
+        PositionReminderBadge();
         if (chat != null || thoughtPreview != null || reminderBubble != null || reminderPreview != null)
         {
             UpdateLayout();

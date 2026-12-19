@@ -35,8 +35,8 @@ internal sealed partial class PetWindow
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
-        LocationChanged += delegate { PositionBubbleWindow(reminderBubble ?? reminderPreview); };
-        SizeChanged += delegate { PositionBubbleWindow(reminderBubble ?? reminderPreview); };
+        LocationChanged += delegate { PositionBubbleWindow(reminderBubble ?? reminderPreview); PositionReminderBadge(); };
+        SizeChanged += delegate { PositionBubbleWindow(reminderBubble ?? reminderPreview); PositionReminderBadge(); };
         reminderTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
         reminderTimer.Tick += delegate { CheckReminders(); };
         reminderTimer.Start();
@@ -82,7 +82,7 @@ internal sealed partial class PetWindow
             reminderDialog.SetHistoryError(reminderStore.HistoryError);
         }
         if (settingsDialog != null) settingsDialog.RefreshReminderSummary();
-        if (alerting || pressPoint.HasValue || (reminderBubble != null && reminderBubble.IsMouseCaptureWithin)) return;
+        if (alerting || pressPoint.HasValue || studyBusy || (reminderBubble != null && reminderBubble.IsMouseCaptureWithin)) return;
         bool resumed;
         var occurrence = reminderQueue.Select(reminderEvents, reminderOccurrence, now, TimeZoneInfo.Local,
             reminderStore.QuietHours, out resumed);
@@ -98,9 +98,17 @@ internal sealed partial class PetWindow
                     reminderBubble.SetText(refreshed.Heading, ReminderMessage(refreshed), refreshed.Detail, false);
                 }
             }
+            if (reminderBubble != null || reminderBadge != null || reminderEvents.Exists(item => item.PendingCard.HasValue))
+                RefreshQueueView(now);
             return;
         }
-        if (occurrence == null) { EndReminder(); return; }
+        if (occurrence == null) { EndReminder(); RefreshQueueView(now); return; }
+        ShowReminder(occurrence, now, resumed, false);
+    }
+
+    private void ShowReminder(ReminderOccurrence occurrence, DateTimeOffset now, bool resumed, bool browsing)
+    {
+        CloseReminderBadge();
         if (reminderPreviewing) CloseReminderPreview();
         if (previewing) StopAlert();
         if (reminderOccurrence != null && reminderOccurrence.Event != occurrence.Event)
@@ -114,7 +122,8 @@ internal sealed partial class PetWindow
         reminderOccurrence = occurrence;
         reminderShowing = true;
         RestoreForAlert();
-        if (resumed) StartVisuals(); else StartReminderVisuals();
+        if (!browsing && !resumed) StartReminderVisuals();
+        else if (effectsWindow == null) StartVisuals();
         if (reminderBubble == null)
         {
             ReminderBubbleWindow bubble = null;
@@ -125,6 +134,8 @@ internal sealed partial class PetWindow
                 ReminderStore.Study(occurrence.Event) ? new Action<string>(op => {
                     if (reminderBubble == bubble) BubbleStudyAction(op);
                 }) : null) { Owner = this, Topmost = true };
+            bubble.BindQueue(delegate(ReminderEvent target) { if (reminderBubble == bubble) ChooseReminder(target); },
+                delegate { if (reminderBubble == bubble) FoldReminders(); });
             bubble.Closed += delegate { if (reminderBubble == bubble) { reminderBubble = null; EndReminder(); } };
             bubble.SizeChanged += delegate { PositionBubbleWindow(bubble); };
             reminderBubble = bubble;
@@ -133,9 +144,12 @@ internal sealed partial class PetWindow
         }
         else RefreshReminderText();
         ApplyLayer(true);
-        if (resumed) return;
-        ReminderSchedule.MarkShown(occurrence.Event, occurrence, now);
-        if (!PersistReminders()) reminderBubble.ShowSaveError(reminderStore.SaveError);
+        if (!resumed)
+        {
+            ReminderSchedule.MarkShown(occurrence.Event, occurrence, now);
+            if (!PersistReminders()) reminderBubble.ShowSaveError(reminderStore.SaveError);
+        }
+        RefreshQueueView(now);
     }
 
     private string ReminderMessage(ReminderOccurrence occurrence)
@@ -176,6 +190,7 @@ internal sealed partial class PetWindow
         CloseThoughtPreview();
         CancelIdleAnimation();
         CancelClickGesture();
+        CloseReminderBadge();
         reminderPreviewing = true;
         RestoreForAlert();
         StartReminderVisuals();
@@ -272,6 +287,7 @@ internal sealed partial class PetWindow
 
     private void CloseReminders()
     {
+        CloseReminderBadge();
         CloseReminderPreview();
         if (source != null && !source.IsDisposed) source.RemoveHook(ReminderClockMessage);
         if (clockRecheck != null) { clockRecheck.Abort(); clockRecheck = null; }
@@ -414,6 +430,7 @@ internal sealed partial class PetWindow
             }
             else EndReminder();
         }
+        if (reminderBubble != null || reminderBadge != null) RefreshQueueView(DateTimeOffset.UtcNow);
         if (settingsDialog != null) settingsDialog.RefreshReminderSummary();
         return true;
     }
@@ -428,6 +445,7 @@ internal sealed partial class PetWindow
         if (PersistReminders())
         {
             if (reminderOccurrence != null && reminderOccurrence.Event.Id == id) EndReminder();
+            else if (reminderBubble != null || reminderBadge != null) RefreshQueueView(DateTimeOffset.UtcNow);
             if (settingsDialog != null) settingsDialog.RefreshReminderSummary();
             return true;
         }

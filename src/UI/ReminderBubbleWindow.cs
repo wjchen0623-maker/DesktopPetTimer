@@ -8,7 +8,7 @@ using System.Windows.Media.Effects;
 /// 桌宠旁边的日程提醒卡片：不抢焦点、不进入任务栏，跟随角色层级。
 /// 只负责展示和收集回应，状态变化由 PetWindow 应用并持久化。
 /// </summary>
-internal sealed class ReminderBubbleWindow : Window
+internal sealed partial class ReminderBubbleWindow : Window
 {
     private readonly TextBlock saveError;
     private Button studyPause;
@@ -17,7 +17,7 @@ internal sealed class ReminderBubbleWindow : Window
         Action acknowledge, Action complete, Action snooze, Action<string> study = null)
     {
         Title = "日程提醒";
-        Width = 300;
+        Width = 328;
         SizeToContent = SizeToContent.Height;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -39,7 +39,7 @@ internal sealed class ReminderBubbleWindow : Window
         };
         var header = new DockPanel();
         header.Children.Add(DialogTheme.Portrait(24));
-        header.Children.Add(headingText);
+        BuildNavigation(header);
         content.Children.Add(header);
         messageText = new TextBlock
         {
@@ -59,6 +59,7 @@ internal sealed class ReminderBubbleWindow : Window
         saveError = new TextBlock { Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap,
             Foreground = (Brush)FindResource("Error"), FontSize = 12 };
         content.Children.Add(saveError);
+        content.Children.Add(navigation);
         SetText(heading, message, detail);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
         var accept = new Button { Content = "收到", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 6, 0), FontSize = 12 };
@@ -109,9 +110,10 @@ internal sealed class ReminderBubbleWindow : Window
             Child = content
         };
         Content = card;
+        PreviewKeyDown += QueueKeys;
         PreviewKeyDown += delegate(object sender, System.Windows.Input.KeyEventArgs e)
         {
-            if (e.Key == System.Windows.Input.Key.Escape) { acknowledge(); e.Handled = true; }
+            if (!e.Handled && e.Key == System.Windows.Input.Key.Escape) { acknowledge(); e.Handled = true; }
         };
     }
 

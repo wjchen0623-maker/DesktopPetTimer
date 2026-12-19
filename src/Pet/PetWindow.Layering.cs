@@ -56,6 +56,7 @@ internal sealed partial class PetWindow
         if (actionCue != null) actionCue.SyncLayer();
         if (thoughtPreview != null) thoughtPreview.RefreshPlacement();
         if (reminderBubble != null) reminderBubble.SyncLayer(raised);
+        if (reminderBadge != null && reminderBadge.Topmost != raised) reminderBadge.Topmost = raised;
         if (reminderPreview != null) reminderPreview.SyncLayer(raised);
         // Include timer/appearance dialogs and nested chat settings. Only actual
         // layer transitions force a group reorder; ordinary timer starts do not.

@@ -28,6 +28,7 @@ internal static class ReminderWindowCheck
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         try
         {
+            VisualQueue();
             DialogEntryAndFollow(false);
             DialogEntryAndFollow(true);
             RunScenario(false);
@@ -232,6 +233,106 @@ internal static class ReminderWindowCheck
         finally { pet.Close(); Pump(80); }
     }
 
+    private static void QueueClick(PetWindow pet, string name)
+    {
+        var bubble = (Window)Get(pet, "reminderBubble");
+        var button = Descendants(bubble).OfType<Button>().Single(b => Equals(b.Content, name) ||
+            System.Windows.Automation.AutomationProperties.GetName(b) == name);
+        Require(button.IsVisible, "队列按钮可见 " + name);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump(100);
+    }
+
+    private static void Snapshot(Window window, string file)
+    {
+        window.UpdateLayout();
+        var root = (FrameworkElement)window.Content;
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth * 2 + 32),
+            (int)Math.Ceiling(root.ActualHeight * 2 + 32), 192, 192, PixelFormats.Pbgra32);
+        image.Render(root);
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+        using (var stream = File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, file))) encoder.Save(stream);
+    }
+
+    private static void VisualQueue()
+    {
+        var folder = NewFolder("queue-views");
+        var pet = OpenPet(folder, false);
+        try
+        {
+            DateTime now = DateTime.Now;
+            var events = (List<ReminderEvent>)Get(pet, "reminderEvents");
+            var a = new ReminderEvent { Title = "提交课程报告", Important = true, LocalStart = now.AddMinutes(15),
+                LocalEnd = now.AddHours(1), LocalRemindAt = now.AddMinutes(-2) };
+            var b = new ReminderEvent { Title = "整理实验数据", LocalStart = now.AddMinutes(30),
+                LocalEnd = now.AddHours(1), LocalRemindAt = now.AddMinutes(-4) };
+            var c = new ReminderEvent { Title = "与小组核对下周实验计划及所有需要复查的原始记录", LocalStart = now.AddMinutes(40),
+                LocalEnd = now.AddHours(2), LocalRemindAt = now.AddMinutes(-3) };
+            var study = new ReminderEvent { Id = "finals-queue-test", Title = "复习笔记", LocalStart = now.AddMinutes(50),
+                LocalEnd = now.AddMinutes(50), LocalRemindAt = now.AddMinutes(-1) };
+            events.AddRange(new[] { a, b, c, study });
+            Call(pet, "CheckReminders"); Pump(160);
+            var bubble = (Window)Get(pet, "reminderBubble");
+            Require(ReminderTextOf(pet).Contains("1 / 4") && ReminderTextOf(pet).Contains(a.Title) &&
+                b.LastFiredUtcTicks == 0, "重要卡置前，待处理数量正确，尚未展示不消费");
+            Snapshot(bubble, "queue.png");
+            QueueClick(pet, "待处理列表");
+            Require(Descendants(bubble).OfType<Button>().Count(item => item.Tag is ReminderEvent) == 4 &&
+                c.LastFiredUtcTicks == 0, "展开列表未触发其他日程");
+            Snapshot(bubble, "queue-list.png");
+            QueueClick(pet, "查看提醒 " + c.Title);
+            Require(ReminderTextOf(pet).Contains("3 / 4") && !a.Muted && b.LastFiredUtcTicks == 0 &&
+                c.LastFiredUtcTicks > 0, "选择第三张，不误确认或跳过中间项");
+            QueueClick(pet, "下一条");
+            Require(ReminderTextOf(pet).Contains(study.Title) && Descendants((Window)Get(pet,"reminderBubble")).OfType<Button>()
+                .Any(btn => Equals(btn.Content,"本节完成")), "切换到学习日程时显示专用操作");
+            QueueClick(pet, "下一条");
+            Require(ReminderTextOf(pet).Contains("1 / 4"), "下一条循环到第一条");
+            QueueClick(pet, "上一条");
+            Require(ReminderTextOf(pet).Contains("4 / 4"), "上一条循环到最后一条");
+            bubble = (Window)Get(pet,"reminderBubble");
+            bubble.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(bubble), Environment.TickCount, Key.Right)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            Pump(100);
+            Require(ReminderTextOf(pet).Contains(a.Title), "方向键切换");
+            QueueClick(pet, "下一条");
+            long fired = b.LastFiredUtcTicks;
+            Require(fired > 0 && events.All(evt => !evt.Muted), "浏览不代为确认");
+            QueueClick(pet, "收起");
+            var badge = (Window)Get(pet, "reminderBadge");
+            Require(badge != null && badge.IsVisible && Get(pet,"reminderBubble") == null &&
+                !(bool)Get(pet,"reminderShowing") && Get(pet,"effectsWindow") == null && !NativeTopmost(pet),
+                "收起全部已展示提醒后只保留安静入口，恢复原层级");
+            Snapshot(badge, "queue-badge.png");
+            var look = PetAppearance.All.First(p => p.Character.id == "firefly");
+            Call(pet, "SetAppearance", look); Pump(80);
+            Require(badge.Icon == CharacterTheme.Current.Style.Portrait &&
+                Descendants(badge).OfType<TextBlock>().Any(t => t.Text.Contains("4 条")), "收纳入口换角色且保留数量");
+            Require(pet.DeleteReminder(study.Id), "删除收纳中的学习事件");
+            pet.Close(); Pump(100);
+            pet = OpenPet(folder, false);
+            badge = (Window)Get(pet, "reminderBadge");
+            Require(badge != null && Get(pet, "reminderBubble") == null &&
+                Descendants(badge).OfType<TextBlock>().Any(t => t.Text.Contains("3 条")), "真实重启恢复三个收纳项，不重弹");
+            Descendants(badge).OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(100);
+            Require(ReminderTextOf(pet).Contains("1 / 3") && Get(pet, "reminderBadge") == null, "点击收纳入口恢复列表");
+            QueueClick(pet, "下一条");
+            QueueClick(pet, "稍后 10 分钟");
+            events = (List<ReminderEvent>)Get(pet,"reminderEvents");
+            Require(events.Single(evt => evt.Id == b.Id).SnoozeUntilUtcTicks > 0 &&
+                events.Single(evt => evt.Id == b.Id).LastFiredUtcTicks == fired && ReminderTextOf(pet).Contains("1 / 2"),
+                "稍后只改变当前卡片，恢复上一张并更新数量");
+            Call(pet, "CheckRemindersAt", DateTimeOffset.Now.AddSeconds(65)); Pump(120);
+            badge = (Window)Get(pet, "reminderBadge");
+            Require(badge != null && Get(pet, "effectsWindow") == null && events.All(evt => !evt.Muted), "超时自动收起，不代为确认");
+            Require(pet.DeleteReminder(a.Id) && pet.DeleteReminder(c.Id) && Get(pet,"reminderBadge") == null,
+                "最后一张收纳卡移除后入口消失");
+            Console.WriteLine("PASS 队列导航、列表直达、学习卡、收纳、重启、角色切换与逐条回应");
+        }
+        finally { pet.Close(); Pump(80); }
+    }
+
     private static void PendingDoesNotBlock()
     {
         var pet = OpenPet(NewFolder("unanswered"), false);
@@ -247,7 +348,7 @@ internal static class ReminderWindowCheck
             events.Add(b);
             Call(pet, "CheckRemindersAt", now);
             var old = (Window)Get(pet, "reminderBubble");
-            var oldDone = Descendants(old).OfType<Button>().Single(button => (string)button.Content == "已完成");
+            var oldDone = Descendants(old).OfType<Button>().Single(button => Equals(button.Content, "已完成"));
             Call(pet, "CheckRemindersAt", now.AddMinutes(20));
             Require(!old.IsVisible && ReminderTextOf(pet).Contains(b.Title) && !a.Muted && b.LastFiredUtcTicks > 0,
                 "09:10 到期的旧卡未回应也不能阻塞 09:15 的重要事项");
