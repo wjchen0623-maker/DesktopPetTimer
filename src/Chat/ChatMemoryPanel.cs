@@ -9,6 +9,8 @@ internal sealed class ChatMemoryPanel : ScrollViewer
 {
     private readonly ChatMemoryLibrary library;
     private readonly ChatSession session;
+    private readonly ChatPublicMemoryPanel publicMemory;
+    private readonly Expander publicMemoryExpander;
     private readonly TextBox editor;
     private readonly ComboBox source;
     private readonly StackPanel entries;
@@ -35,7 +37,7 @@ internal sealed class ChatMemoryPanel : ScrollViewer
     private IList<ChatMemoryCandidate> displayedCandidates;
     private IList<ChatMemoryNote> displayedNotes;
 
-    internal ChatMemoryPanel(ChatSession session)
+    internal ChatMemoryPanel(ChatSession session, IList<ChatCharacter> characters = null)
     {
         this.session = session;
         library = session.Memory;
@@ -43,7 +45,11 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         var body = new StackPanel();
         Content = body;
-        body.Children.Add(ChatUi.Hint("此记忆库属于当前角色。勾选的记忆只随当前会话的消息发送给模型。"));
+        publicMemory = new ChatPublicMemoryPanel(session, characters);
+        publicMemoryExpander = new Expander { Header = "用户公共记忆（跨角色授权）", Content = publicMemory };
+        publicMemoryExpander.Expanded += delegate { publicMemory.Refresh(); };
+        body.Children.Add(publicMemoryExpander);
+        body.Children.Add(ChatUi.Hint("以下是当前角色的独立记忆。勾选的资料仅用于当前会话，可由用户主动发布到公共记忆库。"));
         var addRow = new DockPanel { Margin = new Thickness(0, 2, 0, 4) };
         var actions = new StackPanel { Margin = new Thickness(6, 0, 0, 0) };
         var add = ChatUi.Button("添加记忆", delegate { Add(null); });
@@ -89,7 +95,7 @@ internal sealed class ChatMemoryPanel : ScrollViewer
             var result = session.PreviewMemoryRetrieval(retrievalQuery.Text);
             retrievalResult.Text = "可用 " + result.EligibleCount + " · 匹配 " + result.MatchedCount + " · 固定 " + result.FixedCount +
                 " · 自动 " + result.RetrievedCount + "\n约 " + result.EstimatedTokens + " tokens · " + result.Characters + " 字符 · " + result.Utf8Bytes + " 字节" +
-                (result.Items.Count == 0 ? "" : "\n" + string.Join("\n", result.Items.Select(item => "• " + item)));
+                (result.Items.Count == 0 ? "" : "\n" + string.Join("\n", result.SelectedNotes.Select(item => (item.PublicMemoryKey == null ? "角色 · " : "公共 · ") + item.Text)));
         }));
         retrievalResult = ChatUi.Hint("");
         preview.Children.Add(retrievalResult);
@@ -174,6 +180,7 @@ internal sealed class ChatMemoryPanel : ScrollViewer
     internal void ShowFor(string id, IList<ChatConversation> conversations)
     {
         RefreshRetrieval();
+        if (publicMemoryExpander.IsExpanded) publicMemory.Refresh();
         automaticOrganization.IsChecked = session.CurrentOptions.AutomaticMemoryOrganization;
         if (conversationId == id && ReferenceEquals(catalog, conversations))
         {
@@ -312,6 +319,8 @@ internal sealed class ChatMemoryPanel : ScrollViewer
             }
             else if (note.IsEnabled(conversationId) && !library.IsSuspended(note, conversationId))
             {
+                var publish = ChatUi.Button("公开", delegate { publicMemory.Publish(note); });
+                DockPanel.SetDock(publish, Dock.Right); row.Children.Add(publish);
                 var archive = ChatUi.Button("归档", delegate { if (TryUpdate(delegate { library.ArchiveMemory(note.Id, conversationId, session.Now); })) RefreshNotes(); });
                 DockPanel.SetDock(archive, Dock.Right); row.Children.Add(archive);
             }

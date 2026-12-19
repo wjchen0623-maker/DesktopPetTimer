@@ -7,6 +7,7 @@ using System.Text;
 internal sealed class ChatMemoryRetrieval
 {
     internal IList<string> Items;
+    internal IList<ChatMemoryNote> SelectedNotes;
     internal int EligibleCount, MatchedCount, FixedCount, RetrievedCount, Characters, Utf8Bytes, EstimatedTokens;
 }
 
@@ -91,11 +92,12 @@ internal sealed class ChatMemorySearch
         var allowed = new HashSet<ChatMemoryNote>(eligible);
         var authorized = documents.Where(doc => allowed.Contains(doc.Note)).ToList();
         var selected = new List<string>();
+        var selectedNotes = new List<ChatMemoryNote>();
         var selectedFacts = new List<ChatPersonalFact>();
         var selectedTexts = new HashSet<string>(StringComparer.Ordinal);
         var result = new ChatMemoryRetrieval { EligibleCount = authorized.Count };
         foreach (var doc in authorized.Where(doc => !doc.Note.RetrieveWhenRelevant))
-            if (Append(doc, selected, selectedTexts, selectedFacts, false, level)) result.FixedCount++;
+            if (Append(doc, selected, selectedNotes, selectedTexts, selectedFacts, false, level)) result.FixedCount++;
 
         var candidates = new HashSet<Document>(authorized.Where(doc => doc.Note.RetrieveWhenRelevant));
         if (candidates.Count > 0)
@@ -127,14 +129,16 @@ internal sealed class ChatMemorySearch
             foreach (var doc in ranked.Take(128))
             {
                 if (result.RetrievedCount >= Limit(level)) break;
-                if (Append(doc, selected, selectedTexts, selectedFacts, true, level)) result.RetrievedCount++;
+                if (Append(doc, selected, selectedNotes, selectedTexts, selectedFacts, true, level)) result.RetrievedCount++;
             }
         }
         string serialized = ChatStorage.Json().Serialize(selected);
         result.Items = selected.AsReadOnly();
-        result.Characters = selected.Count == 0 ? 0 : serialized.Length;
-        result.Utf8Bytes = selected.Count == 0 ? 0 : Encoding.UTF8.GetByteCount(serialized);
-        result.EstimatedTokens = selected.Count == 0 ? 0 : EstimateTokens(serialized);
+        result.SelectedNotes = selectedNotes.AsReadOnly();
+        int scopeOverhead = ScopeOverhead(selectedNotes);
+        result.Characters = selected.Count == 0 ? 0 : serialized.Length + scopeOverhead;
+        result.Utf8Bytes = selected.Count == 0 ? 0 : Encoding.UTF8.GetByteCount(serialized) + scopeOverhead;
+        result.EstimatedTokens = selected.Count == 0 ? 0 : EstimateTokens(serialized) + scopeOverhead;
         return result;
     }
 
@@ -167,15 +171,22 @@ internal sealed class ChatMemorySearch
             .ThenByDescending(match => Observed(match.Document.Note, conversationId)).ThenBy(match => match.Document.Order).ToList();
     }
 
-    private static bool Append(Document doc, List<string> selected, HashSet<string> texts, List<ChatPersonalFact> facts, bool retrieved, int level)
+    private static int ScopeOverhead(IList<ChatMemoryNote> notes)
+    {
+        return notes.Any(note => note.PublicMemoryKey == null) && notes.Any(note => note.PublicMemoryKey != null) ? 1 : 0;
+    }
+
+    private static bool Append(Document doc, List<string> selected, List<ChatMemoryNote> selectedNotes, HashSet<string> texts, List<ChatPersonalFact> facts, bool retrieved, int level)
     {
         string key = ChatPersonalFact.Clean(doc.Normalized);
         var fact = ChatPersonalFact.ParseStored(doc.Note.Text);
         if (texts.Contains(key) || fact != null && facts.Any(other => ChatPersonalFact.Equivalent(fact, other))) return false;
         selected.Add(doc.Note.Text);
+        selectedNotes.Add(doc.Note);
         string serialized = ChatStorage.Json().Serialize(selected);
-        if (serialized.Length > ChatMemoryLibrary.ContextBudget || retrieved && (EstimateTokens(serialized) > TokenLimit(level) || Encoding.UTF8.GetByteCount(serialized) > ByteLimit(level)))
-        { selected.RemoveAt(selected.Count - 1); return false; }
+        int scopeOverhead = ScopeOverhead(selectedNotes);
+        if (serialized.Length + scopeOverhead > ChatMemoryLibrary.ContextBudget || retrieved && (EstimateTokens(serialized) + scopeOverhead > TokenLimit(level) || Encoding.UTF8.GetByteCount(serialized) + scopeOverhead > ByteLimit(level)))
+        { selected.RemoveAt(selected.Count - 1); selectedNotes.RemoveAt(selectedNotes.Count - 1); return false; }
         texts.Add(key);
         if (fact != null) facts.Add(fact);
         return true;

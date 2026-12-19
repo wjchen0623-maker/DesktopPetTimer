@@ -106,6 +106,7 @@ internal sealed class ChatTurn
     public bool IsOpening { get; set; }
     public bool LocalOnlyOpening { get; set; }
     public ChatTopicReference TopicMaterial { get; set; }
+    public List<string> PublicMemoryKeys { get; set; }
     internal bool IncludedInModelHistory { get { return !LocalOnlyOpening && TopicMaterial == null; } }
     internal ChatTurn Snapshot() { return (ChatTurn)MemberwiseClone(); }
 }
@@ -139,6 +140,7 @@ internal sealed class ChatConversationOptions
     public string LastMemoryOrganizationUtc { get; set; }
     public string Persona { get; set; }
     public bool? UseUserProfile { get; set; }
+    public bool? UsePublicMemory { get; set; }
     public bool BlockReminderOpenings { get; set; }
 }
 
@@ -189,6 +191,12 @@ internal sealed class ChatStorage
     {
         Directory.CreateDirectory(root);
         return new FileStream(Path.Combine(root, "chat-backup.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+    }
+
+    internal FileStream OpenPublicMemoryLock()
+    {
+        Directory.CreateDirectory(root);
+        return new FileStream(Path.Combine(root, "public-memory.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
     }
 
     internal Stream OpenSyncScratch()

@@ -126,6 +126,14 @@ ChatMemoryQuality 根据明确自述、用户要求记住、事实类型及短�
 角色 shared-memory.json 的 OrganizedScopes 保存各会话归档时间、原因及重复关联，归档移出该会话当前使用列表，原文与其他会话授权保持。OrganizationProtectedScopes 记录用户恢复或手动启用的保护；恢复核对现存及待确认冲突。已有 ReplacedBy 历史版本仍单独管理。所有本地分类、预览和整理均不额外调用模型。
 ChatCheck 覆盖 1814 条合成资料、分类、候选质量、重复和过时归档、跨会话恢复及七天调度。真实服务专项 scripts/Test.ps1 -ProbeSource Tests/ChatMemoryOrganizationLiveCheck.cs -IsolatedDesktop 使用 24 轮合成聊天分析（单次模型请求）。
 
+公共记忆、角色独立记忆及会话继承
+本机 Chat/public-memory.json 是独立的明确发布资料库，保存稳定 ID、文本、AllRoles、RoleIds、来源角色／会话／原记忆 ID 及更新时间；首次发布才生成。Chat/public-memory.lock 用于修改时的独占锁。基础用户画像 user-profile.json 和用户授权的画像学习 user-profile-learning.json 仍为全局数据；角色独立记忆位于 characters/role-<id>/shared-memory.json。
+共享记忆面板的「用户公共记忆（跨角色授权）」允许新增、编辑、选择所有角色（含未来角色）、指定角色、暂停共享和删除；独立记忆的「公开」只允许本会话当前生效且无待更正的条目。公开是用户可编辑的独立资料记录，原角色记忆继续按既有授权管理。自动学习的角色记忆不会自动发布为公共资料。
+conversation-settings.json 的 UsePublicMemory 控制本会话使用公共记忆，旧会话及新独立对话默认允许已明确发布且授权给当前角色的公共条目；用户画像读取和画像提炼仍为独立权限。新建独立对话不继承角色记忆；「继承记忆新建」继承当前生效的同角色记忆授权、画像／公共使用选择和检索档位，不复制历史、性格或自动学习开关。继承授权随后可以单独撤回，同一角色共享条目的编辑向其已授权会话生效。
+公共库每次调用重新读取并在内容变化时刷新角色投影及检索索引。公共记忆与当前会话独立资料一起排序，共用 4／8／12 条和 1800 字符、token／字节限额；上下文区分来源，角色独立的明确事实、用户本轮更正和待审核冲突可压制矛盾公共信息。重叠授权范围内不允许写入明确冲突的公共事实；复杂语义矛盾仍由用户核对。
+使用公共资料的普通回复和个性化开场，以及承接这些历史的后续回复，记录 PublicMemoryKeys（公共条目 ID 与内容的派生标识）。后续请求按最新角色权限与本会话开关筛除失效依赖；已确认摘要或待分析历史同样基于当前允许使用的记录。聊天记录原文继续在本机展示。便携备份保留非空依赖标识；独立网页模型请求跳过有公共依赖的历史，公共资料库仍在本机管理。
+常规 scripts/Test.ps1 -Checks ChatPublicMemoryScopeCheck -IsolatedDesktop 验证多角色、权限、继承、公共内容更改、依赖链、备份和重启。显式运行 scripts/Test.ps1 -ProbeSource Tests/ChatPublicMemoryLiveCheck.cs -IsolatedDesktop 可用两条合成角色请求复验真实模型。
+
 构建与检查
 scripts/Build.ps1 和 scripts/Test.ps1 共用 tools/Compile.Common.ps1 中的源码、引用和资源清单，不需要额外 NuGet 包。
 scripts/Test.ps1 检查资源缓存、计时、缩放、交互、本地 HTTP、会话竞态、持久化和 WPF 界面，默认自动清理产物。

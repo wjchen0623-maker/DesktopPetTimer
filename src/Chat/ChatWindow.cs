@@ -88,9 +88,14 @@ internal sealed class ChatWindow : Window
         DockPanel.SetDock(rename, Dock.Right);
         conversationRow.Children.Add(rename);
         var create = ChatUi.Button("新建对话", delegate { ChangeConversation(session.CreateConversation); });
+        create.ToolTip = "新对话不继承本角色的独立记忆；公共记忆和画像按新对话默认权限。";
         create.Margin = new Thickness(6, 0, 0, 0);
         DockPanel.SetDock(create, Dock.Right);
         conversationRow.Children.Add(create);
+        var inherit = ChatUi.Button("继承记忆新建", delegate { ChangeConversation(session.CreateInheritedConversation); });
+        inherit.ToolTip = "新对话继承当前生效的角色记忆和公共资料使用权限，聊天历史与性格独立。";
+        inherit.Margin = new Thickness(6, 0, 0, 0);
+        DockPanel.SetDock(inherit, Dock.Right); conversationRow.Children.Add(inherit);
         conversations = new ComboBox { DisplayMemberPath = "Title", ToolTip = "切换对话会停止当前生成，并保存草稿。" };
         System.Windows.Automation.AutomationProperties.SetName(conversations, "当前对话");
         conversationRow.Children.Add(conversations);
@@ -124,7 +129,7 @@ internal sealed class ChatWindow : Window
         scroll = new ScrollViewer { Content = messages, Height = Math.Max(100, Math.Min(320, SystemParameters.WorkArea.Height - 420)),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         body.Children.Add(scroll);
-        memory = new ChatMemoryPanel(session) { Height = scroll.Height, Visibility = Visibility.Collapsed };
+        memory = new ChatMemoryPanel(session, characters) { Height = scroll.Height, Visibility = Visibility.Collapsed };
         body.Children.Add(memory);
         conversationOptions = new ChatConversationPanel(session) { Height = scroll.Height, Visibility = Visibility.Collapsed };
         body.Children.Add(conversationOptions);

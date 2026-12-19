@@ -19,6 +19,7 @@ internal sealed class ChatMemoryNote
     public int? ImportanceOverride { get; set; }
     public Dictionary<string, ChatMemoryArchive> OrganizedScopes { get; set; }
     public List<string> OrganizationProtectedScopes { get; set; }
+    internal string PublicMemoryKey { get; set; }
 
     internal bool IsEnabled(string conversationId)
     {
@@ -85,6 +86,7 @@ internal sealed class ChatMemoryLibrary
     private readonly ChatStorage storage;
     private ChatMemorySearch search;
     private IList<ChatMemoryNote> indexedNotes;
+    private IList<ChatMemoryNote> indexedPublic;
     internal IList<ChatMemoryNote> Notes { get; private set; }
     internal IList<ChatMemoryCandidate> Candidates { get; private set; }
 
@@ -230,6 +232,27 @@ internal sealed class ChatMemoryLibrary
 
     internal IList<string> ForConversation(string conversationId) { return ForConversation(Notes, conversationId); }
 
+    internal int Inherit(string source, string target)
+    {
+        if (source == target) return 0;
+        var eligible = Notes.Where(note => note.IsEnabled(source) && !IsSuspended(note, source) &&
+            note.ArchiveIn(source) == null && ReplacedBy(note, source) == null).ToList();
+        var selected = new HashSet<ChatMemoryNote>(eligible.Where(note => !note.IsEnabled(target) && note.ArchiveIn(target) == null && ReplacedBy(note, target) == null));
+        if (selected.Count == 0) return 0;
+        var updated = Notes.Select(note =>
+        {
+            if (!selected.Contains(note)) return note;
+            var copy = note.Copy();
+            copy.ConversationIds.Add(target);
+            copy.Observe(target, note.ObservedIn(source), null);
+            copy.OrganizationProtectedScopes.Add(target);
+            return copy;
+        }).ToList();
+        ValidateBudget(updated, target);
+        Save(updated);
+        return selected.Count;
+    }
+
     internal IList<string> ForRequest(string conversationId, string query, bool allowBroadRecall = true,
         int level = ChatMemorySearch.Balanced, IEnumerable<string> recent = null)
     {
@@ -237,20 +260,40 @@ internal sealed class ChatMemoryLibrary
     }
 
     internal ChatMemoryRetrieval RetrieveForRequest(string conversationId, string query, bool allowBroadRecall = true,
-        int level = ChatMemorySearch.Balanced, IEnumerable<string> recent = null)
+        int level = ChatMemorySearch.Balanced, IEnumerable<string> recent = null, IList<ChatMemoryNote> publicNotes = null)
     {
-        if (!ReferenceEquals(indexedNotes, Notes))
+        if (!ReferenceEquals(indexedNotes, Notes) || !ReferenceEquals(indexedPublic, publicNotes))
         {
-            search = new ChatMemorySearch(Notes);
+            search = new ChatMemorySearch(publicNotes == null ? Notes : Notes.Concat(publicNotes).ToList());
             indexedNotes = Notes;
+            indexedPublic = publicNotes;
         }
         var changes = allowBroadRecall ? ChatFactRevision.StatedFacts(query) : new List<ChatFactRevision>();
         var targets = PendingTargets(conversationId);
         var allowed = Notes.Where(note => note.IsEnabled(conversationId) &&
             !targets[note.Id].Any(target => target.Matches(note.Id, note.Text, note.ObservedIn(conversationId))) &&
             !changes.Any(change => change.Replaces(ChatPersonalFact.ParseStored(note.Text)))).ToList();
+        if (publicNotes != null && publicNotes.Count > 0)
+        {
+            var localFacts = allowed.Select(note => new { Note = note, Fact = ScopedFact(note.Text) }).ToList();
+            var pendingChanges = Candidates.Where(candidate => !candidate.Resolved && candidate.ConversationId == conversationId)
+                .Select(candidate => ChatFactRevision.Parse(candidate.Evidence) ?? ChatFactRevision.DirectConflict(candidate.Evidence)).Where(change => change != null).ToList();
+            var localTexts = new HashSet<string>(allowed.Select(note => ChatPersonalFact.Clean(note.Text)), StringComparer.OrdinalIgnoreCase);
+            allowed.AddRange(publicNotes.Where(note =>
+            {
+                if (localTexts.Contains(ChatPersonalFact.Clean(note.Text))) return false;
+                var fact = ScopedFact(note.Text);
+                return !changes.Any(change => change.Replaces(fact)) && !pendingChanges.Any(change => change.Replaces(fact)) &&
+                    !localFacts.Any(local => ChatPersonalFact.Equivalent(local.Fact, fact) || ChatPersonalFact.Conflicts(local.Fact, fact) || ActiveRevisionReplaces(local.Note, fact));
+            }));
+        }
         bool broadRecall = allowBroadRecall && IsPersonalRecall(query);
         return search.Retrieve(allowed, conversationId, query, broadRecall, allowBroadRecall ? recent : null, level);
+    }
+
+    internal static ChatPersonalFact ScopedFact(string text)
+    {
+        return ChatPersonalFact.ParseStored(text) ?? (text.Contains("代号是") || text.Contains("编号是") ? ChatPersonalFact.Parse("请记住，" + text) : null);
     }
 
     internal bool IsSuspended(ChatMemoryNote note, string conversationId)

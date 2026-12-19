@@ -11,7 +11,7 @@ internal sealed class ChatConversationPanel : ScrollViewer
     private readonly TextBox persona;
     private readonly ComboBox useProfile, learningMode;
     private readonly ComboBoxItem inheritProfile = new ComboBoxItem();
-    private readonly CheckBox allowReminders;
+    private readonly CheckBox allowReminders, usePublicMemory;
     private bool refreshing;
     private readonly StackPanel profileEditor, learnedEntries;
     private readonly TextBox preferredName, interests, communication, background, habits;
@@ -49,6 +49,13 @@ internal sealed class ChatConversationPanel : ScrollViewer
             RefreshProfileChoice();
         };
         body.Children.Add(useProfile);
+        usePublicMemory = new CheckBox { Content = "本会话使用已授权的公共记忆", Margin = new Thickness(0, 4, 0, 2) };
+        usePublicMemory.Click += delegate
+        {
+            TrySave(delegate { session.SetPublicMemoryEnabled(usePublicMemory.IsChecked == true); }, "已保存本会话的公共记忆设置。");
+            usePublicMemory.IsChecked = session.UsesPublicMemory;
+        };
+        body.Children.Add(usePublicMemory);
         allowReminders = new CheckBox { Content = "允许日程邀请进入本会话（接受后写入）", Margin = new Thickness(0, 4, 0, 2) };
         allowReminders.Click += delegate {
             bool enabled = allowReminders.IsChecked == true;
@@ -115,6 +122,7 @@ internal sealed class ChatConversationPanel : ScrollViewer
 
     internal void ShowCurrent()
     {
+        usePublicMemory.IsChecked = session.UsesPublicMemory;
         inheritProfile.Content = session.Settings.DefaultUseUserProfile ? "跟随全局（已开启）" : "跟随全局（已关闭）";
         if (!string.Equals(conversationId, session.CurrentConversation.Id, StringComparison.Ordinal))
         {

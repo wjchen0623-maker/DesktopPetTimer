@@ -38,9 +38,20 @@ internal sealed class ChatProfileLearning
     internal ChatProfileLearning(ChatStorage storage)
     {
         this.storage = storage;
-        Entries = (storage.Read<List<ChatLearnedProfileEntry>>(FileName) ?? new List<ChatLearnedProfileEntry>())
+        Entries = Read();
+    }
+
+    private IList<ChatLearnedProfileEntry> Read()
+    {
+        return (storage.Read<List<ChatLearnedProfileEntry>>(FileName) ?? new List<ChatLearnedProfileEntry>())
             .Where(item => item != null && !string.IsNullOrWhiteSpace(item.Id) && ValidField(item.Field) &&
                 !string.IsNullOrWhiteSpace(item.Text) && item.Text.Length <= ChatUserProfile.FieldLimit).ToList().AsReadOnly();
+    }
+
+    internal void Reload()
+    {
+        var latest = Read();
+        if (ChatStorage.Json().Serialize(latest) != ChatStorage.Json().Serialize(Entries)) Entries = latest;
     }
 
     internal static bool ValidField(string field)

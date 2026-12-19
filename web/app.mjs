@@ -364,7 +364,9 @@ ui.webDirect.addEventListener('click', async () => {
       const messages = [{ role: 'system', content: `你是桌宠${roleName(state.snapshot.characterId)}。自然、清楚地回应用户。${ui.modelPersona.value.trim()}` }];
       const history = [];
       let budget = 15000;
-      for (const turn of item.turns.slice(-6).reverse()) {
+      // Independent browser requests cannot verify the desktop's public-memory grants.
+      for (const turn of item.turns.filter(turn => turn.PublicMemoryKeys == null ||
+          (Array.isArray(turn.PublicMemoryKeys) && turn.PublicMemoryKeys.length === 0)).slice(-6).reverse()) {
         const user = turn.User.slice(-2000), assistant = turn.Assistant.slice(-2000);
         if (user.length + assistant.length > budget) break;
         if (assistant) history.unshift({ role: 'assistant', content: assistant });
