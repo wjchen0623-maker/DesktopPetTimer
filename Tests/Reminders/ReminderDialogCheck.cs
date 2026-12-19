@@ -523,11 +523,22 @@ internal static class ReminderDialogCheck
             var toggle = Descendants(rows[0]).OfType<ToggleButton>().First();
             side.Activate(); toggle.Focus();
             SendKey(side, 32, 0x39);
-            string detail = Descendants((DependencyObject)rows[0].Content).OfType<TextBlock>().Single().Text;
+            string detail = Descendants((DependencyObject)rows[0].Content).OfType<TextBlock>().First().Text;
             Require(rows[0].IsExpanded && detail.Contains(night.AddHours(2).ToString("yyyy-MM-dd HH:mm")) &&
                 detail.Contains("每 1 天提醒") && detail.Contains("归档") && !Descendants(rows[0]).OfType<Button>().Any(b => Equals(b.Content, "恢复提醒")),
                 "展开详情列出跨午夜时段、提醒规则和归档时刻");
             Render(side, "reminder-history.png");
+            var picker = Descendants((DependencyObject)rows[0].Content).OfType<ComboBox>().Single();
+            Require(picker.SelectedIndex == 1, "提前完成的记录到点后允许更正");
+            picker.SelectedIndex = 2;
+            Click(side,"保存结果"); Pump(70);
+            Require(store.ReadHistory().Single(item=>item.Event.Id == finished.Id).Outcome == "未完成" &&
+                Descendants(side).OfType<Expander>().First().IsExpanded && title.Text == "尚未保存的草稿", "补记后保留详情与草稿");
+            Render(side,"history-outcome.png");
+            picker = Descendants((DependencyObject)Descendants(side).OfType<Expander>().First().Content).OfType<ComboBox>().Single();
+            picker.SelectedIndex = 1;
+            Click(side,"保存结果"); Pump(50);
+            Require(store.ReadHistory().Single(item=>item.Event.Id == finished.Id).Outcome == "已完成","允许纠正误点");
             for (int i = 0; i < 19; i++)
             {
                 var day = night.AddDays(-2 - i);

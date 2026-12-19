@@ -39,6 +39,7 @@ internal sealed partial class ReminderStore
         readFailed = false;
         QuietHours = new ReminderQuietHours();
         restoredHistoryId = null;
+        pendingHistory = null;
         var events = new List<ReminderEvent>();
         try
         {
@@ -48,6 +49,7 @@ internal sealed partial class ReminderStore
             if (document.Version != 1) throw new IOException("无法读取此版本的日程。");
             studyIds = document.StudyIds ?? new string[0];
             restoredHistoryId = document.RestoredHistoryId;
+            pendingHistory = document.PendingHistory;
             if (document.QuietHours != null && document.QuietHours.Valid) QuietHours = document.QuietHours;
             foreach (ReminderRecord record in document.Events)
             {
@@ -87,6 +89,7 @@ internal sealed partial class ReminderStore
             {
                 string current = File.Exists(file) ? File.ReadAllText(file, Encoding.UTF8) : null;
                 if (current != loadedJson) { SaveError = "其他实例已修改日程，请重新打开桌宠后再试。"; return false; }
+                if (pendingHistory != null) FinishHistoryBatchLocked();
                 if (restoredHistoryId != null) FinishRestoreLocked();
                 return write();
             }
@@ -96,19 +99,22 @@ internal sealed partial class ReminderStore
         return false;
     }
 
-    private bool SaveLocked(IEnumerable<ReminderEvent> events, string restoredId = null, ReminderQuietHours quietHours = null)
+    private bool SaveLocked(IEnumerable<ReminderEvent> events, string restoredId = null, ReminderQuietHours quietHours = null,
+        string historyBatch = null)
     {
         var document = new ReminderDocument { Version = 1, Events = new List<ReminderRecord>(), RestoredHistoryId = restoredId };
         if (events != null)
             foreach (ReminderEvent evt in events.Where(item => item != null).Take(MaxEvents))
                 document.Events.Add(ReminderRecord.FromEvent(evt));
         document.StudyIds = studyIds;
+        document.PendingHistory = historyBatch;
         document.QuietHours = quietHours ?? QuietHours;
         string json = Json().Serialize(document);
         WriteAtomic(file, json);
         loadedJson = json;
         QuietHours = document.QuietHours;
         restoredHistoryId = restoredId;
+        pendingHistory = historyBatch;
         try { RefreshMirrors(events); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
@@ -227,6 +233,7 @@ internal sealed partial class ReminderStore
         public string[] StudyIds { get; set; }
         public List<ReminderRecord> Events { get; set; }
         public string RestoredHistoryId { get; set; }
+        public string PendingHistory { get; set; }
         public ReminderQuietHours QuietHours { get; set; }
     }
 

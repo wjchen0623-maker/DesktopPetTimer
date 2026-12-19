@@ -36,6 +36,7 @@ internal static class ReminderCheck
             RestartDoesNotRepeat();
             StoreRoundTrip();
             ArchiveHistory();
+            HistoryResults();
             RestoreBeforeEnd();
             DayMirror();
             ChatHint();
@@ -517,6 +518,54 @@ internal static class ReminderCheck
             Console.WriteLine("PASS 历史归档、写入失败保全、重启去重、完成与未知区分，结束询问和稍后均保留");
         }
         finally { Directory.Delete(folder, true); }
+    }
+
+    private static void HistoryResults()
+    {
+        string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "outcomes-" + Guid.NewGuid().ToString("N"));
+        var store = new ReminderStore(folder);
+        var now = At(3,12,0);
+        var evt = EventAt(Local(2,9,0),Local(2,10,0),ReminderLevel.AtTime);
+        var active = new List<ReminderEvent> { evt };
+        try
+        {
+            Require(store.TrySave(active) && store.ArchiveEnded(active,null,now,Zone), "昨日记录入库");
+            var original = store.ReadHistory().Single();
+            var hint = store.FindChatHint(active,now,Zone,false,true);
+            Require(hint != null && !store.RecordResult(active,original,"未完成",At(2,9,59),Zone), "不能提前补记");
+            using (File.Open(store.HistoryPath,FileMode.Open,FileAccess.Read,FileShare.Read))
+                Require(!store.RecordResult(active,original,"未完成",now,Zone) &&
+                    store.ReadHistory().Single().Outcome == original.Outcome,"写入失败不改变结果");
+            Require(store.RecordResult(active,original,"未完成",now,Zone) &&
+                !store.RecordResult(active,original,"已完成",now,Zone) && !store.TryClaimHint(active,hint,now,Zone) &&
+                store.FindChatHint(active,now,Zone,false,true) == null, "未完成不回访，拒绝旧视图覆盖");
+            store = new ReminderStore(folder);
+            active = store.Load();
+            var entry = store.ReadHistory().Single();
+            Require(entry.Outcome == "未完成" && entry.ResultUtcTicks == now.UtcTicks &&
+                entry.ArchivedUtcTicks == original.ArchivedUtcTicks && store.RecordResult(active,entry,"已完成",now.AddMinutes(1),Zone) &&
+                store.RestorableEvents(active,At(2,9,0),Zone).Count == 0,"保留归档时间，补记不能恢复提醒");
+            Require(store.RecordResult(active,store.ReadHistory().Single(),"完成情况未确认",now.AddMinutes(2),Zone) &&
+                store.FindChatHint(active,now,Zone,false,true) != null, "允许改回未确认");
+            var queued = EventAt(Local(3,11,0),Local(3,12,0),ReminderLevel.RepeatWithAsk);
+            active.Add(queued);
+            Require(store.TrySave(active) && store.ArchiveEnded(active,queued,now,Zone), "结束询问在队列中");
+            entry = store.ReadHistory().Single(e=>e.Event.Id == queued.Id);
+            ReminderSchedule.MarkShown(queued,ReminderSchedule.Evaluate(active,now,Zone).Single(),now);
+            Require(store.TrySave(active),"气泡展示进度先于历史更新");
+            using (File.Open(store.FilePath,FileMode.Open,FileAccess.Read,FileShare.Read))
+                Require(!store.RecordResult(active,entry,"已完成",now,Zone) && active.Count == 1 &&
+                    store.ReadHistory().Any(e=>e.Event.Id == queued.Id && e.Outcome == "完成情况未确认"), "双文件提交失败保全原状态");
+            using (File.Open(store.HistoryPath,FileMode.Open,FileAccess.Read,FileShare.Read))
+                Require(store.RecordResult(active,entry,"已完成",now,Zone) && active.Count == 0 &&
+                    store.HistoryError != null, "提交后替换历史中断");
+            store = new ReminderStore(folder);
+            active = store.Load();
+            Require(active.Count == 0 && store.ArchiveEnded(active,null,now,Zone) &&
+                store.ReadHistory().Single(e=>e.Event.Id == queued.Id).Outcome == "已完成", "冷启动补完历史，无残留追提醒");
+            Console.WriteLine("PASS 历史补记、更正、回访失效、陈旧写入保护及队列与历史跨文件中断恢复");
+        }
+        finally { Directory.Delete(folder,true); }
     }
 
     private static void RestoreBeforeEnd()

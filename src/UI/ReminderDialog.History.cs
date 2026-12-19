@@ -13,7 +13,8 @@ internal sealed partial class ReminderDialog
 
     private TextBox historySearch;
     private ComboBox historyPeriod, historyResult;
-    private TextBlock historyCount;
+    private readonly Func<ReminderStore.HistoryEntry,string,string> recordResult;
+    private TextBlock historyCount, historyFeedback;
     private DateTime historyToday;
     private ScrollViewer historyScroll;
     private List<ReminderStore.HistoryEntry> historySource;
@@ -49,6 +50,9 @@ internal sealed partial class ReminderDialog
         historyCount = new TextBlock { FontSize = 12, Margin = new Thickness(2,9,0,0),
             Foreground = (Brush)FindResource("Muted") };
         tools.Children.Add(historyCount);
+        historyFeedback = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed,
+            Margin = new Thickness(2,5,0,0), FontSize = 12 };
+        tools.Children.Add(historyFeedback);
         historyScroll = new ScrollViewer { Content = allRows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         body.Children.Add(historyScroll);
@@ -78,6 +82,7 @@ internal sealed partial class ReminderDialog
     {
         if (resettingFilters || historySource == null) return;
         historyLimit = HistoryBatchSize;
+        historyFeedback.Visibility = Visibility.Collapsed;
         historyScroll.ScrollToTop();
         RenderHistory();
     }
@@ -128,6 +133,39 @@ internal sealed partial class ReminderDialog
         allRows.Children.Add(more);
     }
 
+    private void HistoryNotice(string text, bool failure)
+    {
+        historyFeedback.Text = text;
+        historyFeedback.Foreground = (Brush)FindResource(failure ? "Error" : "Accent");
+        historyFeedback.Visibility = Visibility.Visible;
+    }
+
+    private UIElement OutcomeEditor(ReminderStore.HistoryEntry entry)
+    {
+        var panel = new DockPanel { Margin = new Thickness(0,8,0,0) };
+        var action = new Button { Content = "保存结果", Padding = new Thickness(10,4,10,4),
+            Margin = new Thickness(8,0,0,0), IsEnabled = false, FontSize = 13 };
+        action.SetResourceReference(StyleProperty, "PrimaryButton");
+        DockPanel.SetDock(action,Dock.Right);
+        panel.Children.Add(action);
+        var values = new[] { "完成情况未确认", "已完成", "未完成" };
+        var picker = new ComboBox { ItemsSource = new[] { "未确认", "已完成", "未完成" }, FontSize = 13,
+            SelectedIndex = Math.Max(0,Array.IndexOf(values,entry.Outcome)) };
+        System.Windows.Automation.AutomationProperties.SetName(picker,"补记完成情况");
+        picker.SelectionChanged += delegate {
+            action.IsEnabled = picker.SelectedIndex >= 0 && values[picker.SelectedIndex] != entry.Outcome;
+        };
+        action.Click += delegate {
+            if (!action.IsEnabled) return;
+            var value = values[picker.SelectedIndex];
+            string failure = recordResult(entry, value);
+            RefreshList();
+            HistoryNotice(failure ?? ("结果已保存为「" + picker.SelectedItem + "」。"), failure != null);
+        };
+        panel.Children.Add(picker);
+        return panel;
+    }
+
     private FrameworkElement BuildHistoryRow(ReminderStore.HistoryEntry entry, bool canRestore)
     {
         var record = entry.Event;
@@ -150,6 +188,8 @@ internal sealed partial class ReminderDialog
                 var archived = new DateTime(entry.ArchivedUtcTicks, DateTimeKind.Utc).ToLocalTime();
                 detail += "\n归档　" + archived.ToString("yyyy-MM-dd HH:mm");
             }
+            if (entry.ResultUtcTicks > 0 && entry.ResultUtcTicks <= DateTime.MaxValue.Ticks)
+                detail += "\n补记　" + new DateTime(entry.ResultUtcTicks,DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd HH:mm");
             var details = new StackPanel { Margin = new Thickness(24, 6, 4, 2) };
             details.Children.Add(new TextBlock { Text = detail, FontSize = 12, TextWrapping = TextWrapping.Wrap,
                 LineHeight = 19, Foreground = (Brush)FindResource("Ink") });
@@ -163,10 +203,13 @@ internal sealed partial class ReminderDialog
                     string failure = restore(record.Id);
                     if (failure == null) expandedHistory.Remove(record.Id);
                     RefreshList();
-                    if (failure != null) ShowError(failure);
+                    HistoryNotice(failure ?? "已恢复到近期日程。", failure != null);
                 };
                 details.Children.Add(undo);
             }
+            else if (recordResult != null && evt != null && evt.Status != ReminderStatus.Cancelled &&
+                ReminderSchedule.ToUtc(evt.LocalEnd,TimeZoneInfo.Local) <= DateTimeOffset.Now)
+                details.Children.Add(OutcomeEditor(entry));
             row.Content = details;
         };
         row.Collapsed += delegate { expandedHistory.Remove(record.Id); };

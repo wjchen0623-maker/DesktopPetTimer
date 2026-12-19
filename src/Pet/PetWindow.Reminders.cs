@@ -302,7 +302,7 @@ internal sealed partial class PetWindow
                 if (!reminderStore.SaveQuietHours(hours, reminderEvents)) return reminderStore.SaveError;
                 CheckReminders();
                 return null;
-            }, OpenReminderPreview)
+            }, OpenReminderPreview, RecordReminderResult)
         {
             Owner = this,
             Topmost = Topmost
@@ -317,6 +317,16 @@ internal sealed partial class PetWindow
             ApplyLayer();
         };
         dialog.Show();
+    }
+
+    private string RecordReminderResult(ReminderStore.HistoryEntry entry, string result)
+    {
+        if (!reminderStore.RecordResult(reminderEvents, entry, result, DateTimeOffset.Now, TimeZoneInfo.Local))
+            return reminderStore.SaveError;
+        if (reminderOccurrence != null && reminderOccurrence.Event.Id == entry.Event.Id &&
+            !reminderEvents.Contains(reminderOccurrence.Event)) EndReminder();
+        if (reminderBubble != null || reminderBadge != null) RefreshQueueView(DateTimeOffset.UtcNow);
+        return null;
     }
 
     private string RestoreReminder(string id)

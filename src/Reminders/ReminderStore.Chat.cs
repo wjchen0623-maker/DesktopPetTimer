@@ -34,7 +34,8 @@ internal sealed partial class ReminderStore
         foreach (var entry in history.Where(e => id == null ? !e.FollowedUp : e.Event.Id == id).OrderByDescending(e => e.Event.End))
         {
             var evt = entry.Event.ToEvent();
-            if (evt == null || evt.Status != ReminderStatus.Pending || evt.LocalEnd.Date != yesterday || activeIds.Contains(evt.Id)) continue;
+            if (evt == null || evt.Status != ReminderStatus.Pending || entry.Outcome == "未完成" ||
+                evt.LocalEnd.Date != yesterday || activeIds.Contains(evt.Id)) continue;
             return new ReminderChatHint { EventId = evt.Id, Title = evt.Title, Historical = true, AllowModel = evt.AllowModelGreeting,
                 LocalStart = evt.LocalStart, LocalEnd = evt.LocalEnd, Revision = evt.UpdatedUtcTicks, Status = evt.Status,
                 TargetText = evt.ChatTargetText(), Greeting = "昨天的「" + evt.Title + "」进展怎么样？" };

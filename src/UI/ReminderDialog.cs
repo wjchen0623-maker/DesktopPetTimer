@@ -54,13 +54,14 @@ internal sealed partial class ReminderDialog : Window
         int visibleCount = DefaultVisibleCount, Func<int, bool> saveVisibleCount = null,
         Func<List<ReminderStore.HistoryEntry>> readHistory = null, Func<string, string> restore = null,
         Func<ReminderQuietHours> getQuiet = null, Func<ReminderQuietHours, string> saveQuiet = null,
-        Action preview = null)
+        Action preview = null, Func<ReminderStore.HistoryEntry,string,string> recordResult = null)
     {
         this.events = events ?? new List<ReminderEvent>();
         this.save = save;
         this.delete = delete;
         this.readHistory = readHistory;
         this.restore = restore;
+        this.recordResult = recordResult;
         this.getQuiet = getQuiet;
         this.saveQuiet = saveQuiet;
         this.now = now;

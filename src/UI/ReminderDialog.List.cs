@@ -167,7 +167,7 @@ internal sealed partial class ReminderDialog
         {
             allWindow = null; allRows = null;
             historySource = null; restorableIds = null; historyScroll = null; historySearch = null;
-            historyPeriod = historyResult = null; historyCount = null;
+            historyPeriod = historyResult = null; historyCount = historyFeedback = null;
         };
         side.SizeChanged += delegate { PositionAllEvents(); };
         RefreshList();

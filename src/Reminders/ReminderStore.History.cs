@@ -13,12 +13,14 @@ internal sealed partial class ReminderStore
         public long ArchivedUtcTicks { get; set; }
         public string Outcome { get; set; }
         public bool FollowedUp { get; set; }
+        public long ResultUtcTicks { get; set; }
     }
 
     internal sealed class HistoryDocument
     {
         public int Version { get; set; }
         public List<HistoryEntry> Events { get; set; }
+        public string Batch { get; set; }
     }
 
     private readonly Dictionary<string, long> archivedProgress = new Dictionary<string, long>();
@@ -30,14 +32,14 @@ internal sealed partial class ReminderStore
     internal List<HistoryEntry> ReadHistory()
     {
         string json;
-        try { json = File.ReadAllText(HistoryPath, Encoding.UTF8); }
-        catch (FileNotFoundException) { return new List<HistoryEntry>(); }
-        catch (DirectoryNotFoundException) { return new List<HistoryEntry>(); }
+        try { json = File.ReadAllText(pendingHistory != null && File.Exists(PendingPath) ? PendingPath : HistoryPath, Encoding.UTF8); }
+        catch (FileNotFoundException) { if (pendingHistory != null) throw; return new List<HistoryEntry>(); }
+        catch (DirectoryNotFoundException) { if (pendingHistory != null) throw; return new List<HistoryEntry>(); }
         var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
         try
         {
             var doc = serializer.Deserialize<HistoryDocument>(json);
-            if (doc == null || doc.Version != 1 || doc.Events == null ||
+            if (doc == null || doc.Version != 1 || doc.Events == null || (pendingHistory != null && doc.Batch != pendingHistory) ||
                 doc.Events.Any(entry => entry == null || entry.Event == null || string.IsNullOrEmpty(entry.Event.Id)) ||
                 doc.Events.Select(entry => entry.Event.Id).Distinct().Count() != doc.Events.Count)
                 throw new IOException("日程历史格式无法识别。");
@@ -70,7 +72,7 @@ internal sealed partial class ReminderStore
         IEnumerable<ReminderEvent> active, DateTimeOffset now, TimeZoneInfo zone)
     {
         var activeIds = new HashSet<string>(active.Select(evt => evt.Id));
-        return history.Where(entry => entry.Event.Status == (int)ReminderStatus.Done && !activeIds.Contains(entry.Event.Id))
+        return history.Where(entry => entry.ResultUtcTicks == 0 && entry.Event.Status == (int)ReminderStatus.Done && !activeIds.Contains(entry.Event.Id))
             .Select(entry => entry.Event.ToEvent()).Where(evt => evt != null && ReminderSchedule.ToUtc(evt.LocalEnd, zone) > now)
             .OrderBy(evt => evt.LocalEnd).ToList();
     }
@@ -112,7 +114,7 @@ internal sealed partial class ReminderStore
         var ended = events.Where(evt => !evt.IsCurrent(now, zone)).ToList();
         if (ended.Count == 0)
         {
-            bool ready = restoredHistoryId == null || WithWriteLock(delegate { return true; });
+            bool ready = (restoredHistoryId == null && pendingHistory == null) || WithWriteLock(delegate { return true; });
             HistoryError = ready ? null : SaveError;
             return ready;
         }
