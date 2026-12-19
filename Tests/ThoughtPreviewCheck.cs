@@ -50,12 +50,16 @@ internal static class ThoughtPreviewCheck
             "All four states belong to the same thought menu");
         var randomChoice = states[0];
         var close = items.Single(item => (string)item.Header == "关闭预览");
-        Call(tray, "ShowContextMenu"); Pump(30);
+        // Exercise Opening through the public WinForms menu. Invoking NotifyIcon's
+        // private shell callback first can strand focus on its hidden HWND on an
+        // isolated desktop. Check that hand-off separately after the WPF clicks.
+        tray.ContextMenuStrip.Show(Forms.Cursor.Position);
+        CheckRunner.Until(() => menu.IsOpen && entry.IsVisible, "Tray menu did not open");
         Require(menu.IsOpen && !tray.ContextMenuStrip.Visible, "Tray opens the pet's shared WPF menu");
-        entry.IsSubmenuOpen = true; Pump(30);
-        items[0].IsSubmenuOpen = true; Pump(30);
+        OpenBranch(entry);
+        OpenBranch(items[0]);
         var firstCloud = (MenuItem)items[0].Items[2];
-        firstCloud.IsSubmenuOpen = true; Pump(30);
+        OpenBranch(firstCloud);
         foreach (MenuItem choice in firstCloud.Items.Cast<MenuItem>().Take(2))
         {
             InvokeMenuItem(choice);
@@ -178,6 +182,11 @@ internal static class ThoughtPreviewCheck
             "Preview leaves an existing conversation and draft untouched");
         Call(pet, "OpenChat", false); Pump(30); Require(Get(pet, "thoughtPreview") == null, "Explicit real chat closes preview");
         CheckMenuPlacement(pet, menu, entry);
+        Call(tray, "ShowContextMenu");
+        CheckRunner.Until(() => menu.IsOpen && entry.IsVisible, "Shell callback did not open the shared menu");
+        Require(!tray.ContextMenuStrip.Visible && menu.Placement == PlacementMode.MousePoint, "Only WPF menu opens at pointer");
+        menu.IsOpen = false;
+        CheckRunner.Until(() => menu.Placement == PlacementMode.Custom, "Pet menu placement was not restored");
         randomChoice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(20);
         old = (ThoughtPreviewWindow)Get(pet, "thoughtPreview");
         pet.Close(); cover.Close(); Pump(30);
@@ -213,7 +222,7 @@ internal static class ThoughtPreviewCheck
                 foreach (var group in new[] { development, styles, cloud })
                 {
                     // Placement is independent of keyboard focus, which a private desktop cannot acquire.
-                    group.BringIntoView(); group.IsSubmenuOpen = true; Pump(35);
+                    group.BringIntoView(); OpenBranch(group);
                     var popup = (Popup)group.Template.FindName("PART_Popup", group);
                     string label = group.Header + " at " + location + " scale " + scale;
                     Require(menu.IsOpen && popup.IsOpen && PresentationSource.FromVisual((Visual)popup.Child) != null,
@@ -231,12 +240,22 @@ internal static class ThoughtPreviewCheck
         Require(!bounds.IntersectsWith(body) && work.Contains(bounds),
             label + ": menu " + bounds + " must clear pet " + body + " and fit " + work);
     }
+    static void OpenBranch(MenuItem group)
+    {
+        group.IsSubmenuOpen = true;
+        CheckRunner.Until(delegate
+        {
+            var popup = group.Template == null ? null : group.Template.FindName("PART_Popup", group) as Popup;
+            return popup != null && popup.IsOpen && popup.Child != null && popup.Child.IsVisible &&
+                popup.Child.IsArrangeValid && popup.Child.RenderSize.Width > 0;
+        }, "Submenu did not finish opening: " + group.Header);
+    }
+
     static void InvokeMenuItem(MenuItem item)
     {
         // Exercise WPF menu dismissal logic as well as the routed Click handler.
         Require(item.StaysOpenOnClick, "Preview commands must opt into keeping the menu open");
-        typeof(MenuItem).GetMethod("OnClick", Flags).Invoke(item, null);
-        Pump(40);
+        CheckRunner.ClickMenu(item);
     }
     static void CheckPosition(PetWindow pet, Window preview)
     {
