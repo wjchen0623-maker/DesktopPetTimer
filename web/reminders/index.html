@@ -13,13 +13,14 @@
     <small id="sync" role="status">正在读取本地进度</small>
   </header>
   <section class="banner">
-    <div><small>阶段 01　·　系统级修复</small><h1>日程提醒开发进度</h1><p id="note"></p></div>
+    <div><small id="stage"></small><h1>日程提醒开发进度</h1><p id="note"></p></div>
     <div class="meter"><span id="count"></span> 项已完成<progress aria-label="问题修复进度" id="bar" max="5" value="0"></progress></div>
   </section>
   <div class="columns">
     <section>
-      <div class="line"><h2>问题清单</h2><button type="button" id="toggle">全部展开</button></div>
+      <div class="line"><h2>本阶段任务</h2><button type="button" id="toggle">全部展开</button></div>
       <div id="issues"></div>
+      <div id="history"></div>
     </section>
     <aside>
       <h2>后续计划</h2>
@@ -35,26 +36,38 @@ const byId = id => document.getElementById(id);
 const node = (tag, text) => Object.assign(document.createElement(tag), {textContent:text});
 let last = "";
 function updateButton() {
-  byId("toggle").textContent = document.querySelector("details:not([open])") ? "全部展开" : "全部收起";
+  byId("toggle").textContent = document.querySelector("#issues details:not([open])") ? "全部展开" : "全部收起";
 }
 byId("toggle").onclick = () => {
-  const open = !!document.querySelector("details:not([open])");
-  for (const row of document.querySelectorAll("details")) row.open = open;
+  const open = !!document.querySelector("#issues details:not([open])");
+  for (const row of document.querySelectorAll("#issues details")) row.open = open;
 };
 window.showProgress = data => {
   byId("sync").textContent = "更新于 " + data.updated;
   const version = JSON.stringify(data);
   if (last === version) return;
-  const rows = data.items.map(([title, description, state, result], i) => {
+  const number = n => String(n).padStart(2,"0");
+  const stage = data.history.length + 1;
+  byId("stage").textContent = "阶段 " + number(stage) + "　·　" + data.stage;
+  byId("roadmap").style.counterReset = "stage " + stage;
+  const render = (items, phase) => items.map(([title, description, state, result], i) => {
     const row = document.createElement("details");
-    row.open = last ? byId("issues").children[i]?.open : state === "处理中";
+    row.id = "phase-" + phase + "-item-" + i;
+    row.open = byId(row.id)?.open ?? (state === "处理中");
     row.ontoggle = updateButton;
     row.dataset.state = state;
     const summary = document.createElement("summary");
-    summary.append(node("span", "0"+(i+1)), node("strong", title), node("b", state));
+    summary.append(node("span", number(i+1)), node("strong", title), node("b", state));
     row.append(summary, node("p", description), node("div", result));
     return row;
   });
+  const rows = render(data.items, stage);
+  const history = data.history.flatMap(({title, items}, i) => {
+    const group = document.createElement("section");
+    group.append(node("h2", "阶段 " + number(i+1) + "　·　" + title), ...render(items, i+1));
+    return group;
+  });
+  byId("history").replaceChildren(...history.reverse());
   byId("issues").replaceChildren(...rows);
   byId("roadmap").replaceChildren(...data.phases.map(([title, content]) => {
     const li = document.createElement("li");

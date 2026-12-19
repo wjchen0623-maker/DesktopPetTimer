@@ -19,6 +19,9 @@ progress::-webkit-progress-bar { background:#ffffff30 }
 progress::-webkit-progress-value { background:#ffafc5 }
 .columns { display:grid; grid-template-columns:2.1fr 1fr; gap:4% }
 h2 { font-size:20px; margin:0 }
+#history h2 { font-size:17px; margin:30px 0 10px; color:#665665 }
+#history summary { padding:12px 16px }
+#history strong { font-size:14px; font-weight:500 }
 button { font:inherit; font-size:14px; background:none; border:none; cursor:pointer; padding:5px }
 details { border-radius:13px; background:#fff; margin-top:12px; border:1px solid #e8e0e3; --tint:#f3f0f2; --ink:#635865 }
 details[data-state="已完成"] { --tint:#e3f5ee; --ink:#16654d }
