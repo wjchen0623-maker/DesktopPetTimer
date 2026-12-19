@@ -49,7 +49,8 @@ internal sealed class TimerDialog : Window
         PetAlertEffect effect = null, Action<PetAlertEffect> changeEffect = null, Action previewEffect = null,
         TimeSpan? defaultDuration = null, Func<TimeSpan, bool> saveDefaultDuration = null,
         Action openReminders = null,
-        Func<string> reminderSummary = null, PetCharacterPack character = null, LoginStartup loginStartup = null)
+        Func<string> reminderSummary = null, PetCharacterPack character = null, LoginStartup loginStartup = null,
+        int holdSeconds = 0, Func<int, bool> saveHoldSeconds = null)
     {
         Title = "设置倒计时";
         Width = PreferredWidth;
@@ -57,7 +58,7 @@ internal sealed class TimerDialog : Window
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
-        var form = new StackPanel { Margin = new Thickness(16, 12, 16, 14) };
+        var form = new StackPanel { Margin = new Thickness(16, 10, 16, 10) };
         var settings = new StackPanel();
         DialogTheme.Apply(this, form, true);
         // Presets are temporarily hidden. Define TIMER_PRESETS to restore this optional section.
@@ -130,7 +131,7 @@ internal sealed class TimerDialog : Window
             settings.Children.Add(defaults);
         }
 
-        var layerRow = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
+        var layerRow = new DockPanel { Margin = new Thickness(0, 9, 0, 0) };
         layerRow.Children.Add(new TextBlock { Text = "显示位置", FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
         layer.Items.Add("始终置顶");
@@ -150,19 +151,20 @@ internal sealed class TimerDialog : Window
         layerRow.Children.Add(layer);
         effects = new AlertEffectPicker(changeEffect);
         ShowAlertEffects(character ?? PetAppearance.All[0].Character, effect);
-        var effectRow = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
+        var effectRow = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
         effectRow.Children.Add(effectTitle);
         effectRow.Children.Add(effects.WithPreview(previewEffect));
         settings.Children.Add(effectRow);
+        if (saveHoldSeconds != null) settings.Children.Add(CreateAlertHoldOptions(holdSeconds, saveHoldSeconds));
 
-        var switches = new UniformGrid { Columns = 2, Margin = new Thickness(0, 14, 0, 0), ToolTip = "所有角色共用这两项设置" };
+        var switches = new UniformGrid { Columns = 2, Margin = new Thickness(0, 10, 0, 0), ToolTip = "所有角色共用这两项设置" };
         var sound = new CheckBox { Content = "到时播放提示音", IsChecked = playSound, VerticalAlignment = VerticalAlignment.Top };
         sound.Click += delegate { changeSound(sound.IsChecked == true); };
         switches.Children.Add(sound);
         if (loginStartup != null) switches.Children.Add(CreateLoginStartupOption(loginStartup));
         settings.Children.Add(switches);
 
-        var actions = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
+        var actions = new DockPanel { Margin = new Thickness(0, 9, 0, 0) };
         if (running)
         {
             var stop = AddButton(actions, "停止计时", Accept);
@@ -208,10 +210,41 @@ internal sealed class TimerDialog : Window
         }
         form.Children.Add(layerRow);
         var extras = new Border { Child = settings, BorderThickness = new Thickness(0, 1, 0, 0),
-            Margin = new Thickness(0, 12, 0, 0), Padding = new Thickness(0, 4, 0, 0) };
+            Margin = new Thickness(0, 9, 0, 0), Padding = new Thickness(0, 4, 0, 0) };
         extras.SetResourceReference(Border.BorderBrushProperty, "Outline");
         form.Children.Add(extras);
         Loaded += delegate { hours.Focus(); hours.SelectAll(); };
+    }
+
+    private FrameworkElement CreateAlertHoldOptions(int seconds, Func<int, bool> save)
+    {
+        var row = new DockPanel { Margin = new Thickness(0, 8, 0, 0),
+            ToolTip = "所有角色共用。确认倒计时后，底层桌宠会短暂置顶。此时点开计时框，可继续设置下一轮。" };
+        row.Children.Add(new TextBlock { Text = "确认后停留", FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+        var choices = new UniformGrid { Rows = 1 };
+        row.Children.Add(choices);
+        foreach (var label in new[] { "立即恢复", "1 秒", "2 秒" })
+        {
+            int value = choices.Children.Count;
+            var button = new RadioButton { Content = label, IsChecked = seconds == value,
+                MinWidth = 0, MinHeight = 30, Margin = new Thickness(5, 0, 0, 0) };
+            button.SetResourceReference(StyleProperty, "SettingsDefaultToggle");
+            System.Windows.Automation.AutomationProperties.SetName(button, "确认后停留 " + label);
+            button.Checked += delegate
+            {
+                if (seconds == value) return;
+                if (save(value)) { seconds = value; error.Visibility = Visibility.Collapsed; }
+                else
+                {
+                    ((RadioButton)choices.Children[seconds]).IsChecked = true;
+                    error.Text = "停留时间未能保存，请检查本地配置目录权限。";
+                    error.Visibility = Visibility.Visible;
+                }
+            };
+            choices.Children.Add(button);
+        }
+        return row;
     }
 
     private static FrameworkElement CreateLoginStartupOption(LoginStartup startup)

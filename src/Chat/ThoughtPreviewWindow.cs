@@ -47,7 +47,7 @@ internal sealed class ThoughtPreviewWindow : Window
     {
         if (closed) return;
         State = state; animation.Stop(); thought.BeginThought(shapeIndex, captionIndex);
-        string hint = "开发预览：不调用模型、不记录聊天。右键的随机样式子菜单可选择具体轮廓和文案。";
+        string hint = "开发预览：不调用模型、不记录聊天。在「开发预览 → 思考框」中可选择轮廓和文案。";
         if (state == ThoughtPreviewState.Thinking) { thought.Tick(0); animation.Start(); }
         else if (state == ThoughtPreviewState.Slow) thought.Tick(21);
         else thought.ShowFailure(state == ThoughtPreviewState.Timeout ? "等待回复超时" : "连接不上模型",

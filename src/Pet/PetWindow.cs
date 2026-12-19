@@ -222,7 +222,11 @@ internal sealed partial class PetWindow : Window
             Visible = true
         };
         tray.DoubleClick += delegate { OpenSettings(); };
-        tray.BalloonTipClicked += delegate { OpenSettings(); };
+        tray.BalloonTipClicked += delegate
+        {
+            if (alerting && alertHoldSeconds > 0) StopAlert();
+            else OpenSettings();
+        };
         UpdateIdleChecks();
 
         SourceInitialized += delegate
@@ -240,6 +244,7 @@ internal sealed partial class PetWindow : Window
         singleClick.Tick += delegate { singleClick.Stop(); OpenSettings(true); };
         refresh.Interval = TimeSpan.FromMilliseconds(100);
         refresh.Tick += delegate { UpdateCountdown(); };
+        alertHoldTimer.Tick += delegate { FinishAlertHold(); };
         previewTimer.Interval = TimeSpan.FromSeconds(5);
         previewTimer.Tick += delegate { StopAlert(); };
         Closed += delegate
@@ -248,6 +253,7 @@ internal sealed partial class PetWindow : Window
             CancelClickGesture();
             refresh.Stop();
             previewTimer.Stop();
+            CancelAlertHold();
             CloseReminders();
             if (idleAnimator != null) idleAnimator.Dispose();
             CloseThoughtPreview();

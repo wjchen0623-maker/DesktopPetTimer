@@ -192,7 +192,7 @@ internal sealed partial class PetWindow
         entryItem.IsEnabled = appearance.Character.Entry != null;
         actionsItem.Items.Clear();
         bool available = appearance.SupportsIdleAnimation;
-        actionsItem.Header = available ? "动作预览" : "动作预览（暂无适配动作）";
+        actionsItem.ToolTip = available ? "只显示适配当前立绘的动作" : "当前立绘暂无适配动作";
         actionsItem.IsEnabled = available;
         foreach (PetIdleAction action in appearance.IdleActions)
         {

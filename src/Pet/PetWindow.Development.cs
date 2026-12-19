@@ -11,21 +11,18 @@ internal sealed partial class PetWindow
     private void AddDevelopmentPreviewMenu(ContextMenu menu)
     {
         if (!DevelopmentPreviewEnabled) return;
-        var entry = PetMenuPlacement.Group(this, "开发预览（临时）", "可连续点选预览");
-        string[] labels = { "思考框 · 随机样式", "思考框 · 等待较久", "思考框 · 连接失败", "思考框 · 回复超时" };
-        var styles = PetMenuPlacement.Group(this, labels[0]);
-        entry.Items.Add(styles);
-        AddThoughtStyleChoices(styles, menu);
-        for (int i = 1; i < labels.Length; i++)
-        {
-            var state = (ThoughtPreviewState)i;
-            entry.Items.Add(PreviewCommand(labels[i], delegate { OpenThoughtPreview(state); }));
-        }
-        entry.Items.Add(new Separator { Style = (Style)menu.FindResource("PetMenuSeparator") });
-        entry.Items.Add(PreviewCommand("提醒表现预览", OpenReminderPreview));
-        actionsItem = PetMenuPlacement.Group(this, "动作预览", "只显示适配当前立绘的动作");
+        var entry = PetMenuPlacement.Group(this, "开发预览", "可连续点选预览");
+        var thought = PetMenuPlacement.Group(this, "思考框");
+        entry.Items.Add(thought);
+        AddThoughtStyleChoices(thought, menu);
+        thought.Items.Add(new Separator { Style = (Style)menu.FindResource("PetMenuSeparator") });
+        thought.Items.Add(PreviewCommand("等待较久", delegate { OpenThoughtPreview(ThoughtPreviewState.Slow); }));
+        thought.Items.Add(PreviewCommand("连接失败", delegate { OpenThoughtPreview(ThoughtPreviewState.ConnectionFailure); }));
+        thought.Items.Add(PreviewCommand("回复超时", delegate { OpenThoughtPreview(ThoughtPreviewState.Timeout); }));
+        entry.Items.Add(PreviewCommand("日程提醒", OpenReminderPreview));
+        actionsItem = PetMenuPlacement.Group(this, "角色动作", "只显示适配当前立绘的动作");
         entry.Items.Add(actionsItem);
-        entryItem = PreviewCommand("预览角色入场", PreviewEntrance);
+        entryItem = PreviewCommand("角色入场", PreviewEntrance);
         entry.Items.Add(entryItem);
         entry.Items.Add(new Separator { Style = (Style)menu.FindResource("PetMenuSeparator") });
         entry.Items.Add(PreviewCommand("关闭预览", CloseDevelopmentPreview));
@@ -36,7 +33,11 @@ internal sealed partial class PetWindow
     private static MenuItem PreviewCommand(string label, Action run)
     {
         var item = new MenuItem { Header = label, StaysOpenOnClick = true };
-        item.Click += delegate { run(); };
+        item.Click += delegate(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            run();
+        };
         return item;
     }
 
@@ -49,7 +50,7 @@ internal sealed partial class PetWindow
 
     private void AddThoughtStyleChoices(MenuItem parent, ContextMenu menu)
     {
-        parent.Items.Add(PreviewCommand("随机换一款", delegate { OpenThoughtPreview(ThoughtPreviewState.Thinking); }));
+        parent.Items.Add(PreviewCommand("随机样式", delegate { OpenThoughtPreview(ThoughtPreviewState.Thinking); }));
         parent.Items.Add(new Separator { Style = (Style)menu.FindResource("PetMenuSeparator") });
         // Read the production catalog, so new outlines/captions automatically
         // become individually selectable without maintaining a second list.

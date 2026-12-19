@@ -34,7 +34,7 @@ internal static class ThoughtPreviewCheck
         string originalPreferences = File.ReadAllText(prefs);
         var pet = new PetWindow(prefs); pet.Show(); Pump(50);
         var menu = ((Image)Get(pet, "sprite")).ContextMenu;
-        var entry = menu.Items.OfType<MenuItem>().Single(m => (string)m.Header == "开发预览（临时）");
+        var entry = menu.Items.OfType<MenuItem>().Single(m => (string)m.Header == "开发预览");
         var tray = (Forms.NotifyIcon)Get(pet, "tray");
         string[] commands = { "设置计时", "闲谈对话", "聊天设置…", "日程提醒…", "本节学习" };
         Require(menu.Items.Cast<object>().TakeWhile(item => !(item is Separator)).Cast<MenuItem>()
@@ -43,7 +43,12 @@ internal static class ThoughtPreviewCheck
         Call(pet, "StartCountdown", TimeSpan.FromHours(4)); object deadline = Get(pet, "deadline");
         ThoughtPreviewWindow preview = null;
         var items = entry.Items.OfType<MenuItem>().ToArray();
-        var randomChoice = (MenuItem)items[0].Items[0];
+        Require(items.Select(item => (string)item.Header).SequenceEqual(new[] { "思考框", "日程提醒", "角色动作", "角色入场", "关闭预览" }),
+            "Only one thought group and four sibling commands");
+        var states = items[0].Items.OfType<MenuItem>().Where(i => !i.HasItems).ToArray();
+        Require(states.Select(i => (string)i.Header).SequenceEqual(new[] { "随机样式", "等待较久", "连接失败", "回复超时" }),
+            "All four states belong to the same thought menu");
+        var randomChoice = states[0];
         var close = items.Single(item => (string)item.Header == "关闭预览");
         Call(tray, "ShowContextMenu"); Pump(30);
         Require(menu.IsOpen && !tray.ContextMenuStrip.Visible, "Tray opens the pet's shared WPF menu");
@@ -58,8 +63,16 @@ internal static class ThoughtPreviewCheck
                 ((ThoughtBubbleView)Get(Get(pet, "thoughtPreview"), "thought")).Caption == (string)choice.Header,
                 "Repeated clicks preserve the whole open path and update the visible caption");
         }
+        firstCloud.IsSubmenuOpen = false;
+        foreach (var state in states)
+        {
+            InvokeMenuItem(state);
+            Require(menu.IsOpen && entry.IsSubmenuOpen && items[0].IsSubmenuOpen, "Preview stays open for " + state.Header);
+        }
+        Save((FrameworkElement)((Popup)entry.Template.FindName("PART_Popup", entry)).Child, "developer-menu.png");
+        Save((FrameworkElement)((Popup)items[0].Template.FindName("PART_Popup", items[0])).Child, "developer-thought-menu.png");
         items[0].IsSubmenuOpen = false;
-        InvokeMenuItem(items.Single(item => (string)item.Header == "提醒表现预览"));
+        InvokeMenuItem(items.Single(item => (string)item.Header == "日程提醒"));
         Require(menu.IsOpen && entry.IsSubmenuOpen && Get(pet, "reminderPreview") != null, "Reminder preview keeps its menu");
         InvokeMenuItem(close);
         Require(menu.IsOpen && entry.IsSubmenuOpen && Get(pet, "reminderPreview") == null, "Close preview leaves the menu open");
@@ -67,7 +80,7 @@ internal static class ThoughtPreviewCheck
         menu.IsOpen = false; Pump(30);
         for (int i = 0; i < 4; i++)
         {
-            (i == 0 ? randomChoice : items[i]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(40);
+            states[i].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(40);
             var current = (ThoughtPreviewWindow)Get(pet, "thoughtPreview");
             Require(current.IsVisible && current.State == (ThoughtPreviewState)i && !current.ShowInTaskbar, "Menu opens requested preview state");
             Require(preview == null || ReferenceEquals(preview, current), "Switching states reuses one preview window"); preview = current;
@@ -100,7 +113,7 @@ internal static class ThoughtPreviewCheck
             "Specific style selection remains independent of chat, timer and saved preferences");
         var old = preview; Click(thought, "×"); Pump(30);
         Require(Get(pet, "thoughtPreview") == null && !((DispatcherTimer)Get(old, "animation")).IsEnabled, "Ear close clears preview and its timer");
-        InvokeMenuItem(items[1]);
+        InvokeMenuItem(states[1]);
         preview = (ThoughtPreviewWindow)Get(pet, "thoughtPreview");
         Require(preview.State == ThoughtPreviewState.Slow && !((DispatcherTimer)Get(preview, "animation")).IsEnabled, "Tray can open static slow preview immediately");
 
@@ -160,7 +173,7 @@ internal static class ThoughtPreviewCheck
         Call(pet, "OpenChat", false); Pump(30);
         var controller = Get(pet, "chat"); var session = (ChatSession)Get(controller, "session");
         session.Draft = "开发预览不能改动这段草稿。";
-        items[2].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(30);
+        states[2].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(30);
         Require(ReferenceEquals(Get(pet, "chat"), controller) && session.Draft.Contains("不能改动") && session.State == ChatState.Ready && session.History.Count == 0,
             "Preview leaves an existing conversation and draft untouched");
         Call(pet, "OpenChat", false); Pump(30); Require(Get(pet, "thoughtPreview") == null, "Explicit real chat closes preview");
@@ -220,9 +233,9 @@ internal static class ThoughtPreviewCheck
     }
     static void InvokeMenuItem(MenuItem item)
     {
-        // Private desktops have no input focus. Dispatch the routed command without moving the OS keyboard focus.
+        // Exercise WPF menu dismissal logic as well as the routed Click handler.
         Require(item.StaysOpenOnClick, "Preview commands must opt into keeping the menu open");
-        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
+        typeof(MenuItem).GetMethod("OnClick", Flags).Invoke(item, null);
         Pump(40);
     }
     static void CheckPosition(PetWindow pet, Window preview)
@@ -232,7 +245,7 @@ internal static class ThoughtPreviewCheck
         var head = new Rect(anchor.Body.Left, anchor.Body.Top, anchor.Body.Width, anchor.Head.Y - anchor.Body.Top + anchor.Body.Height * .18);
         Require(!bounds.IntersectsWith(head) && anchor.WorkArea.Contains(bounds), "Preview follows pet without covering the head or leaving the screen");
     }
-    static void Save(Window window, string filename = "developer-thought-preview.png")
+    static void Save(FrameworkElement window, string filename = "developer-thought-preview.png")
     {
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth * 2), (int)Math.Ceiling(window.ActualHeight * 2), 192, 192, PixelFormats.Pbgra32); bitmap.Render(window);
         var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));

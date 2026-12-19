@@ -112,6 +112,7 @@ internal static class AlertCheck
                 Click(sprite); Pump(250); CheckAcknowledged(pet, cover);
                 Console.WriteLine("PASS actual " + seconds + "-second background countdown and acknowledgement");
             }
+            CheckAlertHold(pet, sprite, cover);
             cover.Close();
             CheckRoleEffectsAcrossPoses(pet);
             pet.Close(); app.Shutdown(); return 0;
@@ -122,6 +123,47 @@ internal static class AlertCheck
     {
         typeof(PetWindow).GetField("deadline", Flags).SetValue(pet, DateTimeOffset.UtcNow.AddSeconds(-1));
         Call(pet, "UpdateCountdown"); Pump(100);
+    }
+
+    static void CheckAlertHold(PetWindow pet, Image sprite, Window cover)
+    {
+        foreach (int seconds in new[] { 1, 2 })
+        {
+            Call(pet, "SetAlertHoldSeconds", seconds);
+            Expire(pet);
+            Click(sprite); Pump(seconds * 1000 - 300);
+            Require(pet.Topmost && Above(pet, cover) && !(bool)Get(pet, "alerting") &&
+                Get(pet, "effectsWindow") == null && Get(pet, "settingsDialog") == null,
+                "Confirmed timer stays in front without effects for " + seconds + " seconds");
+            Pump(500);
+            CheckAcknowledged(pet, cover);
+        }
+        Call(pet, "PreviewEffect"); Click(sprite); Pump(100);
+        CheckAcknowledged(pet, cover);
+        Call(pet, "SetAlertHoldSeconds", 1);
+        Call(pet, "OpenSettings");
+        Expire(pet); Click(sprite); Pump(1200);
+        Require(!pet.Topmost, "An already open timer editor must not make the hold permanent");
+        ((TimerDialog)Get(pet, "settingsDialog")).Close();
+        Expire(pet); Click(sprite); Pump(100);
+        Click(sprite); Pump(1100);
+        var editor = (TimerDialog)Get(pet, "settingsDialog");
+        Require(editor != null && editor.IsVisible && editor.Topmost && Above(editor, cover),
+            "A new timer can be edited beyond the hold interval");
+        Call(editor, "Start", TimeSpan.FromHours(3)); Pump(100);
+        Require(Get(pet, "deadline") != null && !pet.Topmost && !Above(pet, cover), "Starting the next timer restores the layer");
+        Expire(pet); Click(sprite); Pump(100);
+        Click(sprite); Pump(300);
+        ((TimerDialog)Get(pet, "settingsDialog")).Close(); Pump(100);
+        CheckAcknowledged(pet, cover);
+        Expire(pet); Click(sprite);
+        Call(pet, "StartCountdown", TimeSpan.FromHours(1)); Expire(pet); Pump(1100);
+        Require(pet.Topmost && (bool)Get(pet, "alerting"), "A previous hold cannot demote another alarm");
+        Call(pet, "SetLayer", true); Click(sprite); Pump(1100);
+        Require(pet.Topmost && !(bool)Get(pet, "holdingAfterAlert"), "Always-on-top stays on");
+        Call(pet, "SetLayer", false);
+        Call(pet, "SetAlertHoldSeconds", 0);
+        Console.WriteLine("PASS timed 1s/2s holds, preview exclusion, next timer, dismissal, later alarm and pinned mode");
     }
 
     static void CheckRoleEffectsAcrossPoses(PetWindow pet)

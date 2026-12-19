@@ -43,6 +43,9 @@ internal static class SettingsLayoutCheck
             tipBounds.Right < dialog.ActualWidth - 16, "Keyboard hint is beside the heading, fully visible");
         layer.SelectedIndex = 1; Pump();
         Require(!(bool)Get(pet, "alwaysOnTop") && deadline.Equals(Get(pet, "deadline")), "Timer changes layer without touching countdown");
+        Require(Named<RadioButton>(dialog, "确认后停留 立即恢复").IsChecked == true, "Legacy settings use immediate return");
+        Toggle(Named<RadioButton>(dialog, "确认后停留 2 秒"));
+        Require((int)Get(pet,"alertHoldSeconds") == 2 && File.ReadAllLines(prefs)[16] == "2", "Hold choice persists");
         Save(dialog, "settings-main.png");
         var roomButton = Find(dialog).OfType<Button>().Single(b => Equals(b.Content, "角色小屋"));
         Require(roomButton.IsVisible && Bounds(layer,dialog).Right <= Bounds(roomButton,dialog).Left, "Room shortcut next to layer picker stays visible");
@@ -87,6 +90,9 @@ internal static class SettingsLayoutCheck
         Toggle(sound);
         Require((bool)Get(pet, "playSound") && File.ReadAllLines(prefs)[1] == "True", "Inline sound toggle persists");
         Require(deadline.Equals(Get(pet, "deadline")), "Changing preferences preserves the timer");
+        dialog.Close(); pet.Close();
+        pet = new PetWindow(prefs); pet.Show(); dialog = Open(pet);
+        Require(Named<RadioButton>(dialog, "确认后停留 2 秒").IsChecked == true, "Restart restores the hold choice");
         dialog.Close(); pet.Close();
         foreach (string legacy in new[] { "True", "False", "not-a-bool" })
         {
@@ -170,6 +176,7 @@ internal static class SettingsLayoutCheck
                 string.Format("Expected {0:P0} on the real button, got {1:P0}", scale, VisualTreeHelper.GetDpi(open).DpiScaleY));
             foreach (var button in Find(host).OfType<Button>().Where(b => b.Content is string && b.ActualWidth > 0))
                 CheckLabelFits(button);
+            foreach (var option in Find(host).OfType<RadioButton>()) CheckLabelFits(option);
         }
         var reminder = Named<Button>(host, "打开日程设置");
         double previousHeight = reminder.ActualHeight;

@@ -84,6 +84,8 @@ internal sealed partial class PetWindow
         CloseThoughtPreview();
         CloseReminderPreview();
         StopAlert();
+        // Only a deliberate request to edit the next timer extends the hold until the dialog closes.
+        alertHoldTimer.Stop();
         if (settingsDialog != null)
         {
             settingsDialog.Activate();
@@ -93,7 +95,7 @@ internal sealed partial class PetWindow
             SetLayer, delegate(bool value) { playSound = value; SavePreferences(); }, OpenAppearance,
             CurrentAlertEffect, SetEffect, PreviewEffect, defaultDuration, SetDefaultDuration,
             OpenReminders, ReminderSummary, appearance.Character,
-            new LoginStartup()) { Owner = this, Topmost = Topmost };
+            new LoginStartup(), alertHoldSeconds, SetAlertHoldSeconds) { Owner = this, Topmost = Topmost };
         settingsDialog = dialog;
         PetDialogPlacement.Place(dialog, ChatAnchor());
         AttachFollowPlacement(dialog);
@@ -101,6 +103,7 @@ internal sealed partial class PetWindow
         dialog.Closed += delegate
         {
             if (settingsDialog == dialog) settingsDialog = null;
+            CancelAlertHold();
             CancelClickGesture();
             if (dialog.Accepted)
             {
@@ -116,7 +119,7 @@ internal sealed partial class PetWindow
             ApplyLayer();
         };
         try { dialog.ShowModeless(); }
-        catch { settingsDialog = null; CancelClickGesture(); throw; }
+        catch { settingsDialog = null; CancelAlertHold(); ApplyLayer(); CancelClickGesture(); throw; }
     }
 
     private void AttachFollowPlacement(Window dialog)

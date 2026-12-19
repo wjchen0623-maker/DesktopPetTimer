@@ -21,7 +21,7 @@ internal static class PetMenuPlacement
 
     internal static MenuItem Group(Window pet, string header, string hint = null)
     {
-        var item = new MenuItem { Header = header, ToolTip = hint };
+        var item = new MenuItem { Header = header, ToolTip = hint, StaysOpenOnClick = true };
         item.Loaded += delegate
         {
             var popup = item.Template.FindName("PART_Popup", item) as Popup;

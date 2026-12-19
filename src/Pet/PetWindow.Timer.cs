@@ -5,13 +5,37 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
+using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 internal sealed partial class PetWindow
 {
+    private readonly DispatcherTimer alertHoldTimer = new DispatcherTimer();
+    private int alertHoldSeconds;
+    private bool holdingAfterAlert;
+
+    private void CancelAlertHold()
+    {
+        alertHoldTimer.Stop();
+        holdingAfterAlert = false;
+    }
+
+    private void FinishAlertHold()
+    {
+        // Allow a click that began inside the interval to finish the single/double-click decision.
+        if (pressPoint.HasValue || singleClick.IsEnabled)
+        {
+            alertHoldTimer.Interval = TimeSpan.FromMilliseconds(SingleClickDelayMilliseconds);
+            return;
+        }
+        CancelAlertHold();
+        ApplyLayer();
+    }
+
     private void StartCountdown(TimeSpan duration)
     {
         StopAlert();
+        if (holdingAfterAlert) { CancelAlertHold(); ApplyLayer(); }
         lastDuration = duration;
         deadline = DateTimeOffset.UtcNow + duration;
         UpdateCountdown();
@@ -41,6 +65,7 @@ internal sealed partial class PetWindow
         refresh.Stop();
         previewTimer.Stop();
         previewing = false;
+        CancelAlertHold();
         alerting = true;
         CloseReminderPreview();
         CancelClickGesture();
@@ -134,6 +159,12 @@ internal sealed partial class PetWindow
     {
         if (!alerting && !previewing) return;
         bool wasAlerting = alerting;
+        if (wasAlerting && !alwaysOnTop && alertHoldSeconds > 0)
+        {
+            holdingAfterAlert = true;
+            alertHoldTimer.Interval = TimeSpan.FromSeconds(alertHoldSeconds);
+            alertHoldTimer.Start();
+        }
         alerting = false;
         previewing = false;
         previewTimer.Stop();

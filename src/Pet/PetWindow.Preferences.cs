@@ -26,6 +26,9 @@ internal sealed partial class PetWindow
                 selectedEffects["sparxie"] = legacyEffects[effectValue];
             if (values.Length > 14) ReadRoleChoices(values[14], selectedEffects);
             if (values.Length > 15) ReadRoleChoices(values[15], lastLooks);
+            int hold;
+            if (values.Length > 16 && int.TryParse(values[16], out hold) && hold >= 0 && hold <= 2)
+                alertHoldSeconds = hold;
             int size;
             if (values.Length > 4 && int.TryParse(values[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out size))
                 scalePercent = PetScale.Normalize(size);
@@ -99,11 +102,20 @@ internal sealed partial class PetWindow
                 // Keep the retired expansion flag slot so older preferences and role choices stay aligned.
                 bool.FalseString, string.Join(",", disabledIdleActions.OrderBy(id => id, StringComparer.Ordinal)), startupEntrance.ToString(),
                 reminderVisibleCount.ToString(CultureInfo.InvariantCulture),
-                WriteRoleChoices(selectedEffects), WriteRoleChoices(lastLooks) });
+                WriteRoleChoices(selectedEffects), WriteRoleChoices(lastLooks), alertHoldSeconds.ToString(CultureInfo.InvariantCulture) });
             return true;
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+        return false;
+    }
+
+    private bool SetAlertHoldSeconds(int seconds)
+    {
+        int previous = alertHoldSeconds;
+        alertHoldSeconds = seconds;
+        if (SavePreferences()) return true;
+        alertHoldSeconds = previous;
         return false;
     }
 
