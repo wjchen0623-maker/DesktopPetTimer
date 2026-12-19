@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { copyFile, mkdtemp, readFile, rmdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { readSyncFolder, readSyncPack, syncFileName } from './sync-pack.mjs';
+import { readSyncFolder, readSyncPack, syncFileName, roleSyncFileName, listSyncRoles } from './sync-pack.mjs';
 
 const directory = process.argv[2];
 if (!directory) throw new Error('请指定 scripts/Test.ps1 -Checks ChatCheck -KeepArtifacts 输出的 Test artifacts 目录。');
@@ -14,6 +14,11 @@ async function readFixture(name) {
 const fixturePath = (name) => join(directory, `web-sync-${name}.zip`);
 
 const initial = await readFixture('initial');
+const role = await readFixture('role');
+assert.equal(role.characterId, 'test-imported');
+assert.equal(initial.characterId, 'sparxie');
+assert.equal(roleSyncFileName(role.characterId), 'sparxie-chat-sync-test-imported.zip');
+assert.deepEqual(await listSyncRoles({ async *values() { yield { kind: 'file', name: syncFileName }; yield { kind: 'file', name: roleSyncFileName(role.characterId) }; } }), ['sparxie', 'test-imported']);
 const first = initial.conversations.find(({ title }) => title === '双端实验');
 assert.ok(first);
 assert.equal(first.turns.length, 1);

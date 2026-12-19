@@ -56,6 +56,7 @@ ChatBackupArchive 提供读写 Stream 和校验的入口，ChatBackupService 映
 ChatSyncMerge 负责合并，ChatSyncService 负责准备和发布数据。IChatSyncTransport 提供 OpenSnapshot 和 Publish。文件夹实现用独占锁与原子替换更新，后续网页或云端适配器应提供独占更新或基于版本的条件提交。发布前校验所有中转条目，写入本机中途失败可以用同一中转包继续同步。
 
 WebDAV 同步
+完整聊天的备份菜单提供独立的「导出记忆与画像」「导入记忆与画像」JSON 资料包，包含当前角色的确认记忆、角色默认性格以及用户基础画像。导入补充本机空白画像及性格，已有值保留，记忆按稳定 ID 和内容去重，重新由用户授权会话。资料包不包含模型密钥、聊天记录及待确认记忆候选。
 从“完整聊天 → 备份与恢复 → WebDAV 同步”填写已存在的 HTTPS 文件夹及 WebDAV 账号、口令或应用密码。测试读取以 Depth: 0 查询目录类型，立即同步手动读写目录内当前角色的同步包。连接和本地同步目录由所有角色共用，分别保存在 Chat 根目录的 webdav-settings.json 和 last-sync-folder.json。升级时优先保留已有全局值，缺失项采用各角色最近保存的一份。聊天同步包继续按角色分开。只有选中保存口令并点击保存时才通过 Windows DPAPI 加密保存，凭据独立于聊天包。单个同步包的上传、下载上限为 512 MiB。
 ChatWebDavTransport 复用文件夹同步的合并器与数据格式。首次上传使用 If-None-Match: *，更新已有包时使用 GET 返回的强 ETag 作为 If-Match。HTTP 412 时重新下载并合并，最多尝试三轮。服务端返回弱 ETag 或缺少版本标识时，仍可读取包，写入会报安全兼容性提示。HTTP 重定向需要重新填写最终的 HTTPS 地址。学校云盘需提供 WebDAV 访问、文件夹读写权限及条件写入支持。
 协议参考 RFC 4918（WebDAV）和 RFC 9110 第 13.1 节（HTTP 条件请求）。

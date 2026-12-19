@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="在浏览器里查看和同步火花桌宠的聊天记录。">
-  <title>火花 · 聊天记录</title>
+  <title>桌宠 · 聊天记录</title>
   <link rel="icon" href="./assets/icon.png">
   <link rel="stylesheet" href="./styles.css">
   <script type="module" src="./app.mjs"></script>
@@ -13,9 +13,10 @@
   <header class="topbar">
     <div class="brand">
       <img src="./assets/icon.png" alt="" width="40" height="40">
-      <div><p class="brand-name">火花</p><p class="brand-page">聊天记录</p></div>
+      <div><p class="brand-name" id="role-name">桌宠</p><p class="brand-page">聊天记录</p></div>
     </div>
     <div class="actions">
+      <select id="role-select" aria-label="聊天角色" hidden></select>
       <button id="choose-folder" class="primary" type="button">连接同步文件夹</button>
       <button id="choose-file" type="button">打开同步包</button>
       <button id="refresh" type="button" disabled>刷新记录</button>
@@ -37,7 +38,7 @@
     <section id="reading" class="reading" aria-label="聊天记录">
       <div id="intro" class="placeholder">
         <img src="./assets/icon.png" alt="" width="62" height="62">
-        <h1 id="empty-title">在网页里查看火花的聊天记录</h1>
+        <h1 id="empty-title">在网页里查看桌宠的聊天记录</h1>
         <ol id="guide">
           <li>在桌宠的「备份与恢复」里选择「同步到文件夹」。</li>
           <li>回到网页，选中同一个文件夹本身。如果要选择 ZIP 文件，请点「打开同步包」。</li>

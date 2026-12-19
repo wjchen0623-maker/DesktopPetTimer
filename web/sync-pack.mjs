@@ -165,15 +165,37 @@ function makeConversation(item, id) {
   return { id, title: item.Title, turns };
 }
 
-export async function readSyncFolder(directory) {
-  const handle = await directory.getFileHandle(syncFileName);
-  return readSyncPack(await handle.getFile());
+export function roleSyncFileName(roleId) {
+  requirePack(typeof roleId === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(roleId));
+  return roleId === 'sparxie' ? syncFileName : `sparxie-chat-sync-${roleId}.zip`;
+}
+
+export async function listSyncRoles(directory) {
+  const roles = [];
+  for await (const entry of directory.values()) {
+    if (entry.kind !== 'file') continue;
+    if (entry.name === syncFileName) roles.push('sparxie');
+    else {
+      const match = /^sparxie-chat-sync-([a-z0-9][a-z0-9-]{0,63})\.zip$/.exec(entry.name);
+      if (match) roles.push(match[1]);
+    }
+  }
+  return [...new Set(roles)].sort();
+}
+
+export async function readSyncFolder(directory, roleId = 'sparxie') {
+  const handle = await directory.getFileHandle(roleSyncFileName(roleId));
+  const snapshot = await readSyncPack(await handle.getFile());
+  requirePack(snapshot.characterId === roleId, '同步包角色与文件名不匹配。');
+  return snapshot;
 }
 
 export async function readSyncPack(file) {
   const zip = await openZip(file);
   const manifest = decodeJson(await readEntry(file, zip, 'manifest.json', jsonLimit));
-  requirePack(manifest?.Format === 'sparxie.chat-sync', '请选择桌宠「同步到文件夹」生成的同步包。');
+  const characterId = manifest?.CharacterId ?? 'sparxie';
+  requirePack(typeof characterId === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(characterId) &&
+    manifest?.Format === (characterId === 'sparxie' ? 'sparxie.chat-sync' : 'desktoppet.chat-sync'), '请选择桌宠「同步到文件夹」生成的同步包。');
   requirePack(manifest.Version === 1, '此版本的网页暂不能读取该同步包版本。');
   requirePack(Array.isArray(manifest.Conversations) && Array.isArray(manifest.Attachments) &&
     1 + manifest.Conversations.length + manifest.Attachments.length === zip.entries.size);
@@ -206,5 +228,5 @@ export async function readSyncPack(file) {
     requirePack(width > 0 && width <= 256 && height > 0 && height <= 256);
     attachments.set(entry.Id, { name: entry.Name, blob: new Blob([bytes], { type: 'image/png' }) });
   }
-  return { conversations, attachments, savedAt: manifest.CreatedUtc };
+  return { characterId, conversations, attachments, savedAt: manifest.CreatedUtc };
 }

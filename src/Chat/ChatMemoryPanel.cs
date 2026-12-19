@@ -17,6 +17,7 @@ internal sealed class ChatMemoryPanel : ScrollViewer
     private string conversationId;
     private IList<ChatConversation> catalog;
     private IList<ChatMemoryCandidate> displayedCandidates;
+    private IList<ChatMemoryNote> displayedNotes;
 
     internal ChatMemoryPanel(ChatSession session)
     {
@@ -64,6 +65,7 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         if (conversationId == id && ReferenceEquals(catalog, conversations))
         {
             if (!ReferenceEquals(displayedCandidates, library.Candidates)) RefreshCandidates();
+            if (!ReferenceEquals(displayedNotes, library.Notes)) RefreshNotes();
             return;
         }
         conversationId = id;
@@ -101,6 +103,7 @@ internal sealed class ChatMemoryPanel : ScrollViewer
 
     private void RefreshNotes()
     {
+        displayedNotes = library.Notes;
         entries.Children.Clear();
         var selected = source.SelectedItem as ChatConversation;
         string from = selected == null ? null : selected.Id;

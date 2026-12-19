@@ -229,6 +229,33 @@ internal sealed class ChatSession : IDisposable
         finally { EndBackup(); }
     }
 
+    internal void ExportKnowledge(string path)
+    {
+        if (Busy || BackupBusy) throw new ChatException("请先等待当前操作完成。");
+        ChatKnowledgeTransfer.Export(path, Character.Id, UserProfile, DefaultPersona, Memory.Notes);
+    }
+
+    internal int ImportKnowledge(string path)
+    {
+        if (Busy || BackupBusy) throw new ChatException("请先等待当前操作完成。");
+        var data = ChatKnowledgeTransfer.Read(path, Character.Id);
+        var profile = new ChatUserProfile {
+            PreferredName = string.IsNullOrWhiteSpace(UserProfile.PreferredName) ? data.Profile.PreferredName : UserProfile.PreferredName,
+            Interests = string.IsNullOrWhiteSpace(UserProfile.Interests) ? data.Profile.Interests : UserProfile.Interests,
+            Communication = string.IsNullOrWhiteSpace(UserProfile.Communication) ? data.Profile.Communication : UserProfile.Communication };
+        profile = profile.Normalize();
+        int added = Memory.ImportConfirmed(data.Memories);
+        SaveUserProfile(profile);
+        if (roleSettings == null && DefaultPersona == Character.BundledPersona && !string.IsNullOrWhiteSpace(data.Persona) && data.Persona != DefaultPersona)
+        {
+            var updated = new ChatRoleSettings { Persona = data.Persona };
+            storage.SaveRoleSettings(updated);
+            roleSettings = updated;
+        }
+        Notify();
+        return added;
+    }
+
     internal async Task<ChatBackupResult> RestoreBackupAsync(string path)
     {
         BeginBackup();

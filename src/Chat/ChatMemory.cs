@@ -88,6 +88,22 @@ internal sealed class ChatMemoryLibrary
         Save(updated);
     }
 
+    internal int ImportConfirmed(IEnumerable<ChatMemoryNote> incoming)
+    {
+        var updated = new List<ChatMemoryNote>(Notes);
+        foreach (var note in incoming)
+        {
+            if (updated.Any(existing => existing.Text == note.Text)) continue;
+            string id = note.Id;
+            if (updated.Any(existing => existing.Id == id)) id = ChatBackupArchive.DerivedId("memory\n" + note.Id + "\n" + note.Text);
+            if (updated.Any(existing => existing.Id == id)) continue;
+            updated.Add(new ChatMemoryNote { Id = id, Text = note.Text, RetrieveWhenRelevant = note.RetrieveWhenRelevant, ConversationIds = new List<string>() });
+        }
+        int count = updated.Count - Notes.Count;
+        if (count != 0) Save(updated);
+        return count;
+    }
+
     internal IList<string> ForConversation(string conversationId) { return ForConversation(Notes, conversationId); }
 
     internal IList<string> ForRequest(string conversationId, string query)

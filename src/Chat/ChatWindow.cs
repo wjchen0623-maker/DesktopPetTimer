@@ -66,6 +66,8 @@ internal sealed class ChatWindow : Window
         transfer.Children.Add(ChatUi.Button("打开聊天记录文件夹", OpenHistoryFolder));
         transfer.Children.Add(ChatUi.Button("导出备份", ExportBackup, true));
         transfer.Children.Add(ChatUi.Button("恢复备份", RestoreBackup));
+        transfer.Children.Add(ChatUi.Button("导出记忆与画像", ExportKnowledge));
+        transfer.Children.Add(ChatUi.Button("导入记忆与画像", ImportKnowledge));
         transfer.Children.Add(ChatUi.Button("同步到文件夹", SyncFolder));
         var webDav = new ChatWebDavPanel(session);
         transfer.Children.Add(ChatUi.Button("WebDAV 同步", webDav.Toggle));
@@ -148,6 +150,23 @@ internal sealed class ChatWindow : Window
 
     internal void FocusInput() { Activate(); input.Focus(); input.CaretIndex = input.Text.Length; }
     private async void Send() { await session.SendAsync(input.Text, session.DraftStickerId); }
+
+    private void ExportKnowledge()
+    {
+        var picker = new SaveFileDialog { Title = "导出已确认记忆、用户画像及角色默认性格", Filter = "聊天资料包|*.json", FileName = session.Character.Id + "-knowledge.json" };
+        if (picker.ShowDialog(this) != true) return;
+        try { session.ExportKnowledge(picker.FileName); backupFeedback.Text = "资料包已导出。"; }
+        catch (Exception error) { backupFeedback.Text = error is ChatException ? error.Message : "资料包保存失败。"; }
+    }
+
+    private void ImportKnowledge()
+    {
+        var picker = new OpenFileDialog { Title = "导入当前角色的聊天资料", Filter = "聊天资料包|*.json" };
+        if (picker.ShowDialog(this) != true) return;
+        if (!DialogTheme.Message(this, "导入聊天资料", "将补充空白画像、默认性格和记忆库。新记忆需由你选择授权给会话。", "导入")) return;
+        try { backupFeedback.Text = "已新增 " + session.ImportKnowledge(picker.FileName) + " 条记忆。"; }
+        catch (Exception error) { backupFeedback.Text = error is ChatException ? error.Message : "资料包暂时无法导入，可重试。"; }
+    }
     private void OnChanged(object sender, EventArgs e) { Refresh(); }
     private void Refresh()
     {

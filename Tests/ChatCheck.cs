@@ -49,6 +49,7 @@ internal static class ChatCheck
             Await(TestLongHistoryMemory());
             TestRetrievedMemory();
             TestPersonalizedTopics();
+            TestKnowledgeTransfer();
             Require(ChatHistoryWindow.Matches(new ChatTurn { User = "科研项目", Assistant = "收到", TimeUtc = DateTimeOffset.Now.ToString("o") }, "科研", DateTime.Today),
                 "History search matches keyword and local day");
             Await(TestStickers());
@@ -488,6 +489,7 @@ internal static class ChatCheck
             await session.SyncFolderAsync(exchange);
             Require(File.Exists(rolePack) && before.SequenceEqual(File.ReadAllBytes(legacyPack)),
                 "Different roles use separate sync packages in the same folder");
+            File.Copy(rolePack, Path.Combine(output, "web-sync-role.zip"), true);
             await session.ExportBackupAsync(roleBackup);
             try
             {
@@ -708,6 +710,28 @@ internal static class ChatCheck
         model.Calls.Last().SetResult("好的。");
         await request;
         return system;
+    }
+
+    static void TestKnowledgeTransfer()
+    {
+        string path = Path.Combine(root, "knowledge.json");
+        var role = new ChatCharacter("test-knowledge", "资料测试");
+        string a = Path.Combine(root, "knowledge-a"), b = Path.Combine(root, "knowledge-b");
+        using (var first = new ChatSession(role.OpenStorage(a), new ControlledModel(), character: role, sharedStorage: new ChatStorage(a)))
+        {
+            first.Memory.Add("希望记住的知识", "default");
+            first.SaveUserProfile(new ChatUserProfile { Interests = "天文学" });
+            first.SaveSettings(first.Settings, "自定义性格");
+            first.ExportKnowledge(path);
+        }
+        using (var second = new ChatSession(role.OpenStorage(b), new ControlledModel(), character: role, sharedStorage: new ChatStorage(b)))
+        {
+            second.SaveUserProfile(new ChatUserProfile { PreferredName = "本机称呼" });
+            Require(second.ImportKnowledge(path) == 1 && second.ImportKnowledge(path) == 0, "Knowledge transfer deduplicates repeated imports");
+            Require(second.UserProfile.Interests == "天文学" && second.UserProfile.PreferredName == "本机称呼" && second.DefaultPersona == "自定义性格", "Knowledge import supplements existing profile and persona");
+            Require(second.Memory.Notes.Count == 1 && second.Memory.ForConversation("default").Count == 0, "Imported memory is not automatically authorized");
+        }
+        Console.WriteLine("PASS role knowledge package, profile merge, persona, idempotence and memory consent");
     }
 
     static void TestPersonalizedTopics()

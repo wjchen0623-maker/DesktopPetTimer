@@ -1,9 +1,9 @@
-import { readSyncFolder, readSyncPack, syncFileName } from './sync-pack.mjs';
+import { readSyncFolder, readSyncPack, syncFileName, listSyncRoles } from './sync-pack.mjs';
 import { loadRememberedFolder, saveRememberedFolder } from './folder-connection.mjs';
 
 const $ = (id) => document.getElementById(id);
 const ui = {
-  folder: $('choose-folder'), open: $('choose-file'), file: $('pack-file'), refresh: $('refresh'), disconnect: $('disconnect-folder'),
+  folder: $('choose-folder'), open: $('choose-file'), file: $('pack-file'), refresh: $('refresh'), disconnect: $('disconnect-folder'), role: $('role-select'), roleName: $('role-name'),
   status: $('status'), source: $('source'),
   search: $('search'), count: $('count'), list: $('conversations'), listEmpty: $('list-empty'), intro: $('intro'), introTitle: $('empty-title'),
   guide: $('guide'), conversation: $('conversation'), title: $('conversation-title'), turnCount: $('turn-count'), transcript: $('transcript'),
@@ -20,6 +20,8 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 's
 const clockFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const stampFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
 const builtIn = new Map([['happy', '开心'], ['grumpy', '气呼呼'], ['uneasy', '有点不安'], ['hello', '打招呼']]);
+const roleNames = new Map([['sparxie', '火花'], ['sparkle', '花火'], ['firefly', '流萤'], ['archivist', '青栞'], ['keqing', '刻晴'], ['shigurekira', '时雨绮罗']]);
+const roleName = (id) => roleNames.get(id) ?? id ?? '桌宠';
 let folderSelection = 0;
 
 function element(tag, className, text) {
@@ -47,6 +49,7 @@ function updateButtons() {
   ui.refresh.textContent = state.needsFolderAccess ? '重新授权读取' : '刷新记录';
   ui.disconnect.hidden = !state.folder;
   ui.disconnect.disabled = state.busy;
+  ui.role.disabled = state.busy;
 }
 
 function setBusy(busy) {
@@ -102,6 +105,7 @@ function makeSticker(id) {
     path = state.imageUrls.get(id);
   } else if (builtIn.has(id)) {
     label = builtIn.get(id);
+    if (state.snapshot.characterId !== 'sparxie') return element('p', 'metadata', `表情 · ${label}`);
     path = `./assets/${id}.png`;
   } else {
     return element('p', 'metadata', '表情图片不可用');
@@ -140,7 +144,7 @@ function renderTranscript(scroll = 'keep') {
   ui.conversation.hidden = !item;
   if (!item) {
     ui.guide.hidden = Boolean(state.snapshot);
-    ui.introTitle.textContent = state.snapshot ? '同步包中还没有对话' : '在网页里查看火花的聊天记录';
+    ui.introTitle.textContent = state.snapshot ? '同步包中还没有对话' : '在网页里查看桌宠的聊天记录';
     return;
   }
 
@@ -163,7 +167,8 @@ function renderTranscript(scroll = 'keep') {
     const article = element('article', 'turn');
     if (turn.ConflictedFromId) article.append(element('p', 'conflict', '同步冲突副本'));
     if (!turn.IsOpening) appendMessage(article, { speaker: '我', text: turn.User, sticker: turn.UserStickerId, date: sent, me: true });
-    appendMessage(article, { speaker: turn.IsOpening ? '火花 · 主动搭话' : '火花', text: turn.Assistant, sticker: turn.AssistantStickerId, date: replied });
+    const name = roleName(state.snapshot.characterId);
+    appendMessage(article, { speaker: turn.IsOpening ? `${name} · 主动搭话` : name, text: turn.Assistant, sticker: turn.AssistantStickerId, date: replied });
     ui.messages.append(article);
   }
   if (scroll === 'bottom' || (scroll === 'keep' && followedLatest)) ui.transcript.scrollTop = ui.transcript.scrollHeight;
@@ -179,6 +184,7 @@ function releaseStickerImages() {
 function clearSnapshot() {
   releaseStickerImages();
   state.snapshot = null;
+  ui.roleName.textContent = '桌宠';
   state.snapshotFromFolder = false;
   state.activeId = null;
   state.visibleTurns = chunkSize;
@@ -194,7 +200,9 @@ function clearSnapshot() {
 
 function showSnapshot(snapshot, sourceName, fromFolder = false) {
   releaseStickerImages();
+  if (state.snapshot?.characterId !== snapshot.characterId) state.activeId = null;
   state.snapshot = snapshot;
+  ui.roleName.textContent = roleName(snapshot.characterId);
   state.snapshotFromFolder = fromFolder;
   const wasSelected = snapshot.conversations.some((item) => item.id === state.activeId);
   if (!wasSelected) {
@@ -236,7 +244,13 @@ async function refreshFolder({ askForAccess = false, remember = false } = {}) {
       return;
     }
     feedback('正在读取桌宠同步包…');
-    showSnapshot(await readSyncFolder(folder), folder.name, true);
+    const roles = await listSyncRoles(folder);
+    if (!roles.length) throw new Error('文件夹里还没有任何角色的聊天同步包。');
+    const previous = ui.role.value;
+    ui.role.replaceChildren(...roles.map(id => { const option = element('option', '', roleName(id)); option.value = id; return option; }));
+    ui.role.value = roles.includes(previous) ? previous : roles.includes('sparxie') ? 'sparxie' : roles[0];
+    ui.role.hidden = false;
+    showSnapshot(await readSyncFolder(folder, ui.role.value), folder.name, true);
   } catch (error) {
     if (error.name === 'NotAllowedError' || error.name === 'SecurityError') state.needsFolderAccess = true;
     readError(error);
@@ -277,6 +291,7 @@ ui.disconnect.addEventListener('click', async () => {
   folderSelection++;
   setBusy(true);
   state.folder = null;
+  ui.role.hidden = true;
   state.needsFolderAccess = false;
   if (state.snapshotFromFolder) clearSnapshot();
   try {
@@ -306,6 +321,7 @@ ui.refresh.addEventListener('click', () => {
   folderSelection++;
   refreshFolder({ askForAccess: true });
 });
+ui.role.addEventListener('change', () => refreshFolder());
 ui.search.addEventListener('input', renderList);
 ui.earlier.addEventListener('click', () => {
   state.visibleTurns += chunkSize;
