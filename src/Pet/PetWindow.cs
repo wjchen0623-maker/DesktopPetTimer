@@ -170,6 +170,7 @@ internal sealed partial class PetWindow : Window
         var menu = PetMenuPlacement.Create(this, sprite);
         menu.Resources.MergedDictionaries.Add(AppResources.Theme("DialogTheme.xaml"));
         menu.SetResourceReference(StyleProperty, "PetContextMenu");
+        AttachRoleSidebar(menu);
         menu.Opened += delegate { CancelClickGesture(); CancelIdleAnimation(); };
         var setup = new MenuItem { Header = "设置计时", InputGestureText = "单击" };
         setup.Click += delegate { OpenSettings(); };

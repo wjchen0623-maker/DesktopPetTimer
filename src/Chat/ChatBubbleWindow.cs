@@ -16,7 +16,7 @@ internal sealed class ChatBubbleWindow : Window
     private readonly Action dismiss, settings, expand, openRoom;
     private readonly StackPanel content;
     private readonly TextBlock title, conversationTitle;
-    private readonly StackPanel inputHeading;
+    private readonly Image portrait;
     private readonly ChatRoleSidebar sidebar;
     private readonly Border normalSurface;
     private readonly ThoughtBubbleView thought;
@@ -57,17 +57,21 @@ internal sealed class ChatBubbleWindow : Window
         close.ToolTip = "收起气泡，保留聊天记录";
         DockPanel.SetDock(close, Dock.Right);
         header.Children.Add(close);
-        header.Children.Add(DialogTheme.Portrait(24));
+        portrait = DialogTheme.Portrait(28);
+        header.Children.Add(portrait);
         var configure = ChatUi.Button("设置", settings);
         DockPanel.SetDock(configure, Dock.Right);
         header.Children.Add(configure);
-        title = new TextBlock { Text = session.Character.Name, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        title = new TextBlock { Text = session.Character.Name, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         conversationTitle = new TextBlock { FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 6, 0) };
         conversationTitle.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         var heading = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         if (characters != null && characters.Count > 1 && selectCharacter != null)
         {
-            sidebar = new ChatRoleSidebar(this, characters, session, ToggleSidebar, delegate(ChatCharacter choice)
+            var avatar = new Button { Style = (Style)FindResource("RoleAvatarButton") };
+            avatar.Click += delegate { ToggleSidebar(); };
+            header.Children.Add(avatar);
+            sidebar = new ChatRoleSidebar(avatar, characters, session.Character.Id, session.SidebarOrder, delegate(ChatCharacter choice)
             {
                 ToggleSidebar();
                 if (choice.Id == session.Character.Id) return;
@@ -83,11 +87,6 @@ internal sealed class ChatBubbleWindow : Window
                         "聊天数据无法读写，请检查本地目录和磁盘空间。");
                 }
             });
-            inputHeading = new StackPanel { Orientation = Orientation.Horizontal };
-            inputHeading.Children.Add(new TextBlock { Text = "和", VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold });
-            inputHeading.Children.Add(sidebar.Trigger);
-            inputHeading.Children.Add(new TextBlock { Text = "说句话", VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold });
-            heading.Children.Add(inputHeading);
         }
         heading.Children.Add(title);
         heading.Children.Add(conversationTitle);
@@ -138,6 +137,7 @@ internal sealed class ChatBubbleWindow : Window
     private void ToggleSidebar()
     {
         bool open = !SidebarOpen;
+        if (open) sidebar.RefreshOrder();
         sidebar.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         Reposition();
         if (open) sidebar.Roles.ScrollIntoView(sidebar.Roles.SelectedItem);
@@ -175,10 +175,11 @@ internal sealed class ChatBubbleWindow : Window
         pinned = false;
         title.Text = kind == ChatBubbleKind.Input ? "和" + session.Character.Name + "说句话" : kind == ChatBubbleKind.Error ? "这次没能回复" : session.Character.Name + "说";
         if (kind == ChatBubbleKind.Opening) title.Text = session.Character.Name + "想聊两句";
-        if (inputHeading != null)
+        if (sidebar != null)
         {
-            inputHeading.Visibility = kind == ChatBubbleKind.Input ? Visibility.Visible : Visibility.Collapsed;
-            title.Visibility = kind == ChatBubbleKind.Input ? Visibility.Collapsed : Visibility.Visible;
+            bool canSwitch = kind == ChatBubbleKind.Input || kind == ChatBubbleKind.Reply;
+            sidebar.Trigger.Visibility = canSwitch ? Visibility.Visible : Visibility.Collapsed;
+            portrait.Visibility = canSwitch ? Visibility.Collapsed : Visibility.Visible;
         }
         conversationTitle.Text = session.CurrentConversation.Title;
         conversationTitle.ToolTip = conversationTitle.Text;
@@ -292,7 +293,7 @@ internal sealed class ChatBubbleWindow : Window
         previousTick = now;
         if (Kind == ChatBubbleKind.Thinking) thought.Tick(session.WaitElapsed.TotalSeconds);
         bool timed = Kind == ChatBubbleKind.Opening || (Kind == ChatBubbleKind.Reply && session.Settings.AutoHideSeconds > 0);
-        if (!timed || pinned || IsMouseOver ||
+        if (!timed || pinned || SidebarOpen || IsMouseOver ||
             (reply != null && reply.SelectionLength > 0)) return;
         remaining -= elapsed;
         if (remaining <= 0) dismiss();
@@ -325,9 +326,9 @@ internal sealed class ChatBubbleWindow : Window
             // The message determines the height. A long roster scrolls independently.
             FrameworkElement surface = cloud ? (FrameworkElement)thought : normalSurface;
             surface.Measure(new Size(width, double.PositiveInfinity));
-            double height = Math.Min(MaxHeight, surface.DesiredSize.Height);
+            double height = Math.Min(MaxHeight, SidebarOpen ? Math.Max(180, surface.DesiredSize.Height) : surface.DesiredSize.Height);
             Point position = ChatPlacement.Position(place, new Size(width, height), Kind);
-            if (Kind == ChatBubbleKind.Input && sidebar != null)
+            if (sidebar != null && (Kind == ChatBubbleKind.Input || SidebarOpen))
             {
                 // Keep the chat adjacent to the pet. Use the other side if only it fits both panels.
                 double rightSpace = place.WorkArea.Right - place.Body.Right - 16;

@@ -1759,8 +1759,12 @@ internal static class ChatCheck
         var picker = (ChatRoleSidebar)Get(sourceBubble, "sidebar");
         var inline = picker.Trigger;
         var roles = picker.Roles;
-        Require(inline.IsVisible && Equals(roles.SelectedValue, ChatCharacter.DefaultId) && roles.Items.Count > 1,
-            "Bubble shows current role in the input heading");
+        var heading = (TextBlock)Get(sourceBubble, "title");
+        Require(inline.IsVisible && inline.ActualWidth == inline.ActualHeight &&
+            heading.IsVisible && heading.Text == "和火花说句话" &&
+            inline.TranslatePoint(new Point(), sourceBubble).X < heading.TranslatePoint(new Point(), sourceBubble).X &&
+            Equals(roles.SelectedValue, ChatCharacter.DefaultId) && roles.Items.Count > 1,
+            "Bubble has a square portrait switch beside a plain title");
         var originalWidth = sourceBubble.ActualWidth;
         var originalHeight = sourceBubble.ActualHeight;
         inline.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(60);
@@ -1778,6 +1782,8 @@ internal static class ChatCheck
             quickSession.Character.Id == "firefly" && Get(quick, "full") == null && quickSession.Draft != "刚写的火花草稿" &&
             ReferenceEquals(Get(pet,"appearance"), anotherPose), "Inline switching preserves bubble mode, pose and separate drafts");
         var otherSidebar = (ChatRoleSidebar)Get(quickBubble, "sidebar");
+        Require(((TextBlock)Get(quickBubble, "title")).Text == "和流萤说句话", "Plain title follows the active character");
+        SaveImage(quickBubble, "chat-avatar.png");
         otherSidebar.Trigger.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(50);
         Require(Equals(otherSidebar.Roles.SelectedValue, "firefly"), "Sidebar highlights newly selected role");
         SaveImage(quickBubble, "chat-sidebar-firefly.png");

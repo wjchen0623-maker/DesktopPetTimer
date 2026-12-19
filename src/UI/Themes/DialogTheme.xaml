@@ -176,24 +176,61 @@
       </Setter.Value>
     </Setter>
   </Style>
+  <Style x:Key="RoleAvatarButton" TargetType="Button">
+    <Setter Property="Width" Value="38"/>
+    <Setter Property="Height" Value="38"/>
+    <Setter Property="Margin" Value="0,0,9,0"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="ToolTip" Value="点击头像切换角色"/>
+    <Setter Property="AutomationProperties.Name" Value="切换角色"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid>
+            <Border x:Name="Tile" CornerRadius="9" BorderThickness="1" Background="{DynamicResource Surface}"
+                    BorderBrush="{DynamicResource Outline}" Padding="2">
+              <Image Source="{DynamicResource CharacterPortrait}" RenderOptions.BitmapScalingMode="HighQuality"/>
+            </Border>
+            <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="4" Width="14" Height="13"
+                    Background="{DynamicResource ActionFill}">
+              <Path Data="M 1,3 H 8 L 6,1 M 8,6 H 1 L 3,8" StrokeThickness="1.2" StrokeLineJoin="Round"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stroke="{DynamicResource ActionInk}"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Tag" Value="Open">
+              <Setter TargetName="Tile" Property="Background" Value="{DynamicResource Selected}"/>
+              <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Tile" Property="Background" Value="{DynamicResource Hover}"/>
+              <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Tile" Property="Opacity" Value="0.72"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style x:Key="PetContextMenu" TargetType="ContextMenu">
     <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
     <Setter Property="FontFamily" Value="Microsoft YaHei UI"/>
     <Setter Property="FontSize" Value="14"/>
-    <Setter Property="MinWidth" Value="240"/>
-    <Setter Property="MaxWidth" Value="320"/>
     <Setter Property="HasDropShadow" Value="False"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ContextMenu">
-          <Border Background="{DynamicResource BubbleFill}" BorderBrush="{DynamicResource Outline}" BorderThickness="1"
+          <DockPanel x:Name="MenuPanels">
+          <Border MinWidth="224" MaxWidth="304" Background="{DynamicResource BubbleFill}" BorderBrush="{DynamicResource Outline}" BorderThickness="1"
                   CornerRadius="12" Margin="8">
             <Border.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.4"/></Border.Effect>
             <DockPanel>
               <Border DockPanel.Dock="Top" Background="{DynamicResource CharacterHeader}" CornerRadius="11,11,0,0"
                       BorderBrush="{DynamicResource Outline}" BorderThickness="0,0,0,1" Padding="15,11">
                 <DockPanel>
-                  <Image DockPanel.Dock="Left" Width="34" Height="34" Margin="0,0,8,0" Source="{DynamicResource CharacterPortrait}" RenderOptions.BitmapScalingMode="HighQuality"/>
+                  <Button x:Name="RoleButton" DockPanel.Dock="Left" Style="{StaticResource RoleAvatarButton}"/>
                   <StackPanel>
                     <TextBlock Text="{DynamicResource CharacterName}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Text="{DynamicResource CharacterCaption}" Foreground="{DynamicResource Muted}" FontSize="11" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
@@ -206,6 +243,7 @@
               </ScrollViewer>
             </DockPanel>
           </Border>
+          </DockPanel>
         </ControlTemplate>
       </Setter.Value>
     </Setter>

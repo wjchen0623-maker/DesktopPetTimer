@@ -161,10 +161,51 @@ internal static class InteractionCheck
         Call(tray, "ShowContextMenu"); Pump(35);
         Require(menu.IsOpen && !tray.ContextMenuStrip.Visible, "Tray uses the same themed WPF context menu");
         menu.IsOpen = false;
+        CheckMenuAvatar(pet, menu, controller);
         CheckLayerSwitch(pet, menu, prefs);
         Console.WriteLine("PASS rendered menu, right-click cancellation, layer check and chat command");
         pet.Close(); Pump(30);
         Require(app.Windows.Count == 0, "Cleanup");
+    }
+
+    static void CheckMenuAvatar(PetWindow pet, ContextMenu menu, ChatController controller)
+    {
+        const int move = 0x200, down = 0x201, up = 0x202;
+        var bubble = (ChatBubbleWindow)Get(controller, "bubble");
+        var session = (ChatSession)Get(controller, "session");
+        ((TextBox)Get(bubble,"input")).Text = "右键换人前的草稿";
+        menu.IsOpen = true; Pump(60);
+        var avatar = (Button)menu.Template.FindName("RoleButton", menu);
+        Require(avatar.IsVisible && avatar.ActualHeight == avatar.ActualWidth, "Square menu portrait button");
+        MouseAt(avatar, .5, move); MouseAt(avatar, .5, down); MouseAt(avatar, .5, up);
+        var sidebar = Descendants(menu).OfType<ChatRoleSidebar>().SingleOrDefault();
+        Require(menu.IsOpen && sidebar != null && sidebar.IsVisible, "Native avatar click opens inline menu sidebar");
+        Require(sidebar.Roles.Items.Cast<ChatCharacter>().Select(c => c.Id).SequenceEqual(session.SidebarOrder.Load()),
+            "Menu shares saved chat order");
+        SaveImage(menu, "menu-role-sidebar.png");
+        MouseAt(avatar, .5, move); MouseAt(avatar, .5, down); MouseAt(avatar, .5, up);
+        Require(menu.IsOpen && !sidebar.IsVisible, "Repeated avatar click closes only the sidebar");
+        MouseAt(avatar, .5, move); MouseAt(avatar, .5, down); MouseAt(avatar, .5, up);
+        sidebar = Descendants(menu).OfType<ChatRoleSidebar>().Single();
+        var target = sidebar.Roles.Items.Cast<ChatCharacter>().First(c => c.Id != session.Character.Id);
+        sidebar.Roles.ScrollIntoView(target); Pump(35);
+        var item = (ListBoxItem)sidebar.Roles.ItemContainerGenerator.ContainerFromItem(target);
+        MouseAt(item, .5, move); MouseAt(item, .5, down); MouseAt(item, .5, up);
+        var next = (ChatController)Get(pet, "chat");
+        Require(!menu.IsOpen && ((PetAppearance)Get(pet,"appearance")).Character.id == target.Id &&
+            next != null && next.VisibleChatMode == false, "Menu role switch preserves chat mode");
+        Call(next, "Dismiss");
+        menu.IsOpen = true; Pump(50);
+        avatar = (Button)menu.Template.FindName("RoleButton", menu);
+        avatar.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(50);
+        sidebar = Descendants(menu).OfType<ChatRoleSidebar>().Single();
+        sidebar.Roles.ScrollIntoView(sidebar.Roles.Items.Cast<ChatCharacter>().Single(c => c.Id == session.Character.Id)); Pump(30);
+        item = (ListBoxItem)sidebar.Roles.ItemContainerGenerator.ContainerFromIndex(Array.IndexOf(session.SidebarOrder.Load(),session.Character.Id));
+        MouseAt(item, .5, move); MouseAt(item, .5, down); MouseAt(item, .5, up);
+        var restored = (ChatController)Get(pet, "chat");
+        Require(!menu.IsOpen && ((PetAppearance)Get(pet,"appearance")).Character.id == session.Character.Id &&
+            (restored == null || restored.VisibleChatMode == null), "Menu switches without opening a closed chat");
+        Console.WriteLine("PASS avatar sidebar, saved order, repeated opening and visible/hidden chat switching");
     }
 
     static void CheckLayerSwitch(PetWindow pet, ContextMenu menu, string prefs)
@@ -386,19 +427,19 @@ internal static class InteractionCheck
         Mouse.Capture(bubble, CaptureMode.SubTree);
         MouseAt(third, .4, move); MouseAt(third, .4, down); MouseAt(first, .4, move, true);
         MouseAt(first, .4, up);
-        Require(sidebar.Open && roles.Items[0] == target && session.LoadSidebarOrder().FirstOrDefault() == target.Id &&
+        Require(sidebar.Open && roles.Items[0] == target && session.SidebarOrder.Load().FirstOrDefault() == target.Id &&
             Equals(roles.SelectedValue, session.Character.Id), "Native drag moves a role to the top without switching conversations");
         SaveImage(bubble, "sidebar-order.png");
-        var saved = session.LoadSidebarOrder();
+        var saved = session.SidebarOrder.Load();
         first = (ListBoxItem)roles.ItemContainerGenerator.ContainerFromIndex(0);
         third = (ListBoxItem)roles.ItemContainerGenerator.ContainerFromIndex(2);
         Mouse.Capture(bubble, CaptureMode.SubTree);
         MouseAt(first, .4, move); MouseAt(first, .4, down); MouseAt(third, .4, move, true);
         roles.ReleaseMouseCapture(); MouseAt(third, .4, up);
-        Require(sidebar.Open && session.LoadSidebarOrder().SequenceEqual(saved), "Lost capture cancels role drag");
+        Require(sidebar.Open && session.SidebarOrder.Load().SequenceEqual(saved), "Lost capture cancels role drag");
         var items = roles.Items.Cast<ChatCharacter>().Reverse().ToList();
         items.Add(new ChatCharacter("new-role", "新角色"));
-        var restored = new ChatRoleSidebar(bubble, items, session, delegate {}, delegate {});
+        var restored = new ChatRoleSidebar(new Button(), items, session.Character.Id, session.SidebarOrder, delegate {});
         Require(restored.Roles.Items.Cast<ChatCharacter>().Select(c => c.Id).SequenceEqual(saved.Concat(new[] { "new-role" })),
             "Rebuilding the sidebar restores order by ID and appends new roles");
         var viewer = Descendants(roles).OfType<ScrollViewer>().First();
@@ -410,7 +451,7 @@ internal static class InteractionCheck
             MouseAt(last, .4, move); MouseAt(last, .4, down); MouseAt(roles, .4, move, true, .04); Pump(420);
             Require(viewer.VerticalOffset == 0, "Holding a dragged role at the top edge scrolls up");
             MouseAt(roles, .4, up, false, .04);
-            Require(session.LoadSidebarOrder().First() == saved.Last(), "Drop after auto-scroll moves the last role to the top");
+            Require(session.SidebarOrder.Load().First() == saved.Last(), "Drop after auto-scroll moves the last role to the top");
         }
         sidebar.Trigger.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(20);
         Console.WriteLine("PASS native role drag, cancellation, saved order and new roles");

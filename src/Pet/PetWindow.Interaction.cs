@@ -241,6 +241,50 @@ internal sealed partial class PetWindow
         catch { appearanceDialog = null; animationSettingsPanel = null; throw; }
     }
 
+    private void AttachRoleSidebar(ContextMenu menu)
+    {
+        ChatRoleSidebar sidebar = null;
+        Action collapse = delegate
+        {
+            if (sidebar == null) return;
+            ((DockPanel)sidebar.Parent).Children.Remove(sidebar);
+            sidebar = null;
+        };
+        menu.Closed += delegate { collapse(); };
+        menu.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape || sidebar == null) return;
+            e.Handled = true;
+            if (!sidebar.CancelDrag()) collapse();
+        };
+        menu.AddHandler(Button.ClickEvent, new RoutedEventHandler(delegate(object sender, RoutedEventArgs e)
+        {
+            var avatar = e.OriginalSource as Button;
+            if (avatar == null || avatar != menu.Template.FindName("RoleButton", menu)) return;
+            e.Handled = true;
+            if (sidebar != null) { collapse(); return; }
+
+            var panels = (DockPanel)menu.Template.FindName("MenuPanels", menu);
+            var store = new ChatRoleOrder(new ChatStorage(ChatFolder));
+            sidebar = new ChatRoleSidebar(avatar, AvailableChatCharacters(), appearance.Character.id, store, delegate(ChatCharacter choice)
+            {
+                if (choice.Id == appearance.Character.id) { collapse(); return; }
+                menu.IsOpen = false;
+                if (chat != null && chat.BackupBusy)
+                {
+                    DialogTheme.Message(this, "切换角色", "请等当前备份或同步结束后再切换角色。");
+                    return;
+                }
+                ApplyRoomAppearance(RememberedLook(choice.Pack));
+            });
+            bool left = menu.PointToScreen(new Point(menu.ActualWidth / 2, 0)).X < PointToScreen(new Point(ActualWidth / 2, 0)).X;
+            sidebar.Visibility = Visibility.Visible;
+            sidebar.Position(left, ChatRoleSidebar.PreferredWidth, menu.ActualHeight);
+            panels.Children.Insert(0, sidebar);
+            sidebar.Roles.ScrollIntoView(sidebar.Roles.SelectedItem);
+        }));
+    }
+
     private void ApplyRoomAppearance(PetAppearance look)
     {
         var previous = chat;
