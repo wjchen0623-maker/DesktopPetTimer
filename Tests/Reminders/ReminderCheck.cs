@@ -31,6 +31,7 @@ internal static class ReminderCheck
             AskBeforeStart();
             QueuePriorityAndExpiry();
             QueueBrowseAndCollect();
+            FairRepeats();
             QuietHours();
             ClockChanges();
             RestartDoesNotRepeat();
@@ -176,6 +177,35 @@ internal static class ReminderCheck
         Require(queue.Select(events, card, now.AddSeconds(59), Zone, null, out resumed) == card &&
             queue.Select(events, card, now.AddMinutes(1), Zone, null, out resumed) == null && !ask.Muted, "补发从实际展示起计时，超时不代为确认");
         Console.WriteLine("PASS 并发优先级、挂起删除、结束询问的回应时间");
+    }
+
+    private static void FairRepeats()
+    {
+        var events = Enumerable.Range(0,8).Select(i => {
+            var item = EventAt(Local(2,10,0),Local(2,11,0),ReminderLevel.Repeat);
+            item.Id = "fair-" + i;
+            item.LeadMinutes = 0;
+            item.RepeatMinutes = 5;
+            return item;
+        }).ToList();
+        var counts = new int[events.Count];
+        var queue = new ReminderQueue();
+        ReminderOccurrence current = null;
+        for (int seconds = 0; seconds < 3600; seconds += 10)
+        {
+            var now = At(2,10,0).AddSeconds(seconds);
+            bool resumed;
+            var next = queue.Select(events,current,now,Zone,null,out resumed);
+            if (next != null && next != current && !resumed)
+            {
+                Require(now-next.Due < TimeSpan.FromMinutes(5),"展示最新一轮，不补放旧点");
+                counts[events.IndexOf(next.Event)]++;
+                ReminderSchedule.MarkShown(next.Event,next,now);
+            }
+            current = next;
+        }
+        Console.WriteLine("8 条并发一小时展示次数 " + string.Join(",",counts));
+        Require(counts.Min() > 0 && counts.Max() - counts.Min() <= 1,"新一轮不能挤掉上轮等待中的日程");
     }
 
     private static void QueueBrowseAndCollect()

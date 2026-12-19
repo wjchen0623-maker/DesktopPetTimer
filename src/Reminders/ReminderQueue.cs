@@ -10,6 +10,8 @@ internal sealed class ReminderQueue
     // 已结束的询问、瞬时事项、补发仅保留首次出现后的一分钟，切换卡片不延长。
     private readonly Dictionary<ReminderEvent, DateTimeOffset> terminal = new Dictionary<ReminderEvent, DateTimeOffset>();
     private DateTimeOffset displayedAt;
+    private readonly Dictionary<ReminderEvent,DateTimeOffset> waiting = new Dictionary<ReminderEvent,DateTimeOffset>();
+    private readonly Dictionary<ReminderEvent,DateTimeOffset> served = new Dictionary<ReminderEvent,DateTimeOffset>();
 
     internal bool KeepTerminal(ReminderEvent evt, DateTimeOffset now)
     {
@@ -55,7 +57,16 @@ internal sealed class ReminderQueue
         foreach (var evt in terminal.Keys.Where(evt => !events.Contains(evt) || !KeepTerminal(evt, now)).ToArray())
             terminal.Remove(evt);
         interrupted.RemoveAll(evt => !events.Contains(evt) || !Available(evt, now, zone, quiet));
+        // Preserve the first unserved deadline when a newer repeat replaces it.
         var due = Ordered(ReminderSchedule.Evaluate(events, now, zone, quiet));
+        var ready = new HashSet<ReminderEvent>(due.Select(item => item.Event));
+        foreach (var item in served.Keys.Where(item => !events.Contains(item)).ToArray()) served.Remove(item);
+        foreach (var item in waiting.Keys.Where(item => !ready.Contains(item)).ToArray()) waiting.Remove(item);
+        foreach (var item in due)
+            if (!waiting.ContainsKey(item.Event) || waiting[item.Event] > item.Due) waiting[item.Event] = item.Due;
+        due = due.OrderByDescending(item => item.Event.Important).ThenBy(item => waiting[item.Event])
+            .ThenBy(item => served.ContainsKey(item.Event) ? served[item.Event].UtcTicks :
+                Math.Max(item.Event.LastFiredUtcTicks,item.Event.LastAskUtcTicks)).ToList();
         ReminderOccurrence next = null;
         if (requested != null)
         {
@@ -94,6 +105,8 @@ internal sealed class ReminderQueue
             !due.Any(item => item.Event == current.Event) && !interrupted.Contains(current.Event))
             interrupted.Add(current.Event);
         interrupted.Remove(next.Event);
+        waiting.Remove(next.Event);
+        if (!resumed) served[next.Event] = now;
         if (!resumed && !next.Event.IsCurrent(now, zone)) terminal[next.Event] = now + ResponseWindow;
         displayedAt = now;
         return next;
@@ -104,6 +117,17 @@ internal sealed class ReminderQueue
 
     internal void OnEdit(ReminderEvent previous, ReminderEvent replacement)
     {
+        DateTimeOffset since;
+        if (served.TryGetValue(previous, out since))
+        {
+            served.Remove(previous);
+            if (previous.HasSameSchedule(replacement)) served[replacement] = since;
+        }
+        if (waiting.TryGetValue(previous, out since))
+        {
+            waiting.Remove(previous);
+            if (previous.HasSameSchedule(replacement)) waiting[replacement] = since;
+        }
         int index = interrupted.IndexOf(previous);
         if (index < 0) return;
         if (previous.HasSameSchedule(replacement)) interrupted[index] = replacement;
