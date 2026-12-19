@@ -116,7 +116,7 @@ internal sealed partial class ReminderDialog
         bool editing = cycleOriginal != null && cycleOriginal.Recurrence != null;
         bool repeat = cycleUnit.SelectedIndex > 0;
         scopeRow.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
-        cycleRow.Visibility = OnlyThis ? Visibility.Collapsed : Visibility.Visible;
+        cycleRow.Visibility = OnlyThis || ReminderStore.Study(cycleOriginal) ? Visibility.Collapsed : Visibility.Visible;
         cycleDetails.Visibility = repeat ? Visibility.Visible : Visibility.Collapsed;
         cyclePreview.Visibility = editing || repeat ? Visibility.Visible : Visibility.Collapsed;
         if (OnlyThis) { cyclePreview.Text = cycleOriginal.Recurrence.Label + "　仅修改本次，其他日期保持不变。"; return; }

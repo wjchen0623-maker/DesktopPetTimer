@@ -63,6 +63,7 @@ internal sealed partial class ReminderStore
             if (entry.Outcome == result) return true;
             // 到期气泡刚刚弹出时，活动记录的提醒进度可能比归档快一轮。
             if (queued != null) entry.Event = ReminderRecord.FromEvent(queued);
+            if (entry.Event.Recurrence != null) entry.Event.Recurrence.Closed = true;
             entry.Outcome = result;
             entry.ResultUtcTicks = now.UtcTicks;
             entry.Event.Status = (int)(result == "已完成" ? ReminderStatus.Done : ReminderStatus.Pending);
@@ -72,8 +73,12 @@ internal sealed partial class ReminderStore
             if (queued == null) WriteHistory(history);
             else
             {
-                SaveHistoryBatchLocked(active.Where(item => item != queued).ToList(), history);
+                var remaining = active.Where(item => item != queued).ToList();
+                var next = queued.Recurrence == null ? null : queued.Recurrence.Next(queued);
+                if (next != null) remaining.Add(next);
+                SaveHistoryBatchLocked(remaining, history);
                 active.Remove(queued);
+                if (next != null) active.Add(next);
                 archivedProgress.Remove(evt.Id);
             }
             return true;

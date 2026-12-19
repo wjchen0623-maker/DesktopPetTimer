@@ -388,6 +388,7 @@ internal sealed partial class PetWindow
         if (previous != null) evt.CreatedUtcTicks = previous.CreatedUtcTicks;
         if (evt.CreatedUtcTicks == 0) evt.CreatedUtcTicks = evt.UpdatedUtcTicks;
         var original = new List<ReminderEvent>(reminderEvents);
+        var replacements = new Dictionary<ReminderEvent,ReminderEvent>();
         if (previous == null)
         {
             if (reminderEvents.Count >= ReminderStore.MaxEvents) { error = "最多保存 " + ReminderStore.MaxEvents + " 条日程。"; return false; }
@@ -414,9 +415,10 @@ internal sealed partial class PetWindow
                 evt.Status = ReminderStatus.Pending;
             }
             reminderEvents[index] = evt;
+            replacements.Add(previous,evt);
             if (previous.Recurrence != null)
             {
-                error = EditCycle(previous,evt);
+                error = EditCycle(previous,evt,replacements);
                 if (error != null) { reminderEvents[index] = previous; return false; }
             }
         }
@@ -427,12 +429,13 @@ internal sealed partial class PetWindow
             error = "保存失败。" + reminderStore.SaveError;
             return false;
         }
-        if (previous != null) reminderQueue.OnEdit(previous, evt);
-        if (reminderOccurrence != null && reminderOccurrence.Event == previous)
+        foreach (var pair in replacements)
         {
-            if (previous.HasSameSchedule(evt))
+            reminderQueue.OnEdit(pair.Key,pair.Value);
+            if (reminderOccurrence == null || reminderOccurrence.Event != pair.Key) continue;
+            if (pair.Key.HasSameSchedule(pair.Value))
             {
-                reminderOccurrence = ReminderSchedule.Build(evt, reminderOccurrence.Kind, reminderOccurrence.Due,
+                reminderOccurrence = ReminderSchedule.Build(pair.Value, reminderOccurrence.Kind, reminderOccurrence.Due,
                     reminderOccurrence.ReminderSlotTicks, reminderOccurrence.AskSlotTicks, DateTimeOffset.UtcNow, TimeZoneInfo.Local);
                 RefreshReminderText();
             }
@@ -450,7 +453,8 @@ internal sealed partial class PetWindow
             item.Recurrence.Number > current.Recurrence.Number && item.IsCurrent(DateTimeOffset.UtcNow,TimeZoneInfo.Local);
     }
 
-    private string EditCycle(ReminderEvent previous, ReminderEvent edit)
+    private string EditCycle(ReminderEvent previous, ReminderEvent edit,
+        Dictionary<ReminderEvent,ReminderEvent> replacements)
     {
         // “仅本次”保留原日历，后续还未生成时先保存原规则的下一次。
         if (edit.Recurrence != null && edit.Recurrence.Closed)
@@ -460,6 +464,25 @@ internal sealed partial class PetWindow
             {
                 if (reminderEvents.Count >= ReminderStore.MaxEvents) return "日程已满，请先腾出一项再单独修改本次。";
                 reminderEvents.Add(next);
+            }
+        }
+        else if (edit.Recurrence != null && previous.HasSameSchedule(edit) &&
+            previous.Recurrence.Unit == edit.Recurrence.Unit && previous.Recurrence.Every == edit.Recurrence.Every &&
+            previous.Recurrence.Total == edit.Recurrence.Total)
+        {
+            // 只改标题、重要性或授权时，后续已经收到、稍后或跳过的次数不能重新提醒。
+            edit.Recurrence = previous.Recurrence.Copy();
+            for (int i = 0; i < reminderEvents.Count; i++)
+            {
+                var item = reminderEvents[i];
+                if (!LaterInCycle(item,previous)) continue;
+                var copy = item.Clone();
+                if (edit.Title != previous.Title) copy.Title = edit.Title;
+                if (edit.Important != previous.Important) copy.Important = edit.Important;
+                if (edit.AllowModelGreeting != previous.AllowModelGreeting) copy.AllowModelGreeting = edit.AllowModelGreeting;
+                copy.UpdatedUtcTicks = edit.UpdatedUtcTicks;
+                replacements.Add(item,copy);
+                reminderEvents[i] = copy;
             }
         }
         else reminderEvents.RemoveAll(item => LaterInCycle(item,previous));

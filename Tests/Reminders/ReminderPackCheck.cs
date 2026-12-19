@@ -52,7 +52,22 @@ internal static class ReminderPackCheck
             var library = (PetCharacterLibrary)Field(pet,"characters");
             var zip = Path.Combine(root,"sample.petpack");
             Pack(root,true);
-            if (library.Import(zip).Reminders.voice != null) throw new Exception("未配置时误带台词");
+            var plain = library.Import(zip);
+            if (plain.Reminders.voice != null) throw new Exception("未配置时误带台词");
+            var start = DateTime.Today.AddDays(4).AddHours(9);
+            var evt = new ReminderEvent { Title = "角色间共享的周期日程", LocalStart = start, LocalEnd = start.AddHours(1),
+                LocalRemindAt = start, Recurrence = ReminderRecurrence.Start(start,2,1,3) };
+            string reason;
+            if (!pet.SaveReminder(evt,out reason)) throw new Exception(reason);
+            typeof(PetWindow).GetMethod("SetAppearance",Flags).Invoke(pet,new object[]{ plain.Appearances[0] });
+            typeof(PetWindow).GetMethod("OpenReminders",Flags).Invoke(pet,null);
+            var dialog = (ReminderDialog)Field(pet,"reminderDialog");
+            typeof(ReminderDialog).GetMethod("LoadEditor",Flags).Invoke(dialog,new object[]{ evt });
+            ((ComboBox)Field(dialog,"cycleScope")).SelectedIndex = 1;
+            if (((ComboBox)Field(dialog,"cycleUnit")).SelectedIndex != 2 ||
+                !((TextBlock)Field(dialog,"cyclePreview")).Text.Contains(start.AddDays(7).ToString("yyyy/MM/dd")))
+                throw new Exception("缺省角色未读取原角色的每周日程");
+            dialog.Close();
             File.WriteAllText(Path.Combine(root,"Reminders.json"),
                 "{\"voice\":{\"variants\":{\"advance\":[\"测试问候·{title}\",\"第二句·{title}\"]}}," +
                 "\"motifs\":[{\"id\":\"test-light\",\"label\":\"样本光\",\"motion\":\"glow\",\"color\":\"#78D6EC\"}]," +
@@ -60,6 +75,11 @@ internal static class ReminderPackCheck
             Pack(root,true);
             var role = library.Import(zip);
             typeof(PetWindow).GetMethod("SetAppearance",Flags).Invoke(pet,new object[]{ role.Appearances[0] });
+            var events = (System.Collections.Generic.List<ReminderEvent>)Field(pet,"reminderEvents");
+            if (pet.SkipReminder(evt.Id) != null || events.Count != 1 || events[0].LocalStart != start.AddDays(7) ||
+                events[0].Recurrence.Key != evt.Recurrence.Key || events[0].Recurrence.Number != 2)
+                throw new Exception("更新角色后未按原周期续排");
+            Console.WriteLine("PASS 内置角色创建、无提醒配置的新角色读取、更新角色后继续排程");
             typeof(PetWindow).GetMethod("OpenReminderPreview",Flags).Invoke(pet,null);
             var preview = Field(pet,"reminderPreview");
             if (((TextBlock)Field(preview,"messageText")).Text != "测试问候·整理实验记录" ||

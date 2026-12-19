@@ -427,8 +427,17 @@ internal static class ReminderDialogCheck
         Require(pet.SaveReminder(sample,out error), "新建后续删除样本");
         var change = sample.Clone();
         change.Recurrence.Closed = true;
-        Require(pet.SaveReminder(change,out error) && events.Count == 2 &&
-            pet.DeleteReminder(change.Id) && !events.Any() && store.ReadHistory().Count == 2, "删除本次及以后");
+        Require(pet.SaveReminder(change,out error) && events.Count == 2, "单独保留后续");
+        var later = events[1];
+        later.Muted = true;
+        later.UpcomingMentioned = true;
+        Invoke(dialog,"LoadEditor",change);
+        scope.SelectedIndex = 1;
+        title.Text = "修改全组标题";
+        Click(dialog,"保存事件");
+        Require(events.Count == 2 && events[1].Id == later.Id && events[1].Muted && events[1].UpcomingMentioned &&
+            events[1].Title == "修改全组标题" && events[0].Recurrence.Closed, "整组改名不重新提醒");
+        Require(pet.DeleteReminder(change.Id) && !events.Any() && store.ReadHistory().Count == 2, "删除本次及以后");
         dialog.Close();
         Console.WriteLine("PASS 周期预览、跨角色保留草稿、回车、编辑范围、跳过、停止与删除");
     }

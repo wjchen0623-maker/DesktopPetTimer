@@ -80,6 +80,15 @@ internal static class ReminderCycleCheck
             Title = "保留", LocalStart = First.AddDays(4), LocalEnd = First.AddDays(5), LocalRemindAt = First.AddDays(4) });
         Require(store.TrySave(list) && store.ArchiveEnded(list,first,Now,Zone) &&
             first.Recurrence.HasNext && store.Load().Count == ReminderStore.MaxEvents, "no truncation");
+        var full = store.Load();
+        var terminal = full[0];
+        terminal.AskTiming = ReminderAskTiming.AtEnd;
+        Require(store.ArchiveEnded(full,terminal,Now.AddHours(1),Zone) && terminal.Recurrence.HasNext &&
+            store.RecordResult(full,store.ReadHistory().Single(),"已完成",Now.AddHours(1),Zone) &&
+            full.Count == ReminderStore.MaxEvents && full.Last().Recurrence.Number == 2 &&
+            store.ReadHistory().Single().Event.Recurrence.Closed, "full terminal result keeps successor");
+        first.Id = Guid.NewGuid().ToString("N");
+        first.Recurrence = ReminderRecurrence.Start(First,1,1,0);
         list.RemoveRange(1,list.Count-1);
         Require(store.ArchiveEnded(list,first,Now,Zone) && list.Count == 3 && first == list.First() &&
             first.Recurrence.Closed && list.Last().Recurrence.HasNext &&
