@@ -53,6 +53,13 @@ def pack(manifest, destination):
 
     if definition.get("version") != 1:
         raise ValueError("请使用 version 1 的角色清单")
+    # Root-level reminder profiles travel with the character, independent of pet.json.
+    if (root / "Reminders.json").is_file():
+        profile = json.loads(asset("Reminders.json").read_text(encoding="utf-8-sig"))
+        if not isinstance(profile, dict):
+            raise ValueError("Reminders.json 须为对象")
+        if profile.get("voice") is not None and definition.get("reminderVoice") is not None:
+            raise ValueError("请在 Reminders.json 的 voice 和 pet.json 的 reminderVoice 中择一配置日程台词")
     if definition.get("thoughtBubble"):
         asset(definition["thoughtBubble"])
     for pose in definition["poses"]:

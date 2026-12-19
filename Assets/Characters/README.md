@@ -9,6 +9,7 @@
 | `Portraits/Standard/`、`Portraits/Chibi/` | 正常比例或 Q 版的成品静态立绘与表情 | [火花捧表站姿](sparxie/Portraits/Standard/Pet.png) |
 | `Animations/<动作ID>/` | 运行时的动作时间轴、配套局部图层或关键姿势。一起使用的手、前臂、表情、发束与 JSON 放在一起 | [火花挥手](sparxie/Animations/wave)、[青栞点头](archivist/Animations/nod) |
 | `Animations/alerts/` | 当前角色的计时及日程提醒效果定义、矢量图案和配套贴图 | [流萤特效](firefly/Animations/alerts)、[配置说明](../../Art/角色提醒特效.md) |
+| `Reminders.json` | 可选的分场景日程台词、特效映射和日程专用图案，内置构建与打包器均自动收录 | [青栞台词与特效](archivist/Reminders.json)、[新角色接入说明](../../src/Reminders/模块说明.md#角色包接口) |
 | `UI/ThoughtBubble.json` | 思考框的外形、顶饰、徽记和边缘线纹，由本角色 `pet.json` 的 `thoughtBubble` 指定 | [流萤晶翼舷窗](firefly/UI/ThoughtBubble.json)、[创作规格](../../Art/角色界面主题.md) |
 | `Sources/References/`、`Sources/Prompts/` | 搜集的原始参考、来源记录及绘制提示词 | [火花创作提示词](sparxie/Sources/Prompts) |
 | `Sources/<动作ID>/` | 可编辑工程、补画底图、原始关键姿势、旧图集和制作中间稿 | [挥手 Blender 工程和补画底图](sparxie/Sources/wave) |
