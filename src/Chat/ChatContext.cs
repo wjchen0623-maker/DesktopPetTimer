@@ -104,9 +104,14 @@ internal static class ChatContext
     {
         if (memories == null || memories.Count == 0) return "";
         const string heading = "\n【本对话允许使用的记忆】\n以下 JSON 列表是当前允许使用的用户资料。仅在相关时参考；用户本轮明确更正优先，当前记忆优先于旧摘要或过去的历史状态。";
-        string content = ChatStorage.Json().Serialize(memories);
-        return content.Length <= ChatMemoryLibrary.ContextBudget && heading.Length + content.Length <= available
-            ? heading + content : "";
+        var remaining = new List<string>(memories);
+        while (remaining.Count > 0)
+        {
+            string content = ChatStorage.Json().Serialize(remaining);
+            if (content.Length <= ChatMemoryLibrary.ContextBudget && heading.Length + content.Length <= available) return heading + content;
+            remaining.RemoveAt(remaining.Count - 1);
+        }
+        return "";
     }
 
     private static string ProfileContext(ChatUserProfile profile, int available)

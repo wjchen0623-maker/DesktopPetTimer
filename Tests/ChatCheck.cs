@@ -49,6 +49,7 @@ internal static class ChatCheck
             Await(TestSharedMemory());
             Await(TestLongHistoryMemory());
             TestRetrievedMemory();
+            TestLargeMemoryRetrieval();
             TestAutomaticMemoryLearning();
             TestMemoryRevisions();
             Await(TestMemoryAnalysis());
@@ -952,6 +953,65 @@ internal static class ChatCheck
         memory.Update(memory.Notes.Single().Id, "用户喜欢天文学和行星观测");
         Require(memory.ForRequest("default", "行星观测").Single().Contains("行星观测"), "Editing replaces the retrieved text");
         Console.WriteLine("PASS local memory candidates, user confirmation, relevance, conversation scope, edit and restart");
+    }
+
+    static void TestLargeMemoryRetrieval()
+    {
+        var storage = new ChatStorage(Path.Combine(root, "large-memory-search"));
+        var notes = Enumerable.Range(0, 2000).Select(i => new ChatMemoryNote { Id = "noise-" + i,
+            Text = i % 2 == 0 ? "科研项目实验流速监控第" + i + "项，设备清单已归档" : "科研实验耗材备份第" + i + "项",
+            ConversationIds = new List<string> { "default" }, RetrieveWhenRelevant = true }).ToList();
+        notes.AddRange(new[] {
+            new ChatMemoryNote { Id = "piv", Text = "PIV 粒子图像测速实验流速为 0.35 m/s", ConversationIds = new List<string> { "default" }, RetrieveWhenRelevant = true },
+            new ChatMemoryNote { Id = "movie", Text = "我喜欢电影星际穿越", ConversationIds = new List<string> { "default" }, RetrieveWhenRelevant = true },
+            new ChatMemoryNote { Id = "coffee", Text = "我喜欢咖啡", ConversationIds = new List<string> { "default" }, RetrieveWhenRelevant = true },
+            new ChatMemoryNote { Id = "coffee-dupe", Text = "我一直喜欢咖啡", ConversationIds = new List<string> { "default" }, RetrieveWhenRelevant = true },
+            new ChatMemoryNote { Id = "scope", Text = "PIV 粒子图像测速实验流速为 99 m/s，仅其他会话", ConversationIds = new List<string> { "other" }, RetrieveWhenRelevant = true },
+            new ChatMemoryNote { Id = "retired", Text = "PIV 粒子图像测速实验流速为 88 m/s", ConversationIds = new List<string>(), ReplacedBy = new Dictionary<string, string> { { "default", "piv" } }, RetrieveWhenRelevant = true },
+            new ChatMemoryNote { Id = "pinned", Text = "用户手动指定的固定资料", ConversationIds = new List<string> { "default" } }
+        });
+        storage.SaveMemory(notes);
+        var memory = new ChatMemoryLibrary(storage);
+        var timer = Stopwatch.StartNew();
+        var result = memory.RetrieveForRequest("default", "那个PIV实验的流速是多少");
+        long cold = timer.ElapsedMilliseconds;
+        Require(result.Items[0].Contains("固定资料") && result.Items[1].Contains("0.35") && result.Items.All(item => !item.Contains("99 m/s") && !item.Contains("88 m/s")),
+            "Rare literal PIV ranks first among automatically retrieved notes, after authorized fixed memory");
+        Require(memory.ForRequest("default", "去影院看哪部片").Any(item => item.Contains("星际穿越")), "Local topic expansion recalls film memory");
+        Require(memory.ForRequest("default", "那它呢", true, ChatMemorySearch.Light, new[] { "PIV实验流速" }).Any(item => item.Contains("0.35")),
+            "Elliptical follow-up can use the previous user topic");
+        Require(memory.ForRequest("default", "今天吃什么", true, ChatMemorySearch.Light, new[] { "PIV实验流速" }).Count == 1,
+            "A new unrelated question does not inherit the previous topic");
+        Require(memory.ForRequest("default", "你还记得我以前的偏好吗？").Count(item => item.Contains("咖啡")) == 1,
+            "Broad authorized recall deduplicates equivalent explicit preferences");
+        for (int level = ChatMemorySearch.Light; level <= ChatMemorySearch.Rich; level++)
+        {
+            result = memory.RetrieveForRequest("default", "科研项目实验流速监控", true, level);
+            Require(result.RetrievedCount == ChatMemorySearch.Limit(level) && result.Characters <= ChatMemoryLibrary.ContextBudget &&
+                result.EstimatedTokens <= ChatMemorySearch.TokenLimit(level) && result.Utf8Bytes <= ChatMemorySearch.ByteLimit(level),
+                "Automatic retrieval obeys per-conversation count and context budget");
+            Console.WriteLine("MEMORY SEARCH level={0} eligible={1} matched={2} retrieved={3} chars={4} bytes={5} estimatedTokens={6}",
+                level, result.EligibleCount, result.MatchedCount, result.RetrievedCount, result.Characters, result.Utf8Bytes, result.EstimatedTokens);
+        }
+        timer.Restart();
+        for (int i = 0; i < 10; i++) memory.ForRequest("default", "PIV实验流速");
+        Console.WriteLine("MEMORY SEARCH coldMs={0} warmTenMs={1}", cold, timer.ElapsedMilliseconds);
+        memory.Update("piv", "PIV 粒子图像测速实验流速为 0.52 m/s，代号赤鹭");
+        Require(memory.ForRequest("default", "赤鹭").Any(item => item.Contains("0.52")) &&
+            memory.ForRequest("default", "PIV实验流速").All(item => !item.Contains("0.35")), "Editing invalidates the local index");
+        memory.SetEnabled("piv", "default", false);
+        Require(memory.ForRequest("default", "赤鹭").Count == 1, "Revoked authorization is immediately respected");
+        storage.SaveMemory(Enumerable.Range(0, 40).Select(i => new ChatMemoryNote { Id = "long-" + i,
+            Text = "流体实验参考资料 " + i + " " + new string((char)('甲' + i), 365),
+            ConversationIds = new List<string> { "default" }, RetrieveWhenRelevant = true }).ToList());
+        memory = new ChatMemoryLibrary(storage);
+        var light = memory.RetrieveForRequest("default", "流体实验参考资料", true, ChatMemorySearch.Light);
+        var rich = memory.RetrieveForRequest("default", "流体实验参考资料", true, ChatMemorySearch.Rich);
+        Require(light.RetrievedCount > 0 && rich.RetrievedCount > light.RetrievedCount && rich.RetrievedCount < ChatMemorySearch.Limit(ChatMemorySearch.Rich) &&
+            light.EstimatedTokens <= ChatMemorySearch.TokenLimit(ChatMemorySearch.Light) && rich.Characters <= ChatMemoryLibrary.ContextBudget &&
+            rich.Utf8Bytes <= ChatMemorySearch.ByteLimit(ChatMemorySearch.Rich), "Long notes are reduced by content limits before count limits");
+        Console.WriteLine("MEMORY SEARCH long light={0}/{1} tokens rich={2}/{3} tokens", light.RetrievedCount, light.EstimatedTokens, rich.RetrievedCount, rich.EstimatedTokens);
+        Console.WriteLine("PASS 2007-note local retrieval, relevance, scope, deduplication and budgets");
     }
 
     static void TestAutomaticMemoryLearning()
@@ -1921,6 +1981,13 @@ internal static class ChatCheck
         ClickButton(conversationWindow, "返回聊天");
         ClickButton(conversationWindow, "共享记忆"); Pump(20);
         var memory = (ChatMemoryPanel)Get(conversationWindow, "memory");
+        var retrievalLevel = (ComboBox)Get(memory, "retrievalLevel");
+        Require(retrievalLevel.SelectedIndex == ChatMemorySearch.Balanced, "Legacy conversation defaults to balanced memory retrieval");
+        retrievalLevel.SelectedIndex = ChatMemorySearch.Light;
+        Require(session.MemoryRetrievalLevel == ChatMemorySearch.Light &&
+            storage.LoadConversationOptions(session.CurrentConversation.Id).MemoryRetrievalLevel == ChatMemorySearch.Light,
+            "Retrieval mode is independently persisted from the memory panel");
+        retrievalLevel.SelectedIndex = ChatMemorySearch.Balanced;
         var automaticSave = (CheckBox)Get(memory, "automaticSave");
         automaticSave.IsChecked = true; automaticSave.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Require(session.CurrentOptions.AutomaticMemorySave, "Automatic memory saving is explicitly selectable in the memory panel");

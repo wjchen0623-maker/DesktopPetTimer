@@ -112,6 +112,13 @@ ChatWebDavTransport 复用文件夹同步的合并器与数据格式。首次上
 HTTP 客户端只接受 HTTPS 和本机 HTTP，不跟随重定向；系统按 App.config 选择 TLS 协议。
 TLS 配置参考：https://learn.microsoft.com/en-us/dotnet/framework/network-programming/tls
 
+大规模长期记忆检索
+ChatMemorySearch 在首次检索时从角色共享记忆库 shared-memory.json 构建本机内存倒排索引；记忆编辑、授权变更、版本替换或重新加载后自动重建，无新增索引文件。
+检索前校验本会话授权、待审核冲突和本轮明确更正；固定资料优先，其他记忆按词频、逆文档频率、中文双字／三字片段、英文词和小型话题词表加权排序。短追问可参考最近两条普通用户消息，宽泛个人回忆按类别召回，并合并重复及等义事实。
+每个会话的 conversation-settings.json 保存 MemoryRetrievalLevel（0 精简、1 均衡、2 充分）；旧会话默认均衡。自动召回分别最多 4、8、12 条，估算 token 预算 420、850、1300，UTF-8 JSON 预算 1600、3000、4500 字节；固定资料优先，整体仍受 1800 字符硬上限约束。完整请求继续受 16000 字符预算约束，空间不足时从记忆结果末尾裁减。
+共享记忆面板的检索预览可输入测试话题，显示授权、匹配、实际选择及长度统计，无需调用模型。token 数是本机近似值，实际用量依据接口 tokenizer；非流式接口提供 usage.prompt_tokens 时可用于专项实测。
+常规 ChatCheck 覆盖 2007 条合成记忆、权限、话题承接、档位、长文本预算、编辑和界面；显式运行 scripts/Test.ps1 -ProbeSource Tests/ChatMemoryRetrievalLiveCheck.cs -IsolatedDesktop 可复验 1200 轮合成历史、2003 条合成记忆下的两次实际模型回复，会消耗配置模型额度。
+
 构建与检查
 scripts/Build.ps1 和 scripts/Test.ps1 共用 tools/Compile.Common.ps1 中的源码、引用和资源清单，不需要额外 NuGet 包。
 scripts/Test.ps1 检查资源缓存、计时、缩放、交互、本地 HTTP、会话竞态、持久化和 WPF 界面，默认自动清理产物。

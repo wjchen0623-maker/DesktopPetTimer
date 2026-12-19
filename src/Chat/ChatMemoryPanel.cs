@@ -17,6 +17,10 @@ internal sealed class ChatMemoryPanel : ScrollViewer
     private readonly CheckBox automaticAnalysis, automaticSave;
     private readonly TextBox summary;
     private readonly TextBlock analysisStatus;
+    private readonly ComboBox retrievalLevel;
+    private readonly TextBox retrievalQuery;
+    private readonly TextBlock retrievalResult;
+    private bool refreshingRetrieval;
     private ChatMemoryAnalysisState displayedAnalysis;
     private string conversationId;
     private IList<ChatConversation> catalog;
@@ -53,6 +57,35 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         feedback.SetResourceReference(TextBlock.ForegroundProperty, "Error");
         feedback.Visibility = Visibility.Collapsed;
         body.Children.Add(feedback);
+        body.Children.Add(ChatUi.Hint("记忆检索范围（仅本会话）"));
+        retrievalLevel = new ComboBox { Margin = new Thickness(0, 2, 0, 4) };
+        retrievalLevel.Items.Add("精简（最多4条）");
+        retrievalLevel.Items.Add("均衡（最多8条）");
+        retrievalLevel.Items.Add("充分（最多12条）");
+        System.Windows.Automation.AutomationProperties.SetName(retrievalLevel, "记忆检索范围");
+        retrievalLevel.SelectionChanged += delegate
+        {
+            if (refreshingRetrieval || retrievalLevel.SelectedIndex < 0) return;
+            if (!TryUpdate(delegate { session.SetMemoryRetrievalLevel(retrievalLevel.SelectedIndex); })) RefreshRetrieval();
+            retrievalResult.Text = "";
+        };
+        body.Children.Add(retrievalLevel);
+        body.Children.Add(ChatUi.Hint("自动检索按相关性和长度限额筛选，手动指定的记忆优先。"));
+        var preview = new StackPanel();
+        retrievalQuery = ChatUi.Input("", true, 48);
+        retrievalQuery.MaxLength = 4000;
+        System.Windows.Automation.AutomationProperties.SetName(retrievalQuery, "记忆检索测试话题");
+        preview.Children.Add(retrievalQuery);
+        preview.Children.Add(ChatUi.Button("预览检索结果", delegate
+        {
+            var result = session.PreviewMemoryRetrieval(retrievalQuery.Text);
+            retrievalResult.Text = "可用 " + result.EligibleCount + " · 匹配 " + result.MatchedCount + " · 固定 " + result.FixedCount +
+                " · 自动 " + result.RetrievedCount + "\n约 " + result.EstimatedTokens + " tokens · " + result.Characters + " 字符 · " + result.Utf8Bytes + " 字节" +
+                (result.Items.Count == 0 ? "" : "\n" + string.Join("\n", result.Items.Select(item => "• " + item)));
+        }));
+        retrievalResult = ChatUi.Hint("");
+        preview.Children.Add(retrievalResult);
+        body.Children.Add(new Expander { Header = "检索预览（本机，不调用模型）", Content = preview });
         body.Children.Add(ChatUi.Button("从本会话记录提取候选", delegate
         {
             if (TryUpdate(session.CollectCurrentMemoryCandidates)) RefreshCandidates();
@@ -89,6 +122,7 @@ internal sealed class ChatMemoryPanel : ScrollViewer
 
     internal void ShowFor(string id, IList<ChatConversation> conversations)
     {
+        RefreshRetrieval();
         if (conversationId == id && ReferenceEquals(catalog, conversations))
         {
             if (!ReferenceEquals(displayedCandidates, library.Candidates)) RefreshCandidates();
@@ -97,6 +131,8 @@ internal sealed class ChatMemoryPanel : ScrollViewer
             return;
         }
         conversationId = id;
+        retrievalQuery.Clear();
+        retrievalResult.Text = "";
         catalog = conversations;
         var previous = source.SelectedItem as ChatConversation;
         var sources = new[] { new ChatConversation(null, "全部记忆") }.Concat(conversations.Where(item => item.Id != id)).ToArray();
@@ -105,6 +141,13 @@ internal sealed class ChatMemoryPanel : ScrollViewer
         feedback.Visibility = Visibility.Collapsed;
         RefreshCandidates();
         RefreshAnalysis();
+    }
+
+    private void RefreshRetrieval()
+    {
+        refreshingRetrieval = true;
+        retrievalLevel.SelectedIndex = session.MemoryRetrievalLevel;
+        refreshingRetrieval = false;
     }
 
     private void RefreshAnalysis()

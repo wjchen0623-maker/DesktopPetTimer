@@ -23,6 +23,7 @@ internal interface IStreamingChatModelClient : IChatModelClient
 internal sealed class ChatModelClient : IStreamingChatModelClient
 {
     private readonly HttpClient client;
+    internal int? LastPromptTokens { get; private set; }
     internal ChatModelClient() : this(new HttpClientHandler { AllowAutoRedirect = false }) { }
     internal ChatModelClient(HttpMessageHandler handler)
     {
@@ -31,11 +32,17 @@ internal sealed class ChatModelClient : IStreamingChatModelClient
 
     public async Task<string> ReplyAsync(ChatSettings settings, IList<ChatMessage> messages, CancellationToken cancellation)
     {
+        LastPromptTokens = null;
         settings.Validate(true);
         using (var request = Request(settings, false))
         {
             request.Content = new StringContent(ChatStorage.Json().Serialize(new { model = settings.Model.Trim(), messages = messages, stream = false }), Encoding.UTF8, "application/json");
             var data = await SendAsync(request, cancellation).ConfigureAwait(false);
+            object usage, tokens;
+            int count;
+            if (data.TryGetValue("usage", out usage) && usage is Dictionary<string, object> &&
+                ((Dictionary<string, object>)usage).TryGetValue("prompt_tokens", out tokens) &&
+                tokens != null && int.TryParse(tokens.ToString(), out count) && count > 0) LastPromptTokens = count;
             object choices;
             if (!data.TryGetValue("choices", out choices) || !(choices is object[]) || ((object[])choices).Length == 0)
                 throw new ChatException("接口没有返回对话内容，请检查是否为 Chat Completions 兼容接口。", "接口不兼容");
@@ -70,6 +77,7 @@ internal sealed class ChatModelClient : IStreamingChatModelClient
 
     public async Task<string> ReplyStreamingAsync(ChatSettings settings, IList<ChatMessage> messages, Action<string> partial, CancellationToken cancellation)
     {
+        LastPromptTokens = null;
         settings.Validate(true);
         using (var request = Request(settings, false))
         {

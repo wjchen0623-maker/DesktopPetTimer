@@ -72,6 +72,8 @@ internal sealed class ChatMemoryLibrary
     internal const int TextLimit = 400;
     internal const int ContextBudget = 1800;
     private readonly ChatStorage storage;
+    private ChatMemorySearch search;
+    private IList<ChatMemoryNote> indexedNotes;
     internal IList<ChatMemoryNote> Notes { get; private set; }
     internal IList<ChatMemoryCandidate> Candidates { get; private set; }
 
@@ -151,22 +153,28 @@ internal sealed class ChatMemoryLibrary
 
     internal IList<string> ForConversation(string conversationId) { return ForConversation(Notes, conversationId); }
 
-    internal IList<string> ForRequest(string conversationId, string query, bool allowBroadRecall = true)
+    internal IList<string> ForRequest(string conversationId, string query, bool allowBroadRecall = true,
+        int level = ChatMemorySearch.Balanced, IEnumerable<string> recent = null)
     {
-        var changes = allowBroadRecall ? ChatFactRevision.StatedFacts(query) : new List<ChatFactRevision>();
-        var allowed = Notes.Where(note => note.IsEnabled(conversationId) && !IsSuspended(note, conversationId) &&
-            !changes.Any(change => change.Replaces(ChatPersonalFact.ParseStored(note.Text)))).ToList();
-        var selected = allowed.Where(note => !note.RetrieveWhenRelevant).Select(note => note.Text).ToList();
-        bool broadRecall = allowBroadRecall && IsPersonalRecall(query);
-        var relevant = allowed.Where(note => note.RetrieveWhenRelevant)
-            .Select(note => new { Note = note, Score = Relevance(note.Text, query) })
-            .Where(item => item.Score > 0 || broadRecall).OrderByDescending(item => item.Score);
-        foreach (var item in relevant)
+        return RetrieveForRequest(conversationId, query, allowBroadRecall, level, recent).Items;
+    }
+
+    internal ChatMemoryRetrieval RetrieveForRequest(string conversationId, string query, bool allowBroadRecall = true,
+        int level = ChatMemorySearch.Balanced, IEnumerable<string> recent = null)
+    {
+        if (!ReferenceEquals(indexedNotes, Notes))
         {
-            selected.Add(item.Note.Text);
-            if (ChatStorage.Json().Serialize(selected).Length > ContextBudget) selected.RemoveAt(selected.Count - 1);
+            search = new ChatMemorySearch(Notes);
+            indexedNotes = Notes;
         }
-        return selected;
+        var changes = allowBroadRecall ? ChatFactRevision.StatedFacts(query) : new List<ChatFactRevision>();
+        var targets = Candidates.Where(candidate => !candidate.Resolved && candidate.ConversationId == conversationId && candidate.RevisionTargets != null)
+            .SelectMany(candidate => candidate.RevisionTargets).Where(target => target != null && target.Id != null).ToLookup(target => target.Id);
+        var allowed = Notes.Where(note => note.IsEnabled(conversationId) &&
+            !targets[note.Id].Any(target => target.Matches(note.Id, note.Text, note.ObservedIn(conversationId))) &&
+            !changes.Any(change => change.Replaces(ChatPersonalFact.ParseStored(note.Text)))).ToList();
+        bool broadRecall = allowBroadRecall && IsPersonalRecall(query);
+        return search.Retrieve(allowed, conversationId, query, broadRecall, allowBroadRecall ? recent : null, level);
     }
 
     internal bool IsSuspended(ChatMemoryNote note, string conversationId)
@@ -225,21 +233,12 @@ internal sealed class ChatMemoryLibrary
         if (query.Contains("我"))
         {
             bool recall = new[] { "记得", "记不记得", "记没记", "回忆", "想起", "了解", "知道", "印象", "说过", "提过", "告诉过" }.Any(query.Contains);
-            bool personal = new[] { "喜好", "偏好", "兴趣", "爱好", "习惯", "个人", "关于我", "对我的", "我的信息", "我的事情", "我以前", "我之前", "我曾经", "我说过", "我提过", "我告诉", "我跟你", "我喜欢", "我不喜欢", "我叫什么", "我是谁", "我们聊过", "记得我吗", "记不记得我" }.Any(query.Contains);
-            return recall && personal;
+            bool personal = new[] { "喜好", "偏好", "兴趣", "爱好", "习惯", "个人", "关于我", "对我的", "我的信息", "我的事情", "我以前", "我之前", "我曾经", "我说过", "我提过", "我告诉", "我跟你", "我喜欢", "我不喜欢", "我叫什么", "我是谁", "我的昵称", "我的称呼", "我的研究方向", "我的科研方向", "我的背景", "我的长期目标", "我们聊过", "记得我吗", "记不记得我" }.Any(query.Contains);
+            return recall && personal || new[] { "我喜欢什么", "我的喜好是什么", "我有什么爱好", "我有哪些偏好", "我的习惯是什么", "我叫什么名字" }.Any(query.Contains);
         }
         string english = query.ToLowerInvariant();
         return new[] { "remember", "recall", "know", "learned" }.Any(english.Contains) &&
             new[] { "about me", "my preferences", "my interests", "my hobbies", "my habits", "i told you" }.Any(english.Contains);
-    }
-
-    private static int Relevance(string text, string query)
-    {
-        query = query ?? "";
-        var keywords = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        for (int index = 0; index + 1 < query.Length; index++)
-            if (char.IsLetterOrDigit(query[index]) && char.IsLetterOrDigit(query[index + 1])) keywords.Add(query.Substring(index, 2));
-        return keywords.Count(keyword => text.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0);
     }
 
     internal void AddAnalysisCandidates(string conversationId, ChatMemoryAnalysisBatch batch, ChatMemoryAnalysisReply result)

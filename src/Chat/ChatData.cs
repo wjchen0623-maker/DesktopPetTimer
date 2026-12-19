@@ -134,6 +134,7 @@ internal sealed class ChatConversationOptions
     public bool AutomaticMemoryAnalysis { get; set; }
     public bool AutomaticMemorySave { get; set; }
     public int ProfileLearningMode { get; set; }
+    public int? MemoryRetrievalLevel { get; set; }
     public string Persona { get; set; }
     public bool? UseUserProfile { get; set; }
     public bool BlockReminderOpenings { get; set; }
@@ -363,6 +364,7 @@ internal sealed class ChatStorage
         var options = Read<ChatConversationOptions>(file) ?? new ChatConversationOptions { UseUserProfile = File.Exists(Path.Combine(root, file)) ? (bool?)false : null };
         if (string.IsNullOrWhiteSpace(options.Persona) || options.Persona.Length > ChatSettings.PersonaLimit) options.Persona = null;
         if (options.ProfileLearningMode < ChatProfileLearning.Off || options.ProfileLearningMode > ChatProfileLearning.Automatic) options.ProfileLearningMode = ChatProfileLearning.Off;
+        if (options.MemoryRetrievalLevel < ChatMemorySearch.Light || options.MemoryRetrievalLevel > ChatMemorySearch.Rich) options.MemoryRetrievalLevel = null;
         return options;
     }
 

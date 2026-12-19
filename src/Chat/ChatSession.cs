@@ -223,12 +223,13 @@ internal sealed class ChatSession : IDisposable
     }
 
     private void SaveConversationOptions(string persona, bool? enabled, bool? blockReminderOpenings = null, bool? autoAnalysis = null,
-        bool? autoMemorySave = null, int? profileLearningMode = null)
+        bool? autoMemorySave = null, int? profileLearningMode = null, int? memoryRetrievalLevel = null)
     {
         var options = new ChatConversationOptions { Persona = persona, UseUserProfile = enabled,
             BlockReminderOpenings = blockReminderOpenings ?? CurrentOptions.BlockReminderOpenings,
             AutomaticMemoryAnalysis = autoAnalysis ?? CurrentOptions.AutomaticMemoryAnalysis,
-            AutomaticMemorySave = autoMemorySave ?? CurrentOptions.AutomaticMemorySave, ProfileLearningMode = profileLearningMode ?? CurrentOptions.ProfileLearningMode };
+            AutomaticMemorySave = autoMemorySave ?? CurrentOptions.AutomaticMemorySave, ProfileLearningMode = profileLearningMode ?? CurrentOptions.ProfileLearningMode,
+            MemoryRetrievalLevel = memoryRetrievalLevel ?? CurrentOptions.MemoryRetrievalLevel };
         storage.SaveConversationOptions(CurrentConversation.Id, options);
         CurrentOptions = options;
         Notify();
@@ -238,6 +239,25 @@ internal sealed class ChatSession : IDisposable
     {
         SaveConversationOptions(CurrentOptions.Persona, CurrentOptions.UseUserProfile, autoAnalysis: enabled);
         if (!enabled && analysisRequest != null) analysisRequest.Cancel();
+    }
+
+    internal int MemoryRetrievalLevel { get { return CurrentOptions.MemoryRetrievalLevel ?? ChatMemorySearch.Balanced; } }
+
+    internal void SetMemoryRetrievalLevel(int level)
+    {
+        if (level < ChatMemorySearch.Light || level > ChatMemorySearch.Rich) throw new ChatException("请选择记忆检索范围。");
+        SaveConversationOptions(CurrentOptions.Persona, CurrentOptions.UseUserProfile, memoryRetrievalLevel: level);
+    }
+
+    internal ChatMemoryRetrieval PreviewMemoryRetrieval(string query)
+    {
+        return Memory.RetrieveForRequest(CurrentConversation.Id, query, true, MemoryRetrievalLevel, RecentRetrievalContext());
+    }
+
+    private IList<string> RecentRetrievalContext()
+    {
+        return history.Where(turn => turn.IncludedInModelHistory && !turn.IsOpening && !string.IsNullOrWhiteSpace(turn.User))
+            .Reverse().Take(2).Select(turn => LimitContext(turn.User)).ToList();
     }
 
     internal void SetAutomaticMemorySave(bool enabled)
@@ -777,7 +797,7 @@ internal sealed class ChatSession : IDisposable
             {
                 timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
                 var profile = hint == null && settings.Proactive.PersonalizedOpenings && UsesUserProfile ? EffectiveUserProfile : null;
-                var memories = hint == null && settings.Proactive.PersonalizedOpenings ? Memory.ForRequest(CurrentConversation.Id, topic.Label + topic.Guide + (profile == null ? "" : profile.Interests), false) : null;
+                var memories = hint == null && settings.Proactive.PersonalizedOpenings ? Memory.ForRequest(CurrentConversation.Id, topic.Label + topic.Guide + (profile == null ? "" : profile.Interests), false, MemoryRetrievalLevel) : null;
                 var recent = hint == null && settings.Proactive.UseRecentConversationForOpenings ? RecentOpeningContext() : null;
                 var messages = hint == null ? ChatContext.BuildOpening(settings, topic, Character.IdentityPrompt, material, profile, memories, recent) :
                     ChatContext.BuildReminderOpening(settings, hint, Character.IdentityPrompt);
@@ -861,7 +881,7 @@ internal sealed class ChatSession : IDisposable
             Draft = text; DraftStickerId = stickerId; Notify(); return;
         }
         DateTimeOffset sentAt = utcNow().ToUniversalTime();
-        var memories = Memory.ForRequest(CurrentConversation.Id, text);
+        var memories = PreviewMemoryRetrieval(text).Items;
         var profile = UsesUserProfile ? ProfileLearning.Effective(UserProfile, Character.Id, CurrentConversation.Id, text) : null;
         bool wantsOpening = string.IsNullOrEmpty(stickerId) && ChatTopic.IsOpeningRequest(text);
         var topic = wantsOpening ? ChatTopic.RequestedTopic(text) ?? ChooseOpeningTopic(settings.Proactive, previousRequestedTopic) : null;
