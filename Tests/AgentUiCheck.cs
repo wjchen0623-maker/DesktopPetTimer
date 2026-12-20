@@ -1,9 +1,8 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Threading;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -22,24 +21,28 @@ internal static class AgentUiCheck
         if (!ok) throw new InvalidOperationException(message);
         Console.WriteLine(message);
     }
-    static void Pump(int ms)
+    static void DrainSignals()
     {
-        var clock = Stopwatch.StartNew();
-        do
-        {
-            var frame = new DispatcherFrame();
-            Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,
-                new Action(delegate { frame.Continue = false; }));
-            Dispatcher.PushFrame(frame);
-            Thread.Sleep(4);
-        } while (clock.ElapsedMilliseconds < ms);
+        // A negative assertion must run after the previously queued background callback.
+        var marker = Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate {}));
+        CheckRunner.Until(() => marker.Status == DispatcherOperationStatus.Completed, "Signal queue did not drain");
     }
-    static void Click(MenuItem item) { item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(80); }
+    static bool Matches(PetWindow pet, string field, string source, AgentPhase phase)
+    {
+        var signal = Get(pet, field) as AgentSignal;
+        return signal != null && signal.Source == source && signal.Phase == phase;
+    }
+    static void WaitCue(PetWindow pet, AgentPhase phase)
+    {
+        CheckRunner.Until(() => Matches(pet, "agentShowing", "Codex", phase) &&
+            Get(pet,"agentCue") != null && ((Window)Get(pet,"agentCue")).IsVisible,
+            "Missing visible Codex cue: " + phase, 5000);
+    }
     static void Toggle(PetWindow pet, bool enabled)
     {
         var toggle = (MenuItem)Get(pet, "agentToggle");
         toggle.IsChecked = enabled;
-        Click(toggle);
+        toggle.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Require(toggle.IsChecked == enabled, "Reception = " + enabled + " / " + ((MenuItem)Get(pet,"agentStatus")).Header);
     }
     static void Send(PetWindow pet, string source, AgentPhase phase)
@@ -49,62 +52,88 @@ internal static class AgentUiCheck
     }
     [STAThread] static int Main()
     {
+        Environment.SetEnvironmentVariable("PET_AGENT_TEST_CHANNEL", Guid.NewGuid().ToString("N"));
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         try
         {
+            Require(AgentListener.PipeName.EndsWith(".test." + Environment.GetEnvironmentVariable("PET_AGENT_TEST_CHANNEL"),
+                StringComparison.Ordinal), "Isolated test pipe");
             string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "agent-ui");
             Directory.CreateDirectory(root);
             string prefs = Path.Combine(root,"prefs.txt");
             File.WriteAllLines(prefs, new[] { "True", "False", "portrait-original", "0", "100", "False", "0", "False" });
             string before = File.ReadAllText(prefs);
             var pet = new PetWindow(prefs);
-            pet.Show(); Pump(180);
+            pet.Show();
+            CheckRunner.Until(() => pet.IsLoaded && pet.IsVisible, "Pet did not load");
             var menu = ((Image)Get(pet,"sprite")).ContextMenu;
-            menu.IsOpen = true; Pump(100);
+            menu.IsOpen = true;
+            CheckRunner.Until(() => menu.IsVisible && menu.IsLoaded, "Menu did not open");
             var entry = menu.Items.OfType<MenuItem>().Single(x => (string)x.Header == "Agent 联动");
-            entry.IsSubmenuOpen = true; Pump(100);
+            entry.IsSubmenuOpen = true;
+            CheckRunner.Until(() => entry.IsSubmenuOpen && ((MenuItem)Get(pet,"agentToggle")).IsVisible, "Agent menu unavailable");
             Require(entry.IsSubmenuOpen && Get(pet,"agentListener") == null, "Menu accessible, off by default");
             var demo = entry.Items.OfType<MenuItem>().Single(x => (string)x.Header == "本地演示");
-            foreach (MenuItem item in demo.Items)
+            var phases = (AgentPhase[])Enum.GetValues(typeof(AgentPhase));
+            Require(demo.Items.Count == phases.Length, "Every phase has a demo");
+            for (int i = 0; i < phases.Length; i++)
             {
-                Click(item);
+                var item = (MenuItem)demo.Items[i];
+                CheckRunner.ClickMenu(item);
+                WaitCue(pet, phases[i]);
                 var cue = (Window)Get(pet,"agentCue");
                 Require(cue != null && cue.IsVisible && !cue.ShowActivated && !cue.IsHitTestVisible &&
                     cue.Topmost == pet.Topmost && Get(pet,"agentListener") == null, "Offline " + item.Header);
             }
-            Pump(2700);
-            Require(Get(pet,"agentCue") == null, "Auto dismissal");
+            CheckRunner.Until(() => Get(pet,"agentCue") == null, "Cue did not expire", 7000);
+            Require(Get(pet,"agentShowing") == null && !((DispatcherTimer)Get(pet,"agentTimer")).IsEnabled, "Auto dismissal");
             Toggle(pet,true);
             Require(before == File.ReadAllText(prefs), "Existing preferences unchanged");
-            Send(pet,"Codex",AgentPhase.Working); Pump(120);
+            Send(pet,"Codex",AgentPhase.Working);
+            WaitCue(pet,AgentPhase.Working);
             var first = Get(pet,"agentCue");
-            Send(pet,"Codex",AgentPhase.Working); Pump(100);
+            Send(pet,"Codex",AgentPhase.Working);
+            DrainSignals();
             Require(first != null && Get(pet,"agentCue") == first && Get(pet,"agentPending") == null, "Duplicate coalesced");
-            Send(pet,"Codex",AgentPhase.Permission); Pump(950);
-            Send(pet,"Qoder",AgentPhase.Finished); Pump(120);
-            Require(((AgentSignal)Get(pet,"agentShowing")).Phase == AgentPhase.Permission &&
+            Send(pet,"Codex",AgentPhase.Permission);
+            WaitCue(pet,AgentPhase.Permission);
+            Send(pet,"Qoder",AgentPhase.Finished);
+            CheckRunner.Until(() => Matches(pet,"agentPending","Qoder",AgentPhase.Finished), "Qoder event not queued");
+            Require(Matches(pet,"agentShowing","Codex",AgentPhase.Permission) &&
                 ((MenuItem)Get(pet,"agentSummary")).Header.ToString().Contains("待授权 1"), "Other session preserves authorization");
-            Call(pet,"SetLayer",false); Pump(50);
-            Require(!((Window)Get(pet,"agentCue")).Topmost, "Follows layer change");
-            Call(pet,"PreviewEffect"); Pump(150);
-            Require(Get(pet,"agentCue") == null, "Timer preview takes priority");
+            Call(pet,"SetLayer",false);
+            CheckRunner.Until(() => Get(pet,"agentCue") != null && !((Window)Get(pet,"agentCue")).Topmost, "Layer not updated");
+            Require(!pet.Topmost && Matches(pet,"agentShowing","Codex",AgentPhase.Permission), "Follows layer change");
+            Call(pet,"PreviewEffect");
+            CheckRunner.Until(() => Get(pet,"agentCue") == null, "Timer did not dismiss cue");
+            Require((bool)Get(pet,"previewing") && Get(pet,"agentPending") == null, "Timer preview takes priority");
             Call(pet,"StopAlert");
             Call(pet,"OpenReminderPreview");
-            Send(pet,"Codex",AgentPhase.Interrupted); Pump(250);
+            Send(pet,"Codex",AgentPhase.Interrupted);
+            CheckRunner.Until(() => Matches(pet,"agentPending","Codex",AgentPhase.Interrupted), "Reminder did not defer cue");
             Require(Get(pet,"agentCue") == null && Get(pet,"reminderPreview") != null, "Reminder takes priority");
             Call(pet,"CloseReminderPreview");
-            pet.Close(); Pump(120);
-            pet = new PetWindow(prefs); pet.Show(); Pump(160);
+            pet.Close();
+            CheckRunner.Until(() => Get(pet,"agentListener") == null && !pet.IsVisible, "Listener not released");
+            pet = new PetWindow(prefs); pet.Show();
+            CheckRunner.Until(() => pet.IsLoaded && Get(pet,"agentListener") != null, "Listener did not restart");
             Require(Get(pet,"agentListener") != null, "Reception restored");
-            Send(pet,"Codex",AgentPhase.Interrupted); Pump(130);
-            Require(Get(pet,"agentCue") != null, "Interrupted cue");
+            const string json = @"{""hook_event_name"":""Interrupt"",""session_id"":""ui-pipe-check""}";
+            using (var input = new MemoryStream(Encoding.UTF8.GetBytes(json)))
+                AgentHook.Forward("Codex", input);
+            WaitCue(pet,AgentPhase.Interrupted);
+            Require(!(bool)Get(pet,"agentDemo") && ((MenuItem)Get(pet,"agentStatus")).Header.ToString().Contains("Codex · 本轮中断"),
+                "Codex Interrupt JSON through named pipe to visible cue");
             Call(pet,"SetAppearance",PetAppearance.All.First(a => a.Character != ((PetAppearance)Get(pet,"appearance")).Character));
             Require(Get(pet,"agentCue") == null, "Role change dismisses cue");
-            Call(pet,"OpenChat",false); Pump(200);
-            Send(pet,"Codex",AgentPhase.Permission); Pump(250);
+            Call(pet,"OpenChat",false);
+            CheckRunner.Until(() => pet.OwnedWindows.Cast<Window>().Any(w => w.IsVisible), "Chat did not open");
+            Send(pet,"Codex",AgentPhase.Permission);
+            CheckRunner.Until(() => Matches(pet,"agentPending","Codex",AgentPhase.Permission), "Chat did not defer cue");
             Require(Get(pet,"agentCue") == null && pet.OwnedWindows.Cast<Window>().Any(w => w.IsVisible), "Chat takes priority");
             Send(pet,"Codex",AgentPhase.Finished);
             Toggle(pet,false);
+            DrainSignals();
             Require(Get(pet,"agentListener") == null && Get(pet,"agentPending") == null &&
                 Get(pet,"agentCue") == null && !File.Exists(Path.Combine(root,"AgentReception.enabled")), "Late callback ignored");
             pet.Close();
