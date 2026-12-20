@@ -22,7 +22,8 @@ internal static class AgentHook
     internal static bool TryHandle(string[] args)
     {
         if (args.Length == 0 || !args[0].StartsWith("--agent-", StringComparison.Ordinal)) return false;
-        if (args[0] == "--agent-event" && args.Length == 4)
+        if (args[0] == "--agent-mcp" && args.Length == 1) AgentMcp.Run();
+        else if (args[0] == "--agent-event" && args.Length == 4)
             AgentProtocol.TryReport(args[1], args[2], args[3]);
         else if ((args[0] == "--agent-hook" && args.Length == 2) ||
                  (args[0] == "--agent-event" && args.Length == 1))

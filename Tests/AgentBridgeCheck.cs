@@ -86,6 +86,14 @@ internal static class AgentBridgeCheck
         using (var listener = new AgentListener(Received.Add))
         {
             listener.Start();
+            for (int i = 0; i < 50; i++)
+            {
+                AgentSignal signal;
+                if (!AgentProtocol.TryReport("FastClient", "round-" + i, "working") ||
+                    !Received.TryTake(out signal, 500) || signal.Source != "FastClient")
+                    throw new Exception("Missing acknowledged status " + i);
+            }
+            Require(Received.Count == 0, "50 consecutive short-lived clients acknowledged exactly once");
             Run("Codex", "{invalid");
             Run("--agent-event", "{\"source\":\"LabBot-7\",\"session\":\"job-42\",\"status\":\"working\"}");
             AgentSignal custom, nextEvent;

@@ -28,6 +28,7 @@ internal sealed class AgentListener : IDisposable
     internal static readonly string PipeName;
     private readonly Action<AgentSignal> receive;
     private NamedPipeServerStream pipe;
+    private Task loop;
     private volatile bool stopped;
 
     static AgentListener()
@@ -45,16 +46,26 @@ internal sealed class AgentListener : IDisposable
 
     internal void Start()
     {
-        if (stopped || pipe != null) throw new InvalidOperationException();
+        if (stopped || loop != null) throw new InvalidOperationException();
         var acl = new PipeSecurity();
         acl.SetAccessRuleProtection(true, false);
         acl.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null),
             PipeAccessRights.FullControl, AccessControlType.Deny));
         using (var identity = WindowsIdentity.GetCurrent())
             acl.AddAccessRule(new PipeAccessRule(identity.User, PipeAccessRights.FullControl, AccessControlType.Allow));
-        pipe = new NamedPipeServerStream(PipeName, PipeDirection.In, 1, PipeTransmissionMode.Message,
-            PipeOptions.Asynchronous, 512, 0, acl);
-        Task.Run((Func<Task>)ListenAsync);
+        pipe = new NamedPipeServerStream(PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Message,
+            PipeOptions.Asynchronous, 512, 512, acl);
+        // Arm ConnectNamedPipe before returning. A short-lived sender can
+        // otherwise connect and close before a worker has started listening.
+        loop = ListenAsync();
+    }
+
+    private async Task<int> ReadBounded(byte[] buffer)
+    {
+        var read = pipe.ReadAsync(buffer, 0, buffer.Length);
+        if (!read.IsCompleted && await Task.WhenAny(read, Task.Delay(500)).ConfigureAwait(false) != read)
+            pipe.Disconnect();
+        return await read.ConfigureAwait(false);
     }
 
     private async Task ListenAsync()
@@ -66,17 +77,16 @@ internal sealed class AgentListener : IDisposable
             try
             {
                 await pipe.WaitForConnectionAsync().ConfigureAwait(false);
-                var read = pipe.ReadAsync(frame, 0, frame.Length);
-                if (!read.IsCompleted && await Task.WhenAny(read, Task.Delay(500)).ConfigureAwait(false) != read)
-                {
-                    // Disconnect a stalled writer before accepting another event.
-                    pipe.Disconnect();
-                    try { await read.ConfigureAwait(false); } catch (IOException) { }
-                    continue;
-                }
-                int count = await read.ConfigureAwait(false);
+                int count = await ReadBounded(frame).ConfigureAwait(false);
                 var signal = AgentProtocol.Decode(frame, count);
-                if (!stopped && signal != null && pipe.IsMessageComplete) receive(signal);
+                if (!stopped && signal != null && pipe.IsMessageComplete)
+                {
+                    receive(signal);
+                    // Acknowledge ingestion only. Wait for the client to close
+                    // so Disconnect cannot discard an unread acknowledgement.
+                    await pipe.WriteAsync(new byte[] { 1 }, 0, 1).ConfigureAwait(false);
+                    await ReadBounded(frame).ConfigureAwait(false);
+                }
             }
             catch (ObjectDisposedException) { return; }
             catch (IOException) { }

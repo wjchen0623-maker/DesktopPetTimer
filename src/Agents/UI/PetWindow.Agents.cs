@@ -36,20 +36,14 @@ internal sealed partial class PetWindow
         group.Items.Add(agentStatus);
         group.Items.Add(agentSummary);
         group.SubmenuOpened += delegate { UpdateAgentSummary(); };
-        var setup = PetMenuPlacement.Group(this, "复制 Hook 配置");
-        setup.Items.Add(new MenuItem { Header = "请在对应 Agent 中手动接入", IsEnabled = false });
-        foreach (string name in new[] { "Codex", "Qoder" })
-        {
-            var copy = new MenuItem { Header = "复制 " + name, StaysOpenOnClick = true };
-            copy.Click += delegate
-            {
-                try { Clipboard.SetText(AgentHook.Configuration(name)); copy.Header = name + " 已复制"; }
-                catch (InvalidOperationException ex) { copy.Header = "请检查安装路径"; copy.ToolTip = ex.Message; }
-                catch (System.Runtime.InteropServices.ExternalException) { copy.Header = "剪贴板忙，点击重试"; }
-            };
-            setup.SubmenuOpened += delegate { copy.Header = "复制 " + name; copy.ToolTip = null; };
-            setup.Items.Add(copy);
-        }
+        var setup = PetMenuPlacement.Group(this, "接入方式");
+        setup.Items.Add(new MenuItem { Header = "选择一种，在 Agent 端启用", IsEnabled = false });
+        AddAgentSetup(setup, "复制通用命令", AgentSetup.SampleCommand);
+        AddAgentSetup(setup, "复制 MCP 配置", AgentSetup.McpConfiguration);
+        setup.Items.Add(new Separator());
+        AddAgentSetup(setup, "复制 Codex Hook", () => AgentHook.Configuration("Codex"));
+        AddAgentSetup(setup, "复制 Qoder Hook", () => AgentHook.Configuration("Qoder"));
+        AddAgentSetup(setup, "导出 Codex 插件", () => AgentSetup.ExportCodex(ReminderFolder), "已导出，路径已复制");
         group.Items.Add(setup);
         var demo = PetMenuPlacement.Group(this, "本地演示", "不连接 Agent，不改变接收设置");
         foreach (AgentPhase phase in Enum.GetValues(typeof(AgentPhase)))
@@ -65,6 +59,21 @@ internal sealed partial class PetWindow
         group.Items.Add(demo);
         menu.Opened += delegate { ClearAgentCue(); };
         agentTimer.Tick += delegate { RenderAgentCue(); };
+    }
+
+    private static void AddAgentSetup(MenuItem parent, string label, Func<string> generate, string done = "已复制")
+    {
+        var item = new MenuItem { Header = label, StaysOpenOnClick = true };
+        item.Click += delegate
+        {
+            try { Clipboard.SetText(generate()); item.Header = done; }
+            catch (InvalidOperationException ex) { item.Header = "请检查安装路径"; item.ToolTip = ex.Message; }
+            catch (IOException ex) { item.Header = "导出失败，悬停查看"; item.ToolTip = ex.Message; }
+            catch (UnauthorizedAccessException) { item.Header = "目录不可写"; }
+            catch (System.Runtime.InteropServices.ExternalException) { item.Header = "剪贴板忙，点击重试"; }
+        };
+        parent.SubmenuOpened += delegate { item.Header = label; item.ToolTip = null; };
+        parent.Items.Add(item);
     }
 
     private static string AgentLabel(AgentPhase phase)

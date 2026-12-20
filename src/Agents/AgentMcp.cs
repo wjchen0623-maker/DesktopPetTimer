@@ -127,11 +127,16 @@ internal static class AgentMcp
                 return Result(id, new { protocolVersion = Array.IndexOf(Versions, version) > 0 ? version : Versions[1],
                     capabilities = Capabilities, serverInfo = Info });
             }
-            if (method != "tools/list" && method != "tools/call") return Error(id, -32601, "Method not found");
+            // Some clients probe for resources even though we advertise only tools.
+            if (method != "tools/list" && method != "tools/call" &&
+                method != "resources/list" && method != "resources/templates/list")
+                return Error(id, -32601, "Method not found");
             if (!modern && !ready) return Error(id, -32002, "Not initialized");
             var result = new Map();
             if (modern) result["resultType"] = "complete";
-            if (method == "tools/list") result["tools"] = new[] { Definition };
+            if (method == "resources/list") result["resources"] = new object[0];
+            else if (method == "resources/templates/list") result["resourceTemplates"] = new object[0];
+            else if (method == "tools/list") result["tools"] = new[] { Definition };
             else
             {
                 if (Field(p, "name") as string != Tool) return Error(id, -32602, "Unknown tool");

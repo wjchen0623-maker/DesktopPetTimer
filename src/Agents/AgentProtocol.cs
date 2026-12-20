@@ -61,16 +61,19 @@ internal static class AgentProtocol
         if (frame == null) return false;
         try
         {
-            using (var pipe = new NamedPipeClientStream(".", AgentListener.PipeName, PipeDirection.Out,
-                PipeOptions.None, TokenImpersonationLevel.Anonymous))
+            using (var pipe = new NamedPipeClientStream(".", AgentListener.PipeName, PipeDirection.InOut,
+                PipeOptions.Asynchronous, TokenImpersonationLevel.Anonymous))
             {
-                pipe.Connect(120);
+                pipe.Connect(200);
                 pipe.Write(frame, 0, frame.Length);
-                return true;
+                var ack = new byte[1];
+                var read = pipe.ReadAsync(ack, 0, 1);
+                return read.Wait(350) && read.Result == 1 && ack[0] == 1;
             }
         }
         catch (IOException) { return false; }
         catch (TimeoutException) { return false; }
         catch (UnauthorizedAccessException) { return false; }
+        catch (AggregateException) { return false; }
     }
 }

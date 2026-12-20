@@ -49,6 +49,9 @@ internal static class AgentMcpCheck
         var schema = (Map)tool["inputSchema"];
         Require((string)tool["name"] == "report_agent_status" && !(bool)schema["additionalProperties"] &&
             ((object[])schema["required"]).Length == 3, "Exactly one strict status tool");
+        r = Run(Init, Ready, List.Replace("tools/list","resources/list"), List.Replace("tools/list","resources/templates/list"));
+        Require(((object[])Result(r[1])["resources"]).Length == 0 &&
+            ((object[])Result(r[2])["resourceTemplates"]).Length == 0, "Client probes see empty resource lists");
         r = Run("{", "[]", new string('x', 70000), new string('[',60) + new string(']',60),
             Ping.Replace("\"a\"","null"), Init.Replace("clientInfo","other"), Init.Replace("2025-11-25","future"), Ping);
         Require(r.Length == 8 && Code(r[0]) == -32700 && Code(r[1]) == -32600 && Code(r[2]) == -32700 &&
@@ -71,7 +74,8 @@ internal static class AgentMcpCheck
         using (var listener = new AgentListener(received.Add))
         {
             listener.Start();
-            var info = new ProcessStartInfo(System.Reflection.Assembly.GetExecutingAssembly().Location, "--agent-mcp") {
+            var exe = Environment.GetEnvironmentVariable("PET_CHECK_AGENT_EXE") ?? System.Reflection.Assembly.GetExecutingAssembly().Location;
+            var info = new ProcessStartInfo(exe, "--agent-mcp") {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
                 RedirectStandardOutput = true, RedirectStandardError = true
             };
