@@ -6,7 +6,7 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Threading.Tasks;
 
-internal enum AgentPhase : byte { Working, Permission, Finished, Interrupted }
+internal enum AgentPhase : byte { Working, Permission, Finished, Interrupted, Failed }
 
 internal sealed class AgentSignal
 {
@@ -22,10 +22,9 @@ internal sealed class AgentSignal
 }
 
 // One local Windows login, one listener. Only a fixed-size status message can
-// cross this boundary. No text, commands, or approval responses on this pipe.
+// cross this boundary. No free-form messages, commands or approval responses.
 internal sealed class AgentListener : IDisposable
 {
-    internal const int FrameSize = 18;
     internal static readonly string PipeName;
     private readonly Action<AgentSignal> receive;
     private NamedPipeServerStream pipe;
@@ -39,7 +38,7 @@ internal sealed class AgentListener : IDisposable
             ? ".test." + channel.ToString("N") : "";
         using (var identity = WindowsIdentity.GetCurrent())
         using (var process = Process.GetCurrentProcess())
-            PipeName = "DesktopPetTimer.Status.v1." + identity.User.Value + "." + process.SessionId + suffix;
+            PipeName = "DesktopPetTimer.Status.v2." + identity.User.Value + "." + process.SessionId + suffix;
     }
 
     internal AgentListener(Action<AgentSignal> receive) { this.receive = receive; }
@@ -60,7 +59,7 @@ internal sealed class AgentListener : IDisposable
 
     private async Task ListenAsync()
     {
-        var frame = new byte[FrameSize + 1];
+        var frame = new byte[AgentProtocol.FrameSize + 1];
         while (!stopped)
         {
             bool retry = false;
@@ -76,10 +75,8 @@ internal sealed class AgentListener : IDisposable
                     continue;
                 }
                 int count = await read.ConfigureAwait(false);
-                if (!stopped && count == FrameSize && pipe.IsMessageComplete &&
-                    frame[0] <= 1 && frame[1] <= (byte)AgentPhase.Interrupted)
-                    receive(new AgentSignal(frame[0] == 0 ? "Codex" : "Qoder",
-                        BitConverter.ToString(frame, 2, 16).Replace("-", ""), (AgentPhase)frame[1]));
+                var signal = AgentProtocol.Decode(frame, count);
+                if (!stopped && signal != null && pipe.IsMessageComplete) receive(signal);
             }
             catch (ObjectDisposedException) { return; }
             catch (IOException) { }

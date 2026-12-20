@@ -34,7 +34,7 @@ internal static class AgentBridgeCheck
     private static void Run(string source, string input)
     {
         var exe = Environment.GetEnvironmentVariable("PET_CHECK_AGENT_EXE") ?? Assembly.GetExecutingAssembly().Location;
-        var info = new ProcessStartInfo(exe, "--agent-hook " + source) {
+        var info = new ProcessStartInfo(exe, source.StartsWith("--") ? source : "--agent-hook " + source) {
             UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
         };
@@ -66,12 +66,17 @@ internal static class AgentBridgeCheck
         Environment.SetEnvironmentVariable("PET_AGENT_TEST_CHANNEL", Guid.NewGuid().ToString("N"));
         Require(!AgentHook.TryHandle(new[] { "--resume-until" }), "ordinary startup unaffected");
         var working = Parse("Codex", Payload("UserPromptSubmit"));
-        Require(working.Length == 18 && working.SequenceEqual(Parse("Codex",
+        Require(working.Length == AgentProtocol.FrameSize && working.SequenceEqual(Parse("Codex",
             Payload("UserPromptSubmit").Replace("private ", "different "))), "only status and pseudonymous id forwarded");
-        Require(Parse("Codex", Payload("SubagentStop")) == null && Parse("Other", Payload("Stop")) == null &&
+        Require(Parse("Codex", Payload("SubagentStop")) == null && Parse("Other\nTool", Payload("Stop")) == null &&
             Parse("Codex", Payload("Stop").Replace("session_id", "missing")) == null &&
             Parse("Codex", Payload("Stop").Replace("private prompt", new string('x', 524288))) == null,
             "unrecognized, incomplete and oversized events ignored");
+        Require(AgentProtocol.Frame("自建助手", "id", "failed") != null &&
+            AgentProtocol.Frame("bad|name", "id", "finished") == null &&
+            AgentProtocol.Frame("ok", "id", "approve") == null &&
+            Parse(null, "{\"source\":\"MyAgent\",\"session\":\"A\",\"status\":\"working\",\"command\":\"ignored\"}") == null,
+            "safe custom names; no commands, extra fields or approval decisions");
         foreach (var source in new[] { "Codex", "Qoder" })
         {
             string json = AgentHook.Configuration(source);
@@ -82,6 +87,14 @@ internal static class AgentBridgeCheck
         {
             listener.Start();
             Run("Codex", "{invalid");
+            Run("--agent-event", "{\"source\":\"LabBot-7\",\"session\":\"job-42\",\"status\":\"working\"}");
+            AgentSignal custom, nextEvent;
+            Require(Received.TryTake(out custom, 2500) && custom.Source == "LabBot-7" &&
+                custom.Phase == AgentPhase.Working, "unknown agent via stdin");
+            Run("--agent-event LabBot-7 job-42 failed", "");
+            Require(Received.TryTake(out nextEvent, 2500) && nextEvent.Phase == AgentPhase.Failed &&
+                nextEvent.Session == custom.Session, "same custom task via command line");
+            Receive("ThirdParty", "Stop", AgentPhase.Finished);
             var first = Receive("Codex", "UserPromptSubmit", AgentPhase.Working);
             var second = Receive("Codex", "PermissionRequest", AgentPhase.Permission);
             var other = Receive("Qoder", "UserPromptSubmit", AgentPhase.Working);
@@ -97,7 +110,7 @@ internal static class AgentBridgeCheck
                 using (var invalid = new NamedPipeClientStream(".", AgentListener.PipeName, PipeDirection.Out))
                 {
                     invalid.Connect(2500);
-                    invalid.Write(new byte[19], 0, 19);
+                    invalid.Write(new byte[AgentProtocol.FrameSize + 1], 0, AgentProtocol.FrameSize + 1);
                 }
                 Receive("Codex", "Stop", AgentPhase.Finished);
             }

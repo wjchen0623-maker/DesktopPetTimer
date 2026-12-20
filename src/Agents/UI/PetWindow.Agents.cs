@@ -74,6 +74,7 @@ internal sealed partial class PetWindow
             case AgentPhase.Working: return "开始工作";
             case AgentPhase.Permission: return "等待授权";
             case AgentPhase.Finished: return "本轮结束";
+            case AgentPhase.Failed: return "执行失败";
             default: return "本轮中断";
         }
     }
@@ -136,6 +137,7 @@ internal sealed partial class PetWindow
         agentUpdates.Clear();
         agentToggle.IsChecked = false;
         agentStatus.Header = "接收已关闭";
+        agentStatus.ToolTip = null;
         agentSummary.Visibility = Visibility.Collapsed;
     }
 
@@ -159,9 +161,15 @@ internal sealed partial class PetWindow
             now - previous.Time < TimeSpan.FromSeconds(10)) return;
         agentUpdates[key] = new AgentUpdate { Phase = signal.Phase, Time = now };
         if (agentUpdates.Count > 128) agentUpdates.Remove(agentUpdates.OrderBy(x => x.Value.Time).First().Key);
-        agentStatus.Header = now.ToLocalTime().ToString("HH:mm") + "  " + signal.Source + " · " + AgentLabel(signal.Phase);
+        agentStatus.Header = now.ToLocalTime().ToString("HH:mm") + "  " + ShortSource(signal) + " · " + AgentLabel(signal.Phase);
+        agentStatus.ToolTip = signal.Source;
         UpdateAgentSummary();
         QueueAgentCue(signal, false);
+    }
+
+    private static string ShortSource(AgentSignal signal)
+    {
+        return signal.Source.Length <= 10 ? signal.Source : signal.Source.Substring(0, 9) + "…";
     }
 
     private static bool SameAgentSession(AgentSignal a, AgentSignal b)
@@ -212,7 +220,7 @@ internal sealed partial class PetWindow
         agentUntil = now.AddSeconds(permission ? 5 : 2.5);
         agentNext = now.AddMilliseconds(900);
         agentCue = new PetActionCueWindow(this, ChatAnchor, delegate { return Math.Min(1, ScaleFactor); });
-        string caption = (agentDemo ? "演示 · " : "") + agentShowing.Source + " " + AgentLabel(agentShowing.Phase);
+        string caption = (agentDemo ? "演示 · " : "") + ShortSource(agentShowing) + " " + AgentLabel(agentShowing.Phase);
         if (permission) caption += "\n请回原应用处理";
         agentCue.SetCue(caption, false);
         agentCue.Show();
