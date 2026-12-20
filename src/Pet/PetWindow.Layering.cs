@@ -10,7 +10,8 @@ internal sealed partial class PetWindow
     private bool AlertRaised { get { return alerting || previewing || reminderShowing || reminderPreviewing; } }
 
     // Lingering changes only the window layer. It must never restart effects or consume the next click.
-    private bool TemporarilyRaised { get { return AlertRaised || holdingAfterAlert; } }
+    private bool AlertLayerRaised { get { return AlertRaised || holdingAfterAlert; } }
+    private bool TemporarilyRaised { get { return AlertLayerRaised || AgentLayerRaised; } }
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr window, int command);
@@ -56,7 +57,7 @@ internal sealed partial class PetWindow
         if (actionCue != null) actionCue.SyncLayer();
         if (agentCue != null)
         {
-            if (TemporarilyRaised) ClearAgentCue();
+            if (AlertLayerRaised) ClearAgentCue();
             else agentCue.SyncLayer();
         }
         if (thoughtPreview != null) thoughtPreview.RefreshPlacement();

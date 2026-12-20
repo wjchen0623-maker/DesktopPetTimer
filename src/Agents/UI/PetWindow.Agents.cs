@@ -8,7 +8,7 @@ using System.Windows.Threading;
 
 internal sealed partial class PetWindow
 {
-    private MenuItem agentToggle, agentStatus, agentSummary;
+    private MenuItem agentToggle, agentRaiseToggle, agentStatus, agentSummary;
     private AgentListener agentListener;
     private readonly DispatcherTimer agentTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
     private PetActionCueWindow agentCue;
@@ -23,6 +23,8 @@ internal sealed partial class PetWindow
     }
 
     private string AgentPreference { get { return Path.Combine(ReminderFolder, "AgentReception.enabled"); } }
+    private string AgentRaisePreference { get { return Path.Combine(ReminderFolder, "AgentRaise.enabled"); } }
+    private bool AgentLayerRaised { get { return agentShowing != null && agentRaiseToggle.IsChecked; } }
 
     private void AttachAgentMenu(ContextMenu menu)
     {
@@ -31,6 +33,28 @@ internal sealed partial class PetWindow
         agentToggle = new MenuItem { Header = "接收状态（所有角色）", IsCheckable = true, StaysOpenOnClick = true };
         agentToggle.Click += delegate { SetAgentReception(agentToggle.IsChecked); };
         group.Items.Add(agentToggle);
+        agentRaiseToggle = new MenuItem
+        {
+            Header = "提醒时临时置顶", IsCheckable = true, StaysOpenOnClick = true,
+            IsChecked = File.Exists(AgentRaisePreference),
+            ToolTip = "所有角色共用。气泡消失后恢复原来的显示位置。"
+        };
+        agentRaiseToggle.Click += delegate
+        {
+            try
+            {
+                if (agentRaiseToggle.IsChecked)
+                {
+                    Directory.CreateDirectory(ReminderFolder);
+                    File.WriteAllText(AgentRaisePreference, "1");
+                }
+                else File.Delete(AgentRaisePreference);
+                if (agentShowing != null) ApplyLayer(true);
+            }
+            catch (IOException) { AgentRaiseSaveFailed(); }
+            catch (UnauthorizedAccessException) { AgentRaiseSaveFailed(); }
+        };
+        group.Items.Add(agentRaiseToggle);
         agentStatus = new MenuItem { Header = "接收已关闭", IsEnabled = false };
         agentSummary = new MenuItem { IsEnabled = false, Visibility = Visibility.Collapsed };
         group.Items.Add(agentStatus);
@@ -59,6 +83,12 @@ internal sealed partial class PetWindow
         group.Items.Add(demo);
         menu.Opened += delegate { ClearAgentCue(); };
         agentTimer.Tick += delegate { RenderAgentCue(); };
+    }
+
+    private void AgentRaiseSaveFailed()
+    {
+        agentRaiseToggle.IsChecked = File.Exists(AgentRaisePreference);
+        agentStatus.Header = "置顶设置保存失败，请重试";
     }
 
     private static void AddAgentSetup(MenuItem parent, string label, Func<string> generate, string done = "已复制")
@@ -191,7 +221,7 @@ internal sealed partial class PetWindow
         var now = DateTime.UtcNow;
         if (demo || agentDemo) { ClearAgentCue(); agentNext = now; }
         agentDemo = demo;
-        if (SameAgentSession(agentShowing, signal)) agentUntil = now;
+        if (SameAgentSession(agentShowing, signal)) agentUntil = now < agentNext ? agentNext : now;
         if (agentPending != null && agentPending.Phase == AgentPhase.Permission &&
             !SameAgentSession(agentPending, signal)) return;
         agentPending = signal;
@@ -202,7 +232,7 @@ internal sealed partial class PetWindow
 
     private bool AgentSpaceFree()
     {
-        if (!IsVisible || !IsEnabled || WindowState != WindowState.Normal || TemporarilyRaised ||
+        if (!IsVisible || !IsEnabled || WindowState != WindowState.Normal || AlertLayerRaised ||
             pressPoint.HasValue || singleClick.IsEnabled || sprite.ContextMenu.IsOpen || previewingMotion ||
             (idleAnimator != null && idleAnimator.IsPlaying) || (chat != null && chat.IsPreparingOpening)) return false;
         foreach (Window window in OwnedWindows) if (window != agentCue && window.IsVisible) return false;
@@ -215,32 +245,44 @@ internal sealed partial class PetWindow
         var now = DateTime.UtcNow;
         bool free = AgentSpaceFree();
         if (agentPending != null && now >= agentPendingUntil) agentPending = null;
-        if (agentShowing != null && (!free || now >= agentUntil))
+        if (agentShowing != null && free && now < agentUntil) return;
+        if (!free || agentPending == null || now < agentNext)
         {
-            agentCue.Close();
-            agentCue = null;
-            agentShowing = null;
+            HideAgentCue();
+            if (agentPending == null) { agentTimer.Stop(); agentDemo = false; }
+            return;
         }
-        if (agentPending == null && agentShowing == null) { agentTimer.Stop(); agentDemo = false; return; }
-        if (!free || agentPending == null || now < agentNext || agentShowing != null) return;
+        // Reuse the window for consecutive messages without dropping the pet between them.
         agentShowing = agentPending;
         agentPending = null;
         bool permission = agentShowing.Phase == AgentPhase.Permission;
         agentUntil = now.AddSeconds(permission ? 5 : 2.5);
         agentNext = now.AddMilliseconds(900);
-        agentCue = new PetActionCueWindow(this, ChatAnchor, delegate { return Math.Min(1, ScaleFactor); });
+        if (agentCue == null)
+        {
+            if (AgentLayerRaised) RestoreForAlert();
+            agentCue = new PetActionCueWindow(this, ChatAnchor, delegate { return Math.Min(1, ScaleFactor); });
+        }
         string caption = (agentDemo ? "演示 · " : "") + ShortSource(agentShowing) + " " + AgentLabel(agentShowing.Phase);
         if (permission) caption += "\n请回原应用处理";
         agentCue.SetCue(caption, false);
-        agentCue.Show();
+        if (!agentCue.IsVisible) agentCue.Show();
         agentCue.SyncLayer();
+    }
+
+    private void HideAgentCue()
+    {
+        bool restore = AgentLayerRaised && !alwaysOnTop && !AlertLayerRaised;
+        agentShowing = null;
+        if (agentCue != null) { agentCue.Close(); agentCue = null; }
+        if (restore && IsVisible) ApplyLayer(true);
     }
 
     private void ClearAgentCue()
     {
         agentTimer.Stop();
-        agentPending = agentShowing = null;
+        agentPending = null;
         agentDemo = false;
-        if (agentCue != null) { agentCue.Close(); agentCue = null; }
+        HideAgentCue();
     }
 }

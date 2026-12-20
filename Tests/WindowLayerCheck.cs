@@ -26,6 +26,7 @@ internal static class WindowLayerCheck
         try
         {
             CheckActionCue();
+            CheckAgentCue();
             foreach (bool top in new[] { false, true })
                 foreach (string kind in new[] { "timer", "appearance", "bubble", "full", "chat-settings", "nested-chat-settings" }) Run(kind, top);
             app.Shutdown(); return 0;
@@ -57,6 +58,73 @@ internal static class WindowLayerCheck
         }
         pet.Close(); cover.Close(); Pump(30);
         Console.WriteLine("PASS passive action captions and anger marks follow native pet order");
+    }
+    static void CheckAgentCue()
+    {
+        stage = "Agent reminder layer";
+        string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "agent-layers");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "prefs.txt");
+        var pet = new PetWindow(path);
+        pet.Show();
+        Call(pet, "SetLayer", false);
+        var cover = new Window { Title = "Agent cover", ShowInTaskbar = false, WindowState = WindowState.Maximized };
+        cover.Show();
+        cover.Activate();
+        CheckRunner.Until(() => cover.IsVisible && pet.IsLoaded, "Cover not visible");
+        var toggle = (MenuItem)Get(pet, "agentRaiseToggle");
+        var working = new AgentSignal("Codex", "job", AgentPhase.Working);
+        var permission = new AgentSignal("Codex", "job", AgentPhase.Permission);
+        Require(!toggle.IsChecked, "Opt-in default");
+        Call(pet, "QueueAgentCue", working, true);
+        CheckRunner.Until(() => Get(pet, "agentCue") != null, "Default cue missing");
+        CheckGroup(pet, cover, false);
+        Call(pet, "ClearAgentCue");
+        toggle.IsChecked = true;
+        toggle.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Require(toggle.IsChecked && !(bool)Get(pet, "alwaysOnTop"), "Temporary switch separate from pin");
+        pet.Close();
+        pet = new PetWindow(path);
+        pet.Show();
+        CheckRunner.Until(() => pet.IsLoaded, "Pet did not restart");
+        Require(((MenuItem)Get(pet, "agentRaiseToggle")).IsChecked && !pet.Topmost, "Independent switch persisted");
+        cover.Activate();
+        IntPtr foreground = GetForegroundWindow();
+        Call(pet, "QueueAgentCue", working, false);
+        CheckRunner.Until(() => Get(pet, "agentCue") != null && NativeTop(pet), "Agent did not raise");
+        CheckGroup(pet, cover, true);
+        Require(GetForegroundWindow() == foreground && !(bool)Get(pet, "alwaysOnTop"), "Focus and user layer preserved");
+        var originalCue = Get(pet, "agentCue");
+        Call(pet, "QueueAgentCue", new AgentSignal("Codex", "job", AgentPhase.Finished), false);
+        CheckRunner.Until(() => Get(pet, "agentPending") == null, "Next status not shown");
+        Require(Get(pet, "agentCue") == originalCue && NativeTop(pet), "No layer drop on consecutive events");
+        CheckRunner.Until(() => Get(pet, "agentCue") == null && !NativeTop(pet), "Auto-restore failed", 5500);
+        CheckGroup(pet, cover, false);
+        Require(GetForegroundWindow() == foreground, "Restore preserves foreground");
+        Call(pet, "QueueAgentCue", permission, false);
+        CheckRunner.Until(() => Get(pet, "agentCue") != null, "Permission cue missing");
+        CheckGroup(pet, cover, true);
+        Call(pet, "PreviewEffect");
+        Require(Get(pet, "agentCue") == null && NativeTop(pet), "Timer owns the layer after preemption");
+        Call(pet, "StopAlert");
+        CheckGroup(pet, cover, false);
+        Call(pet, "QueueAgentCue", working, true);
+        CheckGroup(pet, cover, true);
+        Call(pet, "SetLayer", true);
+        Call(pet, "ClearAgentCue");
+        CheckGroup(pet, cover, true);
+        Call(pet, "SetLayer", false);
+        Call(pet, "QueueAgentCue", permission, true);
+        Call(pet, "ClearAgentCue");
+        CheckGroup(pet, cover, false);
+        toggle = (MenuItem)Get(pet, "agentRaiseToggle");
+        toggle.IsChecked = false;
+        toggle.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Call(pet, "QueueAgentCue", working, true);
+        CheckGroup(pet, cover, false);
+        Require(!File.Exists(Path.Combine(folder, "AgentRaise.enabled")), "Disabled state saved");
+        pet.Close(); cover.Close();
+        Console.WriteLine("PASS Agent pet and cue above cover, focus, dismissal, alert takeover, manual pin and restart");
     }
     static void Run(string kind, bool top)
     {
