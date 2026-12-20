@@ -78,6 +78,7 @@ internal sealed partial class PetWindow : Window
     [STAThread]
     private static void Main(string[] args)
     {
+        if (AgentHook.TryHandle(args)) return;
         var app = new Application();
         var pet = new PetWindow();
         DateTimeOffset resumeUntil;
@@ -197,6 +198,7 @@ internal sealed partial class PetWindow : Window
         menu.Items.Add(new Separator { Style = (Style)menu.FindResource("PetMenuSeparator") });
 
         AddDevelopmentPreviewMenu(menu);
+        AttachAgentMenu(menu);
 
         menu.Items.Add(gallery);
         menu.Items.Add(idleItem);
@@ -238,6 +240,7 @@ internal sealed partial class PetWindow : Window
         Loaded += delegate { ApplyLayer(true); InitializeIdleAnimation(); };
         Loaded += delegate { InitializeChat(); };
         Loaded += delegate { InitializeReminders(); };
+        Loaded += delegate { InitializeAgentReception(); };
         StateChanged += delegate { if (WindowState != WindowState.Normal) CancelIdleAnimation(); };
         // Keep single-click settings responsive instead of waiting the full Windows double-click interval.
         singleClick.Interval = TimeSpan.FromMilliseconds(Math.Min(SingleClickDelayMilliseconds, Forms.SystemInformation.DoubleClickTime));
@@ -249,6 +252,7 @@ internal sealed partial class PetWindow : Window
         previewTimer.Tick += delegate { StopAlert(); };
         Closed += delegate
         {
+            StopAgentReception();
             menu.IsOpen = false;
             CancelClickGesture();
             refresh.Stop();
@@ -279,6 +283,7 @@ internal sealed partial class PetWindow : Window
             return;
         }
         CancelIdleAnimation();
+        ClearAgentCue();
         selected.Arrange(sprite, screen, digits, 280, 420, 10);
         appearance = selected;
         lastLooks[selected.Character.id] = selected.Id;

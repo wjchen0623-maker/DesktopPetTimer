@@ -54,6 +54,11 @@ internal sealed partial class PetWindow
         }
         if (chat != null) chat.RefreshPlacement();
         if (actionCue != null) actionCue.SyncLayer();
+        if (agentCue != null)
+        {
+            if (TemporarilyRaised) ClearAgentCue();
+            else agentCue.SyncLayer();
+        }
         if (thoughtPreview != null) thoughtPreview.RefreshPlacement();
         if (reminderBubble != null) reminderBubble.SyncLayer(raised);
         if (reminderBadge != null && reminderBadge.Topmost != raised) reminderBadge.Topmost = raised;
