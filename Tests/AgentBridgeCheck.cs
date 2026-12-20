@@ -1,0 +1,114 @@
+using System;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Pipes;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Web.Script.Serialization;
+
+internal static class AgentBridgeCheck
+{
+    private static readonly BlockingCollection<AgentSignal> Received = new BlockingCollection<AgentSignal>();
+    private static void Require(bool result, string message)
+    {
+        if (!result) throw new Exception(message);
+        Console.WriteLine("PASS " + message);
+    }
+
+    private static string Payload(string name)
+    {
+        return new JavaScriptSerializer().Serialize(new {
+            session_id = "session-private", hook_event_name = name,
+            prompt = "private prompt", cwd = "private directory", last_assistant_message = "private answer",
+            tool_input = new { command = "private command", hook_event_name = "Stop" }
+        });
+    }
+
+    private static byte[] Parse(string source, string payload)
+    {
+        return AgentHook.Frame(source, new MemoryStream(Encoding.UTF8.GetBytes(payload)));
+    }
+
+    private static void Run(string source, string input)
+    {
+        var exe = Environment.GetEnvironmentVariable("PET_CHECK_AGENT_EXE") ?? Assembly.GetExecutingAssembly().Location;
+        var info = new ProcessStartInfo(exe, "--agent-hook " + source) {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        using (var child = Process.Start(info))
+        {
+            if (input != null)
+            {
+                child.StandardInput.Write(input);
+                child.StandardInput.Close();
+            }
+            if (!child.WaitForExit(3500) || child.ExitCode != 0 ||
+                child.StandardOutput.ReadToEnd() != "" || child.StandardError.ReadToEnd() != "")
+                throw new Exception("Unexpected host response");
+        }
+    }
+
+    private static AgentSignal Receive(string source, string name, AgentPhase phase)
+    {
+        Run(source, Payload(name));
+        AgentSignal signal;
+        Require(Received.TryTake(out signal, 2500) && signal.Phase == phase &&
+            signal.Source == source && signal.Session.Length == 32, source + " " + name);
+        return signal;
+    }
+
+    private static void Main(string[] args)
+    {
+        if (AgentHook.TryHandle(args)) return;
+        Environment.SetEnvironmentVariable("PET_AGENT_TEST_CHANNEL", Guid.NewGuid().ToString("N"));
+        Require(!AgentHook.TryHandle(new[] { "--resume-until" }), "ordinary startup unaffected");
+        var working = Parse("Codex", Payload("UserPromptSubmit"));
+        Require(working.Length == 18 && working.SequenceEqual(Parse("Codex",
+            Payload("UserPromptSubmit").Replace("private ", "different "))), "only status and pseudonymous id forwarded");
+        Require(Parse("Codex", Payload("SubagentStop")) == null && Parse("Other", Payload("Stop")) == null &&
+            Parse("Codex", Payload("Stop").Replace("session_id", "missing")) == null &&
+            Parse("Codex", Payload("Stop").Replace("private prompt", new string('x', 524288))) == null,
+            "unrecognized, incomplete and oversized events ignored");
+        foreach (var source in new[] { "Codex", "Qoder" })
+        {
+            string json = AgentHook.Configuration(source);
+            Require(new JavaScriptSerializer().DeserializeObject(json) != null && json.Contains("--agent-hook " + source) &&
+                json.Contains("Interrupt") == (source == "Codex"), source + " hook configuration");
+        }
+        using (var listener = new AgentListener(Received.Add))
+        {
+            listener.Start();
+            Run("Codex", "{invalid");
+            var first = Receive("Codex", "UserPromptSubmit", AgentPhase.Working);
+            var second = Receive("Codex", "PermissionRequest", AgentPhase.Permission);
+            var other = Receive("Qoder", "UserPromptSubmit", AgentPhase.Working);
+            Require(first.Session == second.Session && first.Session != other.Session, "stable separated session keys");
+            Receive("Qoder", "PermissionRequest", AgentPhase.Permission);
+            Receive("Qoder", "Stop", AgentPhase.Finished);
+            Receive("Codex", "Stop", AgentPhase.Finished);
+            Receive("Codex", "Interrupt", AgentPhase.Interrupted);
+            using (var stalled = new NamedPipeClientStream(".", AgentListener.PipeName, PipeDirection.Out))
+            {
+                stalled.Connect(1000);
+                // Recovery is observable when a new client can connect and be read.
+                using (var invalid = new NamedPipeClientStream(".", AgentListener.PipeName, PipeDirection.Out))
+                {
+                    invalid.Connect(2500);
+                    invalid.Write(new byte[19], 0, 19);
+                }
+                Receive("Codex", "Stop", AgentPhase.Finished);
+            }
+        }
+        Run("Codex", Payload("Stop"));
+        Run("Codex", null);
+        using (var next = new AgentListener(Received.Add))
+        {
+            next.Start();
+            Receive("Codex", "UserPromptSubmit", AgentPhase.Working);
+        }
+        Require(Received.Count == 0, "bad inputs, absent listener and missing EOF safe; listener restart");
+    }
+}
