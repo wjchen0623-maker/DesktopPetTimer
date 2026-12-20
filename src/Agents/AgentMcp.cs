@@ -9,6 +9,9 @@ using Map = System.Collections.Generic.Dictionary<string, object>;
 internal static class AgentMcp
 {
     const int Limit = 65536;
+    // Only static discovery/list metadata is cacheable, never a status delivery.
+    const int MetadataTtlMs = 60000;
+    const string MetadataScope = "private";
     // JavaScriptSerializer also accepts JavaScript literals, single quotes and bare keys.
     static readonly Regex JsonTokens = new Regex(
         @"\A(?>[ \t\r{}\[\],:]|true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|""(?>[^""\\\x00-\x1f]|\\(?:[""\\/bfnrt]|u[0-9a-fA-F]{4}))*"")+\z",
@@ -114,6 +117,7 @@ internal static class AgentMcp
             }
             if (method == "server/discover")
                 return modern ? Result(id, new { resultType = "complete", supportedVersions = Versions,
+                    ttlMs = MetadataTtlMs, cacheScope = MetadataScope,
                     capabilities = Capabilities, _meta = new Map { { Prefix + "serverInfo", Info } } }) : invalid;
             if (method == "ping") return Result(id, new { });
             if (method == "initialize" && !modern)
@@ -133,7 +137,15 @@ internal static class AgentMcp
                 return Error(id, -32601, "Method not found");
             if (!modern && !ready) return Error(id, -32002, "Not initialized");
             var result = new Map();
-            if (modern) result["resultType"] = "complete";
+            if (modern)
+            {
+                result["resultType"] = "complete";
+                if (method != "tools/call")
+                {
+                    result["ttlMs"] = MetadataTtlMs;
+                    result["cacheScope"] = MetadataScope;
+                }
+            }
             if (method == "resources/list") result["resources"] = new object[0];
             else if (method == "resources/templates/list") result["resourceTemplates"] = new object[0];
             else if (method == "tools/list") result["tools"] = new[] { Definition };

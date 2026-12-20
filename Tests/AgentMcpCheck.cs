@@ -70,6 +70,11 @@ internal static class AgentMcpCheck
         r = Run(modern.Replace("tools/list","server/discover"), modern.Replace("2026-07-28","future"), modern, List);
         Require(Result(r[0]).ContainsKey("supportedVersions") && Code(r[1]) == -32022 &&
             (string)Result(r[2])["resultType"] == "complete" && Code(r[3]) == -32002, "Stateless discovery and version checks");
+        r = Run(modern.Replace("tools/list","server/discover"), modern, modern.Replace("tools/list","resources/list"),
+            modern.Replace("tools/list","resources/templates/list"), Call.Replace("\"arguments\":", Meta + ",\"arguments\":"));
+        Require(r.Length == 5 && r.Take(4).All(x => (int)Result(x)["ttlMs"] >= 0 &&
+            (string)Result(x)["cacheScope"] == "private") && !Result(r[4]).ContainsKey("ttlMs") &&
+            !Result(r[4]).ContainsKey("cacheScope"), "Desktop discovery and lists include cache metadata; calls stay uncached");
         var received = new BlockingCollection<AgentSignal>();
         using (var listener = new AgentListener(received.Add))
         {
