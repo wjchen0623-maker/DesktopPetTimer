@@ -2,7 +2,7 @@
 
 每个角色使用一个稳定的 ID 作为目录名。当前角色有[火花](sparxie)、[青栞](archivist)、[流萤](firefly)、[刻晴](keqing)、[时雨绮罗](shigurekira)和[花火](sparkle)。搜集参考、绘制立绘、制作动作和交付运行素材都在对应角色目录内进行。
 
-[刻晴](keqing/Previews/KeqingStandingPreview.png)和[时雨绮罗](shigurekira/Previews/ShigureKiraStandingPreview.png)各有一张常规立绘与一张 Q 版捧表站姿。首批静态稿的屏幕位置、头部锚点和绘制提示词分别见[刻晴制作记录](keqing/Sources/Prompts/双手持表母版.md)和[时雨绮罗制作记录](shigurekira/Sources/Prompts/双手持表母版.md)。
+各角色第一张立绘为双手捧表的自然站姿。新角色先按[母版设计指南](../../Art/桌宠立绘母版设计指南.md)完成首姿，再设计其他表情和动作。当前开放的姿态及表盘位置以各自的 `pet.json` 为准，文件名和历史 ID 不代表默认顺序。可在[立绘验收页](../../Art/立绘验收/index.html)切换姿态对照。
 
 | 角色目录内的位置 | 存放内容 | 现有示例 |
 |---|---|---|

@@ -91,6 +91,13 @@ internal static class CharacterPackCheck
             {
                 Require(roles.Items.Contains(role),"Bundled role appears in the selector: " + role.id);
                 roles.SelectedItem = role;
+                // Check before selecting a pose explicitly. Older pose IDs do not
+                // always describe the art (keqing-standing is the akimbo pose).
+                var initial = (PetAppearance)Get(pet,"appearance");
+                Require(initial == role.Appearances[0], "First visit uses the default of " + role.id);
+                if (role.id == "keqing" || role.id == "shigurekira")
+                    Require(initial.Id == (role.id == "keqing" ? "keqing-paired" : "shigurekira-standing"),
+                        "First visit should show the two-handed timer pose for " + role.id);
                 foreach (var look in role.Appearances)
                 {
                     styles.SelectedItem = look.Style;
@@ -179,9 +186,12 @@ internal static class CharacterPackCheck
         Require(ReferenceEquals(shift,screen.RenderTransform) && Math.Abs(shift.Y - .84*sprite.Height)<.01,"Digits and artwork share the exact entry offset");
         animator.Cancel();
         Require(shift.X==0 && shift.Y==0 && ReferenceEquals(sprite.Source,selected.Image) && !animator.PlayNow(),"Disabled selections survive update and restart");
-        var firstRole = PetAppearance.All[0].Character;
-        Call(pet, "SelectChatCharacter", firstRole.id);
-        Require(Get(pet, "appearance") == firstRole.Appearances.Last(), "Chat role picker restores the saved pose after restart");
+        foreach (var role in PetAppearance.All.Select(p => p.Character).Distinct())
+        {
+            Call(pet, "SelectChatCharacter", role.id);
+            Require(Get(pet, "appearance") == role.Appearances.Last(),
+                "Chat role picker restores the saved pose after restart for " + role.id);
+        }
         Call(pet, "SetAppearance", selected);
         Require((bool)Call(pet,"PlayEntrance"),"Entrance can be replayed");
         CheckRunner.Until(() => !animator.IsPlaying, "Entrance did not finish", clip.Duration + 2000);
