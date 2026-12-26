@@ -21,6 +21,7 @@ internal sealed partial class PetWindow
         internal AgentPhase Phase;
         internal DateTime Time;
     }
+    private static readonly TimeSpan AgentHistory = TimeSpan.FromMinutes(30);
 
     private string AgentPreference { get { return Path.Combine(ReminderFolder, "AgentReception.enabled"); } }
     private string AgentRaisePreference { get { return Path.Combine(ReminderFolder, "AgentRaise.enabled"); } }
@@ -195,7 +196,7 @@ internal sealed partial class PetWindow
 
     private void UpdateAgentSummary()
     {
-        var cutoff = DateTime.UtcNow.AddMinutes(-30);
+        var cutoff = DateTime.UtcNow - AgentHistory;
         foreach (var key in agentUpdates.Where(x => x.Value.Time < cutoff).Select(x => x.Key).ToArray())
             agentUpdates.Remove(key);
         int working = agentUpdates.Values.Count(x => x.Phase == AgentPhase.Working);
@@ -209,8 +210,15 @@ internal sealed partial class PetWindow
         string key = signal.Source + "|" + signal.Session;
         DateTime now = DateTime.UtcNow;
         AgentUpdate previous;
-        if (agentUpdates.TryGetValue(key, out previous) && previous.Phase == signal.Phase &&
-            now - previous.Time < TimeSpan.FromSeconds(10)) return;
+        if (agentUpdates.TryGetValue(key, out previous) && now - previous.Time <= AgentHistory)
+        {
+            // Hosts can emit a generic stop from cleanup after a failure or cancellation.
+            // A new working/permission event reopens the session for another round.
+            bool ended = previous.Phase == AgentPhase.Finished || previous.Phase == AgentPhase.Interrupted ||
+                previous.Phase == AgentPhase.Failed;
+            if (ended && (signal.Phase == AgentPhase.Finished || signal.Phase == previous.Phase)) return;
+            if (previous.Phase == signal.Phase && now - previous.Time < TimeSpan.FromSeconds(10)) return;
+        }
         agentUpdates[key] = new AgentUpdate { Phase = signal.Phase, Time = now };
         if (agentUpdates.Count > 128) agentUpdates.Remove(agentUpdates.OrderBy(x => x.Value.Time).First().Key);
         agentStatus.Header = "最近收到 " + now.ToLocalTime().ToString("HH:mm") + "  " + ShortSource(signal) + " · " + AgentLabel(signal.Phase);
