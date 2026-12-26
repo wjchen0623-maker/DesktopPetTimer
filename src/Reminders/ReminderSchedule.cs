@@ -11,6 +11,7 @@ internal sealed class ReminderOccurrence
     internal ReminderEvent Event;
     internal ReminderOccurrenceKind Kind;
     internal ReminderPhase Phase;
+    internal bool IsTerminal;
     /// <summary>实际展示时刻（UTC），也是提醒点的身份。</summary>
     internal DateTimeOffset Due;
     /// <summary>本次消费掉的重复提醒槽位（UTC ticks）；0 表示没有。</summary>
@@ -248,6 +249,7 @@ internal static class ReminderSchedule
         {
             Event = evt,
             Kind = kind,
+            IsTerminal = now >= end,
             Phase = now < start ? ReminderPhase.Advance :
                 now - start < TimeSpan.FromMinutes(1) && (now < end || end == start) ? ReminderPhase.Starting :
                 now < end ? ReminderPhase.Ongoing : ReminderPhase.Ended,
@@ -419,6 +421,7 @@ internal static class ReminderSchedule
     {
         if (evt == null || occurrence == null) return;
         evt.PendingCard = occurrence.Kind;
+        evt.TerminalCard = occurrence.IsTerminal;
         if (evt.SnoozeUntilUtcTicks <= now.UtcTicks) evt.SnoozeUntilUtcTicks = 0;
         if (occurrence.ReminderSlotTicks > 0 && occurrence.ReminderSlotTicks > evt.LastFiredUtcTicks)
             evt.LastFiredUtcTicks = occurrence.ReminderSlotTicks;

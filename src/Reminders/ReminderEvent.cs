@@ -88,6 +88,8 @@ internal sealed class ReminderEvent
     public bool Muted { get; set; }
     // 已展示但尚未回应的卡片。旧数据没有该字段时不推断、不补弹。
     internal ReminderOccurrenceKind? PendingCard;
+    // 日程结束后才展示的卡片只在当前进程的一分钟回应窗口内有效。
+    internal bool TerminalCard;
     /// <summary>已经展示过的最后一个提醒点（UTC ticks），用于重启后不重复。</summary>
     public long LastFiredUtcTicks { get; set; }
     /// <summary>已经展示过的完成询问点（UTC ticks）。</summary>

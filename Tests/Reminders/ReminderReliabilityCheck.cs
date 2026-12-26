@@ -31,11 +31,13 @@ internal static class ReminderReliabilityCheck
                 Run();
                 RunRestartProcess(1);
                 RunRestartProcess(2);
+                for (int phase = 3; phase <= 5; phase++) RunRestartProcess(phase);
+                Console.WriteLine("PASS 三进程前跳、回拨、稍后补发、确认去重和被打断卡片恢复");
                 Console.WriteLine("PASS Windows 恢复与校时消息、独立进程冷启动、离线补发和已读去重");
             }
             else CheckRestartPhase(int.Parse(args[0]));
             app.Shutdown();
-            Console.WriteLine("All reminder reliability checks passed.");
+            if (args.Length == 0) Console.WriteLine("All reminder reliability checks passed.");
             return 0;
         }
         catch (Exception error)
@@ -49,18 +51,95 @@ internal static class ReminderReliabilityCheck
     private static void RunRestartProcess(int phase)
     {
         var info = new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "--isolated-desktop " + phase)
-            { UseShellExecute = false, CreateNoWindow = true };
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+                StandardOutputEncoding = System.Text.Encoding.UTF8 };
         using (var child = Process.Start(info))
         {
-            Require(child.WaitForExit(30000) && child.ExitCode == 0, "独立桌面进程阶段 " + phase);
+            var output = child.StandardOutput.ReadToEndAsync();
+            Require(child.WaitForExit(30000), "独立桌面进程超时 " + phase);
+            Console.Write(output.Result);
+            Require(child.ExitCode == 0, "独立桌面进程阶段 " + phase);
         }
     }
 
     [DllImport("user32.dll")]
     private static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
 
+    // 每一段都在新进程中运行，只共享本轮生成的存档。直接向调度器传入时刻，避免真实时钟参与启动轮询。
+    private static void CheckClockRestart(int phase)
+    {
+        string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "clock-restart");
+        var store = new ReminderStore(root);
+        var events = store.Load();
+        var queue = new ReminderQueue();
+        var zone = TimeZoneInfo.Utc;
+        var nine = new DateTimeOffset(2031,1,2,9,0,0,TimeSpan.Zero);
+        bool resumed;
+        Console.WriteLine("Clock phase {0}, PID {1}, loaded {2}",phase,Process.GetCurrentProcess().Id,events.Count);
+        if (phase == 3)
+        {
+            Require(!Directory.Exists(root),"必须使用独立的空测试目录");
+            var snooze = ClockEvent("snooze",nine.AddMinutes(-5),nine.AddMinutes(10));
+            var normal = ClockEvent("interrupted",nine,nine.AddHours(1));
+            var urgent = ClockEvent("confirmed",nine.AddMinutes(1),nine.AddHours(1));
+            urgent.Important = true;
+            events.AddRange(new[] { snooze,normal,urgent });
+            var early = nine.AddMinutes(-5);
+            var card = queue.Select(events,null,early,zone,null,out resumed);
+            Require(card.Event == snooze,"稍后测试初次展示");
+            ReminderSchedule.MarkShown(snooze,card,early);
+            ReminderSchedule.Snooze(snooze,early,10);
+            card = queue.Select(events,null,nine,zone,null,out resumed);
+            Require(card.Event == normal,"显示普通卡");
+            ReminderSchedule.MarkShown(normal,card,nine);
+            var priority = nine.AddMinutes(1);
+            card = queue.Select(events,card,priority,zone,null,out resumed);
+            Require(card.Event == urgent,"重要卡打断普通卡");
+            ReminderSchedule.MarkShown(urgent,card,priority);
+            ReminderSchedule.Acknowledge(urgent,priority);
+            Require(store.TrySave(events),"首次进程保存三种状态");
+            return;
+        }
+
+        Require(events.Count == 3 && events.Single(e => e.Title == "confirmed").Muted,"跨进程保留确认");
+        var wake = nine.AddMinutes(15);
+        if (phase == 4)
+        {
+            Require(store.ArchiveEnded(events,null,wake,zone,queue),"跳过稍后时刻和原定结束时间");
+            var late = queue.Select(events,null,wake,zone,null,out resumed);
+            Require(!resumed && late.Kind == ReminderOccurrenceKind.Snooze && late.Event.Title == "snooze" &&
+                late.Due == nine.AddMinutes(5),"只补发未消费的稍后提醒");
+            ReminderSchedule.MarkShown(late.Event,late,wake);
+            Require(store.TrySave(events) && queue.Pending(events,wake,zone,null).Count == 2,
+                "本进程保留临时补发卡及未回应的普通卡");
+            Require(queue.Pending(events,nine.AddMinutes(6),zone,null).Single().Event.Title == "interrupted",
+                "同一进程回拨不重开临时补发卡");
+            return;
+        }
+
+        var back = nine.AddMinutes(-3);
+        Require(store.ArchiveEnded(events,null,back,zone,queue) &&
+            queue.Select(events,null,back,zone,null,out resumed) == null &&
+            !queue.Pending(events,back,zone,null).Any(),"回拨后不提前恢复任何卡");
+        var between = nine.AddMinutes(6);
+        var pending = queue.Pending(events,between,zone,null);
+        Console.WriteLine("09:06 pending after rollback: " + string.Join(",",pending.Select(item => item.Event.Title)));
+        Require(queue.Select(events,null,between,zone,null,out resumed) == null &&
+            pending.Count == 1 && pending[0].Event.Title == "interrupted","只静默恢复被打断的普通卡，过期补发卡不跨进程");
+        Require(store.ArchiveEnded(events,null,wake,zone,queue) && store.ReadHistory().Count == 1 &&
+            events.Count == 2 && queue.Select(events,null,wake,zone,null,out resumed) == null,
+            "再越过结束时刻不重复补发或归档");
+    }
+
+    private static ReminderEvent ClockEvent(string title,DateTimeOffset start,DateTimeOffset end)
+    {
+        return new ReminderEvent { Title = title, Level = ReminderLevel.AtTime, LocalStart = start.DateTime,
+            LocalEnd = end.DateTime, LocalRemindAt = start.DateTime };
+    }
+
     private static void CheckRestartPhase(int phase)
     {
+        if (phase >= 3) { CheckClockRestart(phase); return; }
         string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "restart-profile");
         Directory.CreateDirectory(root);
         var pet = OpenPet(Path.Combine(root, "prefs.txt"));

@@ -319,7 +319,8 @@ internal sealed partial class ReminderStore
                 Lead = evt.LeadMinutes,
                 Repeat = evt.RepeatMinutes,
                 Muted = evt.Muted,
-                PendingCard = evt.PendingCard.HasValue ? (int)evt.PendingCard.Value + 1 : 0,
+                // 保留消费过的提醒点，避免重启后回拨把一次性补发卡恢复为普通待处理卡。
+                PendingCard = evt.PendingCard.HasValue && !evt.TerminalCard ? (int)evt.PendingCard.Value + 1 : 0,
                 LastFired = evt.LastFiredUtcTicks,
                 LastAsk = evt.LastAskUtcTicks,
                 Snooze = evt.SnoozeUntilUtcTicks,

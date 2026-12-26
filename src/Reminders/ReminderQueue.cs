@@ -33,7 +33,7 @@ internal sealed class ReminderQueue
             evt.Status == ReminderStatus.Pending && evt.SnoozeUntilUtcTicks == 0 &&
             (!evt.Muted || evt.PendingCard == ReminderOccurrenceKind.Ask) &&
             (evt.Important || quiet == null || !quiet.Contains(now, zone)) &&
-            (evt.IsCurrent(now, zone) || KeepTerminal(evt, now));
+            (evt.TerminalCard ? KeepTerminal(evt, now) : evt.IsCurrent(now, zone));
     }
 
     private static ReminderOccurrence Saved(ReminderEvent evt, DateTimeOffset now, TimeZoneInfo zone)
@@ -116,7 +116,7 @@ internal sealed class ReminderQueue
         interrupted.Remove(next.Event);
         waiting.Remove(next.Event);
         if (!resumed) served[next.Event] = now;
-        if (!resumed && !next.Event.IsCurrent(now, zone)) terminal[next.Event] = now + ResponseWindow;
+        if (!resumed && next.IsTerminal) terminal[next.Event] = now + ResponseWindow;
         displayedAt = now;
         return next;
     }
