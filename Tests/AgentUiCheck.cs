@@ -50,6 +50,33 @@ internal static class AgentUiCheck
         var listener = Get(pet,"agentListener");
         Task.Run(delegate { Call(pet,"DispatchAgentSignal",listener,new AgentSignal(source,"private-session",phase)); }).Wait();
     }
+    static string VisibleText(DependencyObject element)
+    {
+        var text = element as TextBlock;
+        if (text != null) return text.Text;
+        return string.Join(" ", LogicalTreeHelper.GetChildren(element).OfType<DependencyObject>().Select(VisibleText));
+    }
+    static void CheckHelp(PetWindow pet, MenuItem entry, bool listening)
+    {
+        var help = entry.Items.OfType<MenuItem>().Single(x => (string)x.Header == "Codex 自动通知帮助…");
+        var listener = Get(pet, "agentListener");
+        var status = (MenuItem)Get(pet, "agentStatus");
+        var before = status.Header;
+        string text = "";
+        // The shared dialog runs a nested dispatcher. Inspect and close it there.
+        pet.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
+        {
+            var window = pet.OwnedWindows.Cast<Window>().FirstOrDefault(w => w.Title == "Codex 自动通知");
+            if (window == null) return;
+            try { text = VisibleText(window); }
+            finally { window.Close(); }
+        }));
+        help.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Require(new[] { listening ? "接收已开启" : "接收已关闭", "本地演示", "手动命令", "MCP",
+            "/hooks", "已启用", "untrusted", "desktop-pet@sweet-dream-pet", "--agent-hook Codex",
+            "不手动上报", "最近收到" }.All(text.Contains) && Get(pet,"agentListener") == listener &&
+            status.Header == before, "Codex help distinguishes trust from reception without changing state");
+    }
     [STAThread] static int Main()
     {
         Environment.SetEnvironmentVariable("PET_AGENT_TEST_CHANNEL", Guid.NewGuid().ToString("N"));
@@ -73,6 +100,8 @@ internal static class AgentUiCheck
             entry.IsSubmenuOpen = true;
             CheckRunner.Until(() => entry.IsSubmenuOpen && ((MenuItem)Get(pet,"agentToggle")).IsVisible, "Agent menu unavailable");
             Require(entry.IsSubmenuOpen && Get(pet,"agentListener") == null, "Menu accessible, off by default");
+            var status = (MenuItem)Get(pet,"agentStatus");
+            CheckHelp(pet,entry,false);
             var demo = entry.Items.OfType<MenuItem>().Single(x => (string)x.Header == "本地演示");
             var phases = (AgentPhase[])Enum.GetValues(typeof(AgentPhase));
             Require(demo.Items.Count == phases.Length, "Every phase has a demo");
@@ -88,9 +117,17 @@ internal static class AgentUiCheck
             CheckRunner.Until(() => Get(pet,"agentCue") == null, "Cue did not expire", 7000);
             Require(Get(pet,"agentShowing") == null && !((DispatcherTimer)Get(pet,"agentTimer")).IsEnabled, "Auto dismissal");
             Toggle(pet,true);
+            CheckHelp(pet,entry,true);
+            CheckRunner.ClickMenu((MenuItem)demo.Items[0]);
+            WaitCue(pet,AgentPhase.Working);
+            Require((bool)Get(pet,"agentDemo") && status.Header.ToString().Contains("暂未收到状态"),
+                "Demo cannot claim receipt even while listening");
+            Call(pet,"ClearAgentCue");
             Require(before == File.ReadAllText(prefs), "Existing preferences unchanged");
             Send(pet,"Codex",AgentPhase.Working);
             WaitCue(pet,AgentPhase.Working);
+            Require(status.Header.ToString().StartsWith("最近收到 ") && status.Header.ToString().EndsWith("Codex · 开始工作"),
+                "Incoming signal shows receipt without claiming automatic trigger or trust");
             var first = Get(pet,"agentCue");
             Send(pet,"Codex",AgentPhase.Working);
             DrainSignals();
@@ -122,7 +159,8 @@ internal static class AgentUiCheck
             using (var input = new MemoryStream(Encoding.UTF8.GetBytes(json)))
                 AgentHook.Forward("Codex", input);
             WaitCue(pet,AgentPhase.Interrupted);
-            Require(!(bool)Get(pet,"agentDemo") && ((MenuItem)Get(pet,"agentStatus")).Header.ToString().Contains("Codex · 本轮中断"),
+            Require(!(bool)Get(pet,"agentDemo") && ((MenuItem)Get(pet,"agentStatus")).Header.ToString().StartsWith("最近收到 ") &&
+                ((MenuItem)Get(pet,"agentStatus")).Header.ToString().Contains("Codex · 本轮中断"),
                 "Codex Interrupt JSON through named pipe to visible cue");
             Call(pet,"SetAppearance",PetAppearance.All.First(a => a.Character != ((PetAppearance)Get(pet,"appearance")).Character));
             Require(Get(pet,"agentCue") == null, "Role change dismisses cue");

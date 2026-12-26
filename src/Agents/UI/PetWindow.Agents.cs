@@ -69,7 +69,7 @@ internal sealed partial class PetWindow
         AddAgentSetup(setup, "复制 Qoder Hook", () => AgentHook.Configuration("Qoder"));
         AddAgentSetup(setup, "导出 Codex 插件", () => AgentSetup.ExportCodex(ReminderFolder), "已导出，路径已复制");
         group.Items.Add(setup);
-        var demo = PetMenuPlacement.Group(this, "本地演示", "不连接 Agent，不改变接收设置");
+        var demo = PetMenuPlacement.Group(this, "本地演示", "只预览气泡，不更新最近收到的状态");
         foreach (AgentPhase phase in Enum.GetValues(typeof(AgentPhase)))
         {
             var item = new MenuItem { Header = AgentLabel(phase) };
@@ -81,6 +81,19 @@ internal sealed partial class PetWindow
             demo.Items.Add(item);
         }
         group.Items.Add(demo);
+        var help = new MenuItem { Header = "Codex 自动通知帮助…" };
+        help.Click += delegate
+        {
+            menu.IsOpen = false;
+            DialogTheme.Message(this, "Codex 自动通知",
+                (agentListener == null ? "接收已关闭。请先勾选「接收状态」。" : "接收已开启。") +
+                "\n桌宠不检查 Codex 的信任状态。\n\n" +
+                "本地演示只预览气泡。手动命令或 MCP 测试能验证收件，不能证明自动通知已生效。\n\n" +
+                "在使用同一配置的 Codex CLI 输入 /hooks。规则即使已启用，显示 untrusted（未信任）时也不会执行。使用桌宠插件时，请核对来源和程序路径，只信任你需要的规则。\n" +
+                "desktop-pet@sweet-dream-pet\nDesktopPetTimer.exe --agent-hook Codex\n\n" +
+                "打开新会话，发一条普通消息，不手动上报。观察开始和结束提醒，或查看「最近收到」的时间与状态。");
+        };
+        group.Items.Add(help);
         menu.Opened += delegate { ClearAgentCue(); };
         agentTimer.Tick += delegate { RenderAgentCue(); };
     }
@@ -155,7 +168,7 @@ internal sealed partial class PetWindow
         agentListener = listener;
         listener.Start();
         agentToggle.IsChecked = true;
-        agentStatus.Header = "等待信号，请在 Agent 端接入";
+        agentStatus.Header = "接收已开启 · 暂未收到状态";
     }
 
     private void DispatchAgentSignal(AgentListener listener, AgentSignal signal)
@@ -200,7 +213,7 @@ internal sealed partial class PetWindow
             now - previous.Time < TimeSpan.FromSeconds(10)) return;
         agentUpdates[key] = new AgentUpdate { Phase = signal.Phase, Time = now };
         if (agentUpdates.Count > 128) agentUpdates.Remove(agentUpdates.OrderBy(x => x.Value.Time).First().Key);
-        agentStatus.Header = now.ToLocalTime().ToString("HH:mm") + "  " + ShortSource(signal) + " · " + AgentLabel(signal.Phase);
+        agentStatus.Header = "最近收到 " + now.ToLocalTime().ToString("HH:mm") + "  " + ShortSource(signal) + " · " + AgentLabel(signal.Phase);
         agentStatus.ToolTip = signal.Source;
         UpdateAgentSummary();
         QueueAgentCue(signal, false);
