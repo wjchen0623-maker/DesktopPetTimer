@@ -84,22 +84,29 @@ internal sealed partial class ReminderStore
     {
         return WithWriteLock(delegate {
             var history = ReadHistory();
-            var ids = new HashSet<string>(history.Select(entry => entry.Event.Id));
+            var archived = history.ToDictionary(entry => entry.Event.Id);
             var doc = new BackupDocument { Format = BackupFormat, Version = 1, ExportedUtcTicks = now.UtcTicks,
                 QuietHours = QuietHours, Active = new List<ReminderRecord>(), History = history };
             foreach (var item in active)
             {
                 // 结束询问和稍后卡片可以同时出现在活动与历史中，备份只保留一个逻辑事件。
                 if (Study(item)) continue;
-                if (ids.Contains(item.Id) || item.Status != ReminderStatus.Pending)
+                HistoryEntry previous;
+                if (archived.TryGetValue(item.Id, out previous) || item.Status != ReminderStatus.Pending)
                 {
                     // 完成已写入、归档尚未执行的短暂窗口也须保留下一次。
                     if (item.Recurrence != null && item.Recurrence.HasNext)
                     {
-                        var next = NextAvailable(item, ids.Contains, active);
+                        var next = NextAvailable(item, archived.ContainsKey, active);
                         if (next != null) doc.Active.Add(ReminderRecord.FromEvent(next));
                     }
-                    if (ids.Contains(item.Id)) continue;
+                    if (previous != null)
+                    {
+                        // 回应先保存到活动文件。轮询前导出时只刷新备份中的旧副本，保留手动补记和归档时刻。
+                        if (previous.ResultUtcTicks == 0 && item.UpdatedUtcTicks >= previous.Event.Updated)
+                            ArchiveOne(archived,item,now);
+                        continue;
+                    }
                 }
                 var record = ReminderRecord.FromEvent(item);
                 if (item.Status == ReminderStatus.Pending) doc.Active.Add(record);

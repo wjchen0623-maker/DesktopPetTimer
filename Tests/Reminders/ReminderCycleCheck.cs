@@ -21,6 +21,7 @@ internal static class ReminderCycleCheck
             AdvanceLimit(new ReminderStore(Path.Combine(root,"limit")));
             Backup(root);
             MergeProgress(root);
+            WakeAndBackup(root);
         }
         finally { Directory.Delete(root,true); }
         Console.WriteLine("ReminderCycleCheck passed");
@@ -122,6 +123,68 @@ internal static class ReminderCycleCheck
         Require(store.ArchiveEnded(live,null,instant,Zone) && store.ArchiveEnded(live,null,instant,Zone) &&
             live.Count == ReminderStore.SeriesWindow && live.Last().Recurrence.Number == ReminderStore.SeriesWindow + 1,
             "release one position and refill without losing the sequence");
+    }
+
+    // 跨日唤醒后，活动文件已保存用户回应，下一轮归档还没有执行。
+    private static void WakeAndBackup(string root)
+    {
+        var source = new ReminderStore(Path.Combine(root,"wake"));
+        var target = new ReminderStore(Path.Combine(root,"wake-restore"));
+        string path = Path.Combine(root,"wake.json");
+        var live = Enumerable.Range(0,8).Select(i => Sample(1,1,5)).ToList();
+        var wake = Now.AddDays(3).AddMinutes(65);
+        Require(source.TrySave(live), "save before sleep");
+        live = source.Load();
+        var queue = new ReminderQueue();
+        Require(source.ArchiveEnded(live,null,wake,Zone,queue) &&
+            source.ArchiveEnded(live,null,wake,Zone,queue), "advance after sleep");
+        var due = queue.Pending(live,wake,Zone,null);
+        Require(due.Count == 8 && due.All(c => c.Event.Recurrence.Number == 4) &&
+            source.ReadHistory().Count == 32, "只补发第 4 次，早期记录各归档一次");
+        bool resumed;
+        var done = queue.Select(live,null,wake,Zone,null,out resumed);
+        ReminderSchedule.MarkShown(done.Event,done,wake);
+        ReminderSchedule.Complete(done.Event,wake.AddSeconds(1));
+        var later = queue.Select(live,null,wake.AddSeconds(2),Zone,null,out resumed);
+        ReminderSchedule.MarkShown(later.Event,later,wake.AddSeconds(2));
+        ReminderSchedule.Snooze(later.Event,wake.AddSeconds(3),10);
+        var exportAt = wake.AddSeconds(4);
+        Require(source.TrySave(live),"save both replies");
+        var historyBefore = File.ReadAllBytes(source.HistoryPath);
+        Require(source.ExportBackup(path,live,exportAt),"export before next poll");
+        var restored = target.Load();
+        var plan = target.PreviewBackup(path,restored,exportAt,Zone);
+        Require(plan != null && plan.Active.Count == 8 && plan.Active.All(e => e.Recurrence.Number == 5)
+            && plan.History.Count == 32,"每组仅保留第 5 次续排");
+        var completed = plan.History.Single(h => h.Event.Id == done.Event.Id);
+        Console.WriteLine("跨日立即导出，完成结果=" + completed.Outcome + "，过期稍后提示数=" + plan.SkippedSnoozes);
+        Require(completed.Outcome == "已完成" && completed.Event.Status == (int)ReminderStatus.Done &&
+            plan.SkippedSnoozes == 1 && plan.History.Single(h => h.Event.Id == later.Event.Id).Event.Snooze == later.Event.SnoozeUntilUtcTicks,
+            "立即导出保留完成状态和稍后提示");
+        Require(completed.ArchivedUtcTicks == wake.UtcTicks &&
+            File.ReadAllBytes(source.HistoryPath).SequenceEqual(historyBefore),"保留原归档时间且不改写来源历史");
+        Require(target.MergeBackup(plan,restored,false,exportAt,Zone),"restore exported cycle");
+        var again = target.PreviewBackup(path,restored,exportAt,Zone);
+        Require(again != null && again.Active.Count == 0 && again.History.Count == 0,"再次导入不重复续排或归档");
+        restored = target.Load();
+        Require(!ReminderSchedule.Evaluate(restored,exportAt.AddMinutes(10),Zone).Any() &&
+            target.ReadHistory().Count(h => h.Outcome == "已完成") == 1,"恢复不重放已归档的稍后提醒");
+
+        // 下次同时到点，不手动回应。按真实轮询顺序让每条卡片占用一分钟。
+        queue = new ReminderQueue();
+        ReminderOccurrence showing = null;
+        var shown = new HashSet<string>();
+        for (int i = 0; i < 8; i++)
+        {
+            var tick = wake.AddDays(1).AddMinutes(i);
+            Require(target.ArchiveEnded(restored,showing == null ? null : showing.Event,tick,Zone,queue),"轮换归档");
+            showing = queue.Select(restored,showing,tick,Zone,null,out resumed);
+            Require(showing != null && !resumed && shown.Add(showing.Event.Id),"同一时刻每组均轮到一次");
+            ReminderSchedule.MarkShown(showing.Event,showing,tick);
+        }
+        Require(target.TrySave(restored) && target.ArchiveEnded(restored,null,wake.AddDays(1).AddMinutes(9),Zone,queue)
+            && target.Load().Count == 0 && target.ReadHistory().Count == 40,"八组共四十次，无重复或遗漏");
+        Console.WriteLine("PASS 跨日补发、轮询间隙导出、恢复后 8 组同刻轮换与期满去重");
     }
 
     private static void MergeProgress(string root)
