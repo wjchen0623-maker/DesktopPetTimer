@@ -25,6 +25,7 @@ internal static class WindowLayerCheck
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         try
         {
+            CheckOpening();
             CheckActionCue();
             CheckAgentCue();
             foreach (bool top in new[] { false, true })
@@ -32,6 +33,50 @@ internal static class WindowLayerCheck
             app.Shutdown(); return 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e); app.Shutdown(); return 1; }
+    }
+    static void CheckOpening()
+    {
+        stage = "Proactive chat";
+        var pet = new PetWindow(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "opening-prefs.txt"));
+        pet.Show();
+        Call(pet, "SetLayer", false);
+        Call(pet, "EnsureChatController");
+        var controller = (ChatController)Get(pet, "chat");
+        Call(controller, "EnsureBubble");
+        var bubble = (ChatBubbleWindow)Get(controller, "bubble");
+        var cover = new Window { Title = "Opening cover", Width = 560, Height = 400, ShowInTaskbar = false };
+        cover.Show();
+        OwnedWindowLayers.ActivateOwned(cover);
+        var foreground = GetForegroundWindow();
+        const string message = "今天过得怎么样？";
+        typeof(ChatController).GetField("opening", Flags).SetValue(controller, message);
+        bubble.DisplayOpening(message, delegate { });
+        OwnedWindowLayers.SyncChildren(pet, false);
+        CheckGroup(pet, cover, false);
+        Require(GetForegroundWindow() == foreground && !bubble.IsActive, "Do not interrupt on arrival");
+        var body = (TextBox)Get(bubble, "reply");
+        for (int i = 0; i < 2; ++i)
+        {
+            if (i == 0)
+            {
+                var press = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                    { RoutedEvent = Mouse.PreviewMouseDownEvent };
+                body.RaiseEvent(press);
+                Require(!press.Handled, "Click must reach text and buttons");
+            }
+            else Call(pet, "OpenSettings", true);
+            CheckRunner.Until(() => Above(bubble, cover), "Click did not bring the opening forward, pass " + i);
+            Require(!Above(pet, cover) && !NativeTop(bubble) && !NativeTop(pet), "Only the bubble comes forward");
+            Require(Get(pet, "settingsDialog") == null && (string)Get(controller, "opening") == message,
+                "Recovering an opening must not dismiss or accept it");
+            OwnedWindowLayers.ActivateOwned(cover);
+            CheckRunner.Until(() => Above(cover, bubble), "Another app must be able to cover the opening");
+            Require(bubble.IsVisible && body.Text == message, "Opening survives switching away");
+        }
+        Call(controller, "Dismiss");
+        Require(!bubble.IsVisible, "Snooze still closes the opening");
+        pet.Close(); cover.Close();
+        Console.WriteLine("PASS passive arrival, click to foreground, cover again, recover via pet and snooze");
     }
     static void CheckActionCue()
     {

@@ -78,6 +78,9 @@ internal sealed partial class PetWindow
         CancelIdleAnimation();
         singleClick.Stop();
         if (!fromClick) clickGesture.Cancel();
+        // The pet is still reachable when the whole invitation is covered.
+        // Explicit timer commands continue to open settings directly.
+        if (fromClick && chat != null && chat.TryActivateOpening()) return;
         // Hide the conversation before restoring any alert-suspended windows.
         // Its session stays alive, but later replies must not reopen it here.
         if (chat != null) chat.Conceal();

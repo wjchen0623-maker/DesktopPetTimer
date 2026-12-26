@@ -28,7 +28,7 @@ internal sealed class ChatBubbleWindow : Window
     private int thoughtRequest = -1;
     private bool pinned;
     private Action expireOpening;
-    private bool positioning, closed;
+    private bool positioning, closed, activatingOpening;
     private DispatcherOperation placement;
     internal ChatBubbleKind Kind { get; private set; }
 
@@ -42,7 +42,11 @@ internal sealed class ChatBubbleWindow : Window
         this.expand = expand;
         this.openRoom = openRoom;
         Owner = owner;
-        OwnedWindowLayers.FollowOwner(this, delegate { return Kind != ChatBubbleKind.Input && !IsActive; });
+        OwnedWindowLayers.FollowOwner(this, delegate { return Kind != ChatBubbleKind.Input && !IsActive && !activatingOpening; });
+        PreviewMouseDown += delegate(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ChangedButton == MouseButton.Left) TryActivateOpening();
+        };
         Title = session.Character.Name + " · 气泡聊天";
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -131,6 +135,17 @@ internal sealed class ChatBubbleWindow : Window
             if (placement != null && placement.Status == DispatcherOperationStatus.Pending) placement.Abort();
             animation.Stop(); draftSave.Stop(); session.SaveDraft();
         };
+    }
+
+    internal bool TryActivateOpening()
+    {
+        if (Kind != ChatBubbleKind.Opening || !IsVisible || !IsEnabled) return false;
+        // Native activation can request a Z-order change before WPF sets IsActive.
+        // Release the passive placement constraint only for this explicit gesture.
+        activatingOpening = true;
+        try { OwnedWindowLayers.BringForward(this); }
+        finally { activatingOpening = false; }
+        return true;
     }
 
     private bool SidebarOpen { get { return sidebar != null && sidebar.Open; } }

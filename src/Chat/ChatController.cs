@@ -451,6 +451,11 @@ internal sealed class ChatController : IDisposable
         session.SaveDraft();
     }
 
+    internal bool TryActivateOpening()
+    {
+        return !disposed && opening != null && bubble != null && bubble.TryActivateOpening();
+    }
+
     internal void Conceal()
     {
         if (disposed) return;

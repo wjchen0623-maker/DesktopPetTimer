@@ -65,6 +65,14 @@ internal static class OwnedWindowLayers
         SetActiveWindow(new WindowInteropHelper(window).Handle);
     }
 
+    internal static void BringForward(Window window)
+    {
+        ActivateOwned(window);
+        // A click may have activated the popup without raising it. HWND_TOP
+        // preserves its band and SWP_NOOWNERZORDER keeps the pet in place.
+        SetWindowPos(new WindowInteropHelper(window).Handle, IntPtr.Zero, 0, 0, 0, 0, 0x213);
+    }
+
     internal static void SyncChildren(Window owner, bool raised)
     {
         // Topmost changes on a nested dialog may reorder its parent. Finish all
