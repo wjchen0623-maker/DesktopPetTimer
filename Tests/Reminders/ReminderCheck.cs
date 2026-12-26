@@ -35,6 +35,7 @@ internal static class ReminderCheck
             FairRepeats();
             QuietHours();
             ClockChanges();
+            RollbackPendingCards();
             RestartDoesNotRepeat();
             StoreRoundTrip();
             DamagedRows();
@@ -158,6 +159,58 @@ internal static class ReminderCheck
         Require(ReminderSchedule.ToUtc(new DateTime(2026,3,8,2,15,0), eastern).UtcDateTime.Hour == 7 &&
             ReminderSchedule.ToUtc(new DateTime(2026,11,1,1,15,0), eastern).UtcDateTime.Hour == 6,
             "夏令时缺口顺延，重复时段采用标准时间");
+    }
+
+    private static void RollbackPendingCards()
+    {
+        var queue = new ReminderQueue();
+        var normal = EventAt(Local(2,9,0),Local(2,11,0),ReminderLevel.AtTime);
+        var urgent = EventAt(Local(2,9,1),Local(2,11,0),ReminderLevel.AtTime);
+        urgent.Important = true;
+        var events = new List<ReminderEvent> { normal, urgent };
+        bool resumed;
+        var first = queue.Select(events,null,At(2,9,0),Zone,null,out resumed);
+        ReminderSchedule.MarkShown(normal,first,At(2,9,0));
+        var second = queue.Select(events,first,At(2,9,1),Zone,null,out resumed);
+        Require(second.Event == urgent,"重要卡片打断普通卡");
+        ReminderSchedule.MarkShown(urgent,second,At(2,9,1));
+        ReminderSchedule.Acknowledge(urgent,At(2,9,1));
+        var earlier = At(2,8,55);
+        var early = queue.Select(events,null,earlier,Zone,null,out resumed);
+        Console.WriteLine("回拨至 08:55，09:00 卡片提前恢复=" + (early != null) +
+            "，待处理数=" + queue.Pending(events,earlier,Zone,null).Count);
+        Require(early == null && !queue.Pending(events,earlier,Zone,null).Any() &&
+            queue.Select(events,null,earlier,Zone,null,out resumed,normal) == null,"回拨后不得提前恢复被打断的卡片");
+        events = events.Select(e => RoundTrip(e)).ToList();
+        queue = new ReminderQueue();
+        Require(!queue.Pending(events,earlier,Zone,null).Any(),"重读进度后也不提前展示");
+        var later = At(2,9,2);
+        Require(queue.Select(events,null,later,Zone,null,out resumed) == null &&
+            queue.Pending(events,later,Zone,null).Single().Event.Id == normal.Id,"再次越过仅恢复未回应卡的收纳入口");
+
+        ReminderSchedule.Snooze(events[0],later,10);
+        var snooze = queue.Select(events,null,At(2,9,25),Zone,null,out resumed);
+        Require(snooze.Kind == ReminderOccurrenceKind.Snooze && snooze.Due == At(2,9,12),"唤醒后补稍后提醒");
+        ReminderSchedule.MarkShown(events[0],snooze,At(2,9,25));
+        Require(queue.Select(events,snooze,At(2,9,10),Zone,null,out resumed) == null &&
+            queue.Pending(events,At(2,9,12),Zone,null).Count == 1,"回拨到稍后时刻前暂时隐藏卡片");
+        ReminderSchedule.Acknowledge(events[0],At(2,9,13));
+        events = events.Select(e => RoundTrip(e)).ToList();
+        Require(!queue.Pending(events,At(2,9,25),Zone,null).Any(),"稍后收到并重新读取后不再补发");
+
+        var ask = EventAt(Local(2,9,0),Local(2,10,0),ReminderLevel.RepeatWithAsk);
+        ReminderSchedule.Acknowledge(ask,At(2,9,5));
+        events = new List<ReminderEvent> { ask };
+        var wake = At(2,10,30);
+        var card = queue.Select(events,null,wake,Zone,null,out resumed);
+        Require(card.Kind == ReminderOccurrenceKind.Ask,"收到后醒来仍补结束询问");
+        ReminderSchedule.MarkShown(ask,card,wake);
+        var beforeEnd = At(2,9,59);
+        Require(queue.Select(events,card,beforeEnd,Zone,null,out resumed) == null &&
+            !queue.Pending(events,beforeEnd,Zone,null).Any(),"回拨到结束前撤下补发的结束询问");
+        Require(!queue.Pending(events,At(2,10,0),Zone,null).Any() &&
+            queue.Select(events,null,wake,Zone,null,out resumed) == null,"回拨后不重开旧询问的一分钟回应窗口");
+        Console.WriteLine("PASS 回拨隐藏未来卡片，再次前进未回应项仅收纳，已收到项和结束询问均不重弹");
     }
 
     private static void QuietHours()

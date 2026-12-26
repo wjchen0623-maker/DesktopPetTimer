@@ -16,12 +16,21 @@ internal sealed class ReminderQueue
     internal bool KeepTerminal(ReminderEvent evt, DateTimeOffset now)
     {
         DateTimeOffset until;
-        return evt.PendingCard.HasValue && terminal.TryGetValue(evt, out until) && now < until;
+        // 回拨到实际补发之前时，原来的一分钟回应窗口也不能提前生效。
+        return evt.PendingCard.HasValue && terminal.TryGetValue(evt, out until) &&
+            now >= until - ResponseWindow && now < until;
+    }
+
+    private static long SavedSlot(ReminderEvent evt)
+    {
+        return evt.PendingCard == ReminderOccurrenceKind.Ask ? evt.LastAskUtcTicks : evt.LastFiredUtcTicks;
     }
 
     private bool Available(ReminderEvent evt, DateTimeOffset now, TimeZoneInfo zone, ReminderQuietHours quiet)
     {
-        return evt.PendingCard.HasValue && evt.Status == ReminderStatus.Pending && evt.SnoozeUntilUtcTicks == 0 &&
+        // 校时回拨可能让已展示的提醒点重新位于未来。保留消费进度，只隐藏卡片。
+        return evt.PendingCard.HasValue && SavedSlot(evt) <= now.UtcTicks &&
+            evt.Status == ReminderStatus.Pending && evt.SnoozeUntilUtcTicks == 0 &&
             (!evt.Muted || evt.PendingCard == ReminderOccurrenceKind.Ask) &&
             (evt.Important || quiet == null || !quiet.Contains(now, zone)) &&
             (evt.IsCurrent(now, zone) || KeepTerminal(evt, now));
@@ -30,7 +39,7 @@ internal sealed class ReminderQueue
     private static ReminderOccurrence Saved(ReminderEvent evt, DateTimeOffset now, TimeZoneInfo zone)
     {
         bool ask = evt.PendingCard == ReminderOccurrenceKind.Ask;
-        long slot = ask ? evt.LastAskUtcTicks : evt.LastFiredUtcTicks;
+        long slot = SavedSlot(evt);
         return ReminderSchedule.Build(evt, evt.PendingCard.Value, new DateTimeOffset(slot, TimeSpan.Zero),
             ask ? 0 : slot, ask ? slot : 0, now, zone);
     }
