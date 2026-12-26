@@ -35,6 +35,7 @@ internal static class ChatCheck
         try
         {
             TestStorage();
+            Await(TestModelSources());
             Await(TestHttp());
             Await(TestSession());
             Await(TestConversations());
@@ -70,6 +71,7 @@ internal static class ChatCheck
             Await(TestFolderSync());
             Await(Task.Run((Action)TestWebDav));
             TestProactiveChat();
+            TestModelSourceUi();
             TestUi();
             TestCharacterChatUi();
             TestUnconfiguredEntry();
@@ -128,47 +130,67 @@ internal static class ChatCheck
         var server = new TcpListener(IPAddress.Loopback, 0);
         server.Start();
         int port = ((IPEndPoint)server.LocalEndpoint).Port;
-        string received = null;
+        var received = new string[3];
         Task serve = Task.Run(async delegate
         {
-            using (TcpClient socket = await server.AcceptTcpClientAsync())
-            using (NetworkStream stream = socket.GetStream())
+            for (int request = 0; request < received.Length; request++)
             {
-                var headerBytes = new List<byte>();
-                var one = new byte[1];
-                while (true)
+                using (TcpClient socket = await server.AcceptTcpClientAsync())
+                using (NetworkStream stream = socket.GetStream())
                 {
-                    if (await stream.ReadAsync(one, 0, 1) == 0) throw new IOException("Unexpected EOF");
-                    headerBytes.Add(one[0]);
-                    int count = headerBytes.Count;
-                    if (count >= 4 && headerBytes[count - 4] == 13 && headerBytes[count - 3] == 10 && headerBytes[count - 2] == 13 && headerBytes[count - 1] == 10) break;
+                    var headerBytes = new List<byte>();
+                    var one = new byte[1];
+                    while (true)
+                    {
+                        if (await stream.ReadAsync(one, 0, 1) == 0) throw new IOException("Unexpected EOF");
+                        headerBytes.Add(one[0]);
+                        int count = headerBytes.Count;
+                        if (count >= 4 && headerBytes[count - 4] == 13 && headerBytes[count - 3] == 10 && headerBytes[count - 2] == 13 && headerBytes[count - 1] == 10) break;
+                    }
+                    string headers = Encoding.ASCII.GetString(headerBytes.ToArray());
+                    string lengthHeader = headers.Split(new[] { "\r\n" }, StringSplitOptions.None).FirstOrDefault(line => line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase));
+                    var body = new byte[lengthHeader == null ? 0 : int.Parse(lengthHeader.Split(':')[1])];
+                    for (int read = 0; read < body.Length; )
+                    {
+                        int bytes = await stream.ReadAsync(body, read, body.Length - read);
+                        if (bytes == 0) throw new IOException("Unexpected EOF");
+                        read += bytes;
+                    }
+                    received[request] = headers + Encoding.UTF8.GetString(body);
+                    string status = request == 0 ? "200 OK" : "302 Found\r\nLocation: http://127.0.0.1:" + port + "/unexpected-redirect";
+                    byte[] result = request == 0 ? Encoding.UTF8.GetBytes("{\"choices\":[{\"message\":{\"content\":\"搭档，连接成功。\"}}]}") : new byte[0];
+                    byte[] responseHeader = Encoding.ASCII.GetBytes("HTTP/1.1 " + status + "\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: " + result.Length + "\r\nConnection: close\r\n\r\n");
+                    await stream.WriteAsync(responseHeader, 0, responseHeader.Length);
+                    await stream.WriteAsync(result, 0, result.Length);
                 }
-                string headers = Encoding.ASCII.GetString(headerBytes.ToArray());
-                int length = int.Parse(headers.Split(new[] { "\r\n" }, StringSplitOptions.None).First(line => line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase)).Split(':')[1]);
-                byte[] body = new byte[length];
-                for (int read = 0; read < length; ) read += await stream.ReadAsync(body, read, length - read);
-                received = headers + Encoding.UTF8.GetString(body);
-                byte[] result = Encoding.UTF8.GetBytes("{\"choices\":[{\"message\":{\"content\":\"搭档，连接成功。\"}}]}");
-                byte[] responseHeader = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: " + result.Length + "\r\nConnection: close\r\n\r\n");
-                await stream.WriteAsync(responseHeader, 0, responseHeader.Length);
-                await stream.WriteAsync(result, 0, result.Length);
             }
         });
         try
         {
-            using (var client = new ChatModelClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false }))
+            using (var client = new ChatModelClient())
             {
-                var settings = Config(); settings.ServiceUrl = "http://127.0.0.1:" + port + "/v1";
+                var settings = Config();
+                settings.UseLocalModel = true;
+                settings.LocalModel = new ChatLocalModelSettings { ServiceUrl = "http://127.0.0.1:" + port + "/v1", Model = "offline-fixture" };
                 using (var cancellation = new CancellationTokenSource(5000))
                 {
                     var history = new[] { new ChatTurn { User = "昨天的话题", Assistant = "明天继续", TimeUtc = "2026-11-21T09:00:00Z" } };
                     var messages = ChatContext.Build(settings, history, "你好", new DateTimeOffset(2026, 11, 22, 9, 0, 0, TimeSpan.Zero), TimeZoneInfo.Utc);
                     string reply = await client.ReplyAsync(settings, messages, cancellation.Token);
                     Require(reply == "搭档，连接成功。", "Real loopback HTTP response");
+                    try { await client.ModelsAsync(settings, cancellation.Token); throw new Exception("Model-list redirect was accepted"); }
+                    catch (ChatException error) { Require(error.Message.Contains("302"), "The local model-list client rejects redirects"); }
+                    try { await client.ReplyStreamingAsync(settings, messages, null, cancellation.Token); throw new Exception("Streaming redirect was accepted"); }
+                    catch (ChatException error) { Require(error.Message.Contains("302"), "The local streaming client rejects redirects"); }
                 }
                 await serve;
-                Require(received.Contains("POST /v1/chat/completions") && received.Contains("Bearer fixture-key-not-a-real-secret") && received.Contains("搭档") && received.Contains("local-fixture-model"), "HTTP route, auth and context payload");
-                Require(received.Contains("2026-11-22") && received.Contains("2026-11-21") && received.Contains("上一轮回复在昨天"), "Current and historical dates reach the actual HTTP request");
+                Require(received[0].Contains("POST /v1/chat/completions") && received[0].Contains("搭档") && received[0].Contains("offline-fixture"),
+                    "Local model receives conversation context and the selected local model name");
+                Require(received[1].Contains("GET /v1/models") && received[2].Contains("POST /v1/chat/completions") &&
+                    received.All(request => request.IndexOf("Authorization:", StringComparison.OrdinalIgnoreCase) < 0 &&
+                        !request.Contains("fixture-key-not-a-real-secret") && !request.Contains("/unexpected-redirect")),
+                    "Local reply, model list and streaming never attach third-party credentials or follow a redirect");
+                Require(received[0].Contains("2026-11-22") && received[0].Contains("2026-11-21") && received[0].Contains("上一轮回复在昨天"), "Current and historical dates reach the actual HTTP request");
             }
         }
         finally { server.Stop(); }
@@ -177,7 +199,8 @@ internal static class ChatCheck
         {
             handler.Response = "{\"data\":[{\"id\":\"model-b\"},{\"id\":\"model-a\"}]}";
             var models = await client.ModelsAsync(Config(), CancellationToken.None);
-            Require(models.Count == 2 && models[0] == "model-a" && handler.Url.EndsWith("/models"), "Model-list retrieval");
+            Require(models.Count == 2 && models[0] == "model-a" && handler.Url.EndsWith("/models") &&
+                handler.Authorization == "Bearer " + Config().ApiKey, "Third-party model-list retrieval keeps its own credential");
             handler.Status = HttpStatusCode.Unauthorized;
             try { await client.ReplyAsync(Config(), new[] { new ChatMessage("user", "test") }, CancellationToken.None); throw new Exception("Expected auth failure"); }
             catch (ChatException e) { Require(e.Message.Contains("401") && !e.Message.Contains(Config().ApiKey), "Safe auth error"); }
@@ -190,7 +213,79 @@ internal static class ChatCheck
                 catch (OperationCanceledException) { }
             }
         }
-        Console.WriteLine("PASS real loopback Chat Completions request; model list, auth/format failures and HTTP cancellation");
+        Console.WriteLine("PASS real loopback reply; model-list and SSE redirects, credential isolation, auth/format failures and HTTP cancellation");
+    }
+
+    static async Task TestModelSources()
+    {
+        string folder = Path.Combine(root, "model-sources");
+        var storage = new ChatStorage(folder);
+        storage.Write("settings.json", "{\"ServiceUrl\":\"http://localhost:12345/v1\",\"Model\":\"legacy-local\",\"TimeoutSeconds\":82,\"StreamReplies\":true}");
+        var legacy = storage.LoadSettings();
+        Require(legacy.UseLocalModel && legacy.ActiveModel == "legacy-local" && legacy.ActiveTimeout == 82 && legacy.ActiveStreaming &&
+            legacy.Endpoint(false).Host == "localhost" && legacy.ApiKey == "", "Legacy keyless loopback settings migrate to the local source");
+        var remote = Config();
+        storage.SaveSettings(remote);
+        var retained = storage.LoadSettings();
+        Require(!retained.UseLocalModel && retained.ActiveModel == remote.Model && retained.ApiKey == remote.ApiKey,
+            "Legacy authenticated loopback remains usable with the third-party profile");
+        remote.ServiceUrl = "https://provider.example/v1";
+        storage.SaveSettings(remote);
+        retained = storage.LoadSettings();
+        Require(!retained.UseLocalModel && retained.Endpoint(false).Host == "provider.example" && retained.ApiKey == remote.ApiKey,
+            "Legacy HTTPS configuration keeps the original source and credential");
+
+        var local = retained.Snapshot();
+        local.LocalModel = legacy.LocalModel;
+        local.UseLocalModel = true;
+        var fake = new ControlledModel();
+        var role = new ChatCharacter("model-check", "合成角色");
+        using (var session = new ChatSession(role.OpenStorage(folder), fake, character: role, sharedStorage: storage))
+        {
+            Task old = session.SendAsync("切换前未完成的消息");
+            Require(session.Busy && fake.Calls.Count == 1, "Third-party request pending before switching");
+            session.SaveSettings(local);
+            await old;
+            fake.Calls[0].SetResult("应被忽略的旧来源回复");
+            Require(session.State == ChatState.Cancelled && session.Draft == "切换前未完成的消息" && session.History.Count == 0,
+                "Switch cancels the pending request and preserves its draft, ignoring the late result");
+            Task next = session.SendAsync("本机模型收到的消息");
+            Require(fake.Calls.Count == 2 && fake.Connections[1].UseLocalModel && fake.Connections[1].ApiKey == "",
+                "Next request exclusively uses the selected local configuration");
+            fake.Calls[1].SetResult("本机回复");
+            await next;
+            Require(session.History.Single().Assistant == "本机回复", "Only the new source's reply is committed to the conversation");
+        }
+        var other = new ChatCharacter("other-model-check", "合成角色乙");
+        using (var restarted = new ChatSession(other.OpenStorage(folder), new ControlledModel(), character: other, sharedStorage: storage))
+        {
+            Require(restarted.Settings.UseLocalModel && restarted.Settings.ActiveModel == "legacy-local" && restarted.History.Count == 0,
+                "Source persists across restart and roles share configuration without sharing history");
+            var switched = restarted.Settings.Snapshot(); switched.UseLocalModel = false;
+            restarted.SaveSettings(switched);
+            Require(restarted.Settings.ApiKey == remote.ApiKey && restarted.Settings.ServiceUrl == remote.ServiceUrl &&
+                restarted.Settings.LocalModel.TimeoutSeconds == 82 && restarted.Settings.LocalModel.StreamReplies,
+                "Switching back restores credentials and preserves the independent local request preferences");
+        }
+        Require(!File.ReadAllText(Path.Combine(folder, "settings.json")).Contains(remote.ApiKey), "No plaintext credential in the two-source file");
+        using (var handler = new FixtureHandler())
+        using (var client = new ChatModelClient(handler))
+        {
+            local.LocalModel.ServiceUrl = "https://provider.example/v1";
+            try { await client.ModelsAsync(local, CancellationToken.None); throw new Exception("Local source accepted a remote address"); }
+            catch (ChatException) { Require(handler.Url == null, "Local source rejects remote addresses before transmission"); }
+            local.LocalModel.ServiceUrl = "http://[::1]:12345/v1";
+            handler.Status = HttpStatusCode.ServiceUnavailable;
+            try { await client.ReplyAsync(local, new[] { new ChatMessage("user", "test") }, CancellationToken.None); throw new Exception("Expected local failure"); }
+            catch (ChatException error)
+            {
+                Uri request;
+                Require(handler.Requests == 1 && Uri.TryCreate(handler.Url, UriKind.Absolute, out request) &&
+                    request.HostNameType == UriHostNameType.IPv6 && request.IsLoopback && request.Port == 12345 && handler.Authorization == null,
+                    "Local failure never contacts the third-party source and omits authorization: " + error.Message);
+            }
+        }
+        Console.WriteLine("PASS two model profiles, legacy migration, role isolation and restart, cancellation, local-only requests and no fallback");
     }
 
     static async Task TestSession()
@@ -228,6 +323,64 @@ internal static class ChatCheck
         Require(ChatContext.Build(noMemory, huge, "current", DateTimeOffset.UtcNow, TimeZoneInfo.Local).Count == 2, "Zero-history setting");
         session.Dispose();
         Console.WriteLine("PASS state transitions, duplicate prevention, cancel/late-reply race, retry, persona/history assembly and context budget");
+    }
+
+    static void TestModelSourceUi()
+    {
+        var storage = new ChatStorage(Path.Combine(root, "model-source-ui"));
+        var config = Config(); config.ServiceUrl = "https://provider.example/v1";
+        storage.SaveSettings(config);
+        using (var model = new ControlledModel { PendingModels = new TaskCompletionSource<IList<string>>() })
+        using (var session = new ChatSession(storage, new ControlledModel()))
+        {
+            var window = new ChatSettingsWindow(session, model);
+            window.Show(); Pump(25);
+            try
+            {
+                var source = (ComboBox)Get(window, "modelSource");
+                var address = (TextBox)Get(window, "address");
+                var name = (TextBox)Get(window, "modelName");
+                var key = (PasswordBox)Get(window, "key");
+                var timeout = (TextBox)Get(window, "timeout");
+                var stream = (CheckBox)Get(window, "streamReplies");
+                var models = (ComboBox)Get(window, "availableModels");
+                var scroll = LogicalDescendants(window).OfType<ScrollViewer>().Single(view => Equals(view.Tag, ChatSettingsPage.Connection));
+                Require(key.IsVisible && source.SelectedIndex == 0 && scroll.ScrollableHeight == 0, "Default third-party layout fits the model settings page");
+                address.Text = "https://provider.example/edited";
+                ClickButton(window, "获取模型列表"); Pump(15);
+                source.SelectedIndex = 1; Pump(25);
+                model.PendingModels.SetResult(new[] { "outdated-cloud-model" }); Pump(25);
+                Require(!key.IsVisible && key.Password == "" && address.Text == "" && !models.IsVisible && scroll.ScrollableHeight == 0,
+                    "Local layout fits without showing remote key or an obsolete model-list result");
+                window.Height = 544;
+                models.Visibility = Visibility.Visible;
+                var status = (TextBlock)Get(window, "status");
+                status.Text = "已获取模型，请从列表中选择。";
+                Pump(25);
+                Require(scroll.ScrollableHeight == 0 && !key.IsVisible, "Local layout fits the model list and status at compact height");
+                window.Height = 570;
+                models.Visibility = Visibility.Collapsed;
+                address.Text = "https://provider.example/v1";
+                ClickButton(window, "保存设置"); Pump(15);
+                Require(window.IsVisible && status.Text.Contains("回环"), "Local mode refuses a remote endpoint in the editor");
+                address.Text = "http://127.0.0.1:12345/v1";
+                name.Text = "offline-ui";
+                timeout.Text = "78";
+                stream.IsChecked = true;
+                source.SelectedIndex = 0; Pump(25);
+                Require(key.IsVisible && key.Password == config.ApiKey && address.Text.EndsWith("/edited") && timeout.Text == "60" && stream.IsChecked == false,
+                    "Third-party editor restores its own unsaved edits and preferences");
+                source.SelectedIndex = 1; Pump(25);
+                Require(name.Text == "offline-ui" && timeout.Text == "78" && stream.IsChecked == true, "Local editor preserves its own unsaved preferences");
+                ClickButton(window, "保存设置"); Pump(25);
+                var reopened = storage.LoadSettings();
+                Require(window.Saved && !window.IsVisible && reopened.UseLocalModel && reopened.ActiveModel == "offline-ui" &&
+                    reopened.ServiceUrl.EndsWith("/edited") && reopened.ThirdPartyApiKey == config.ApiKey,
+                    "Editor saves both profiles and restores the selected source");
+            }
+            finally { if (window.IsVisible) window.Close(); }
+        }
+        Console.WriteLine("PASS model settings UI source switch, isolated edits, invalid address, stale model list and saved selection");
     }
 
     static async Task TestConversations()
@@ -2394,17 +2547,22 @@ internal static class ChatCheck
     {
         internal readonly List<TaskCompletionSource<string>> Calls = new List<TaskCompletionSource<string>>();
         internal readonly List<IList<ChatMessage>> Messages = new List<IList<ChatMessage>>();
+        internal readonly List<ChatSettings> Connections = new List<ChatSettings>();
+        internal TaskCompletionSource<IList<string>> PendingModels;
         public Task<string> ReplyAsync(ChatSettings settings, IList<ChatMessage> messages, CancellationToken cancellation)
-        { var task = new TaskCompletionSource<string>(); Calls.Add(task); Messages.Add(messages); return task.Task; }
-        public Task<IList<string>> ModelsAsync(ChatSettings settings, CancellationToken cancellation) { return Task.FromResult<IList<string>>(new[] { "fixture-model" }); }
+        { var task = new TaskCompletionSource<string>(); Calls.Add(task); Messages.Add(messages); Connections.Add(settings); return task.Task; }
+        public Task<IList<string>> ModelsAsync(ChatSettings settings, CancellationToken cancellation)
+        { return PendingModels == null ? Task.FromResult<IList<string>>(new[] { "fixture-model" }) : PendingModels.Task; }
         public void Dispose() { }
     }
     sealed class FixtureHandler : HttpMessageHandler
     {
-        internal string Response, Url; internal bool Delay; internal HttpStatusCode Status = HttpStatusCode.OK;
+        internal string Response, Url, Authorization; internal int Requests; internal bool Delay; internal HttpStatusCode Status = HttpStatusCode.OK;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
         {
             Url = request.RequestUri.AbsoluteUri;
+            Authorization = request.Headers.Authorization == null ? null : request.Headers.Authorization.ToString();
+            Requests++;
             if (Delay) await Task.Delay(10000, cancellation);
             return new HttpResponseMessage(Status) { Content = new StringContent(Response ?? "{}") };
         }

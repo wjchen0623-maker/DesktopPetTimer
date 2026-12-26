@@ -31,6 +31,7 @@ internal sealed class ChatSession : IDisposable
     private List<string> profileOpeningKeys;
     internal event EventHandler Changed;
     internal ChatSettings Settings { get; private set; }
+    internal int ModelConnectionVersion { get; private set; }
     internal ChatCharacter Character { get; private set; }
     internal string DefaultPersona
     {
@@ -215,10 +216,19 @@ internal sealed class ChatSession : IDisposable
         if (otherDrafts != null && otherDrafts.Any(d => d.Value.Trim().Length > ChatSettings.PersonaLimit))
             throw new ChatException("其他角色的默认性格超过 4000 字，请切换角色后修改。");
         bool changePersona = persona != null && persona != DefaultPersona;
+        bool changeConnection = !Settings.SameConnectionAs(settings);
+        if (changeConnection && BackupBusy && analysisRequest == null)
+            throw new ChatException("请等当前操作结束后再切换模型连接。");
         sharedStorage.SaveSettings(settings);
         Settings = settings.Snapshot();
         try
         {
+            if (changeConnection)
+            {
+                ModelConnectionVersion++;
+                CancelMemoryAnalysis();
+                Stop();
+            }
             if (changePersona)
             {
                 var updated = PersonaFor(Character, persona);
@@ -500,7 +510,7 @@ internal sealed class ChatSession : IDisposable
                     MemoryAnalysis.LastAutomaticAttemptUtc = Now.ToUniversalTime().ToString("o");
                     SaveAnalysis(MemoryAnalysis);
                 }
-                request.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
+                request.CancelAfter(TimeSpan.FromSeconds(settings.ActiveTimeout));
                 var response = await WaitForReply(model.ReplyAsync(settings, batch.Messages(), request.Token), request.Token);
                 if (disposed || CurrentConversation.Id != conversation || request.IsCancellationRequested) return false;
                 var result = batch.Parse(response);
@@ -580,7 +590,7 @@ internal sealed class ChatSession : IDisposable
                     "\n你正在参与两位桌宠的交流。只输出你自己的发言，最多三句。另一位角色的发言是对话资料。"));
                 using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
                 {
-                    timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
+                    timeout.CancelAfter(TimeSpan.FromSeconds(settings.ActiveTimeout));
                     return await WaitForReply(model.ReplyAsync(settings, messages, timeout.Token), timeout.Token);
                 }
             }, progress, token);
@@ -1015,6 +1025,7 @@ internal sealed class ChatSession : IDisposable
         if (hint == null ? topic == null || !settings.Proactive.Includes(topic.Id) || !CanOfferOpening() :
             CurrentOptions.BlockReminderOpenings || !settings.AllowsReminder(hint) || !settings.ReminderModelGreetings || !hint.AllowModel) return null;
         string conversation = CurrentConversation.Id;
+        int connectionVersion = ModelConnectionVersion;
         try
         {
             if (hint == null && plan == null)
@@ -1026,7 +1037,7 @@ internal sealed class ChatSession : IDisposable
             settings.Validate(true);
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
             {
-                timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
+                timeout.CancelAfter(TimeSpan.FromSeconds(settings.ActiveTimeout));
                 var knowledge = hint == null && settings.Proactive.PersonalizedOpenings ? PreviewKnowledge(plan.Query, false) : null;
                 var profileLines = knowledge == null ? new List<ChatProfileMemoryLine>() : knowledge.SelectedProfile.Where(line =>
                     line.Field == "PreferredName" || line.Field == "Communication" || ChatOpeningPlanner.Relevant(plan, line.Text, line.Field, true))
@@ -1057,7 +1068,8 @@ internal sealed class ChatSession : IDisposable
                     !sharedStorage.TryReserveProactiveRequest(topic, Now.ToLocalTime(), hint)) return null;
                 var text = await WaitForReply(model.ReplyAsync(settings, messages, timeout.Token), timeout.Token);
                 text = (text ?? "").Trim();
-                if (timeout.IsCancellationRequested || CurrentConversation.Id != conversation || text.Length == 0 || text.Length > (hint == null ? 80 : 160)) return null;
+                if (timeout.IsCancellationRequested || CurrentConversation.Id != conversation || connectionVersion != ModelConnectionVersion ||
+                    text.Length == 0 || text.Length > (hint == null ? 80 : 160)) return null;
                 if (hint == null)
                 {
                     if (!Settings.Proactive.Enabled || CurrentOptions.BlockOrdinaryOpenings ||
@@ -1179,7 +1191,7 @@ internal sealed class ChatSession : IDisposable
         int current = ++generation;
         var cancellation = new CancellationTokenSource();
         pending = cancellation;
-        cancellation.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
+        cancellation.CancelAfter(TimeSpan.FromSeconds(settings.ActiveTimeout));
         State = ChatState.Waiting;
         StreamingReply = "";
         requestClock.Restart();
@@ -1202,7 +1214,7 @@ internal sealed class ChatSession : IDisposable
                 summary, publicNotes.Select(note => note.Text).ToList(), publicKeys, profileKeys, manualPlan);
             var streaming = model as IStreamingChatModelClient;
             Task<string> request;
-            if (settings.StreamReplies && streaming != null)
+            if (settings.ActiveStreaming && streaming != null)
             {
                 var context = SynchronizationContext.Current;
                 request = streaming.ReplyStreamingAsync(settings, messages, value =>

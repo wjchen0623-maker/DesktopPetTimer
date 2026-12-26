@@ -22,13 +22,18 @@ internal interface IStreamingChatModelClient : IChatModelClient
 
 internal sealed class ChatModelClient : IStreamingChatModelClient
 {
-    private readonly HttpClient client;
+    private readonly HttpClient client, localClient;
     internal int? LastPromptTokens { get; private set; }
-    internal ChatModelClient() : this(new HttpClientHandler { AllowAutoRedirect = false }) { }
+    internal ChatModelClient() : this(new HttpClientHandler { AllowAutoRedirect = false })
+    { localClient = CreateClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false }); }
+
     internal ChatModelClient(HttpMessageHandler handler)
     {
-        client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 1024 * 1024 };
+        client = localClient = CreateClient(handler);
     }
+
+    private static HttpClient CreateClient(HttpMessageHandler handler)
+    { return new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 1024 * 1024 }; }
 
     public async Task<string> ReplyAsync(ChatSettings settings, IList<ChatMessage> messages, CancellationToken cancellation)
     {
@@ -36,8 +41,8 @@ internal sealed class ChatModelClient : IStreamingChatModelClient
         settings.Validate(true);
         using (var request = Request(settings, false))
         {
-            request.Content = new StringContent(ChatStorage.Json().Serialize(new { model = settings.Model.Trim(), messages = messages, stream = false }), Encoding.UTF8, "application/json");
-            var data = await SendAsync(request, cancellation).ConfigureAwait(false);
+            request.Content = new StringContent(ChatStorage.Json().Serialize(new { model = settings.ActiveModel.Trim(), messages = messages, stream = false }), Encoding.UTF8, "application/json");
+            var data = await SendAsync(settings, request, cancellation).ConfigureAwait(false);
             object usage, tokens;
             int count;
             if (data.TryGetValue("usage", out usage) && usage is Dictionary<string, object> &&
@@ -67,7 +72,7 @@ internal sealed class ChatModelClient : IStreamingChatModelClient
     {
         using (var request = Request(settings, true))
         {
-            var data = await SendAsync(request, cancellation).ConfigureAwait(false);
+            var data = await SendAsync(settings, request, cancellation).ConfigureAwait(false);
             object models;
             if (!data.TryGetValue("data", out models) || !(models is object[])) throw new ChatException("接口未提供可识别的模型列表，可以手动填写模型名称。");
             return ((object[])models).OfType<Dictionary<string, object>>().Where(m => m.ContainsKey("id") && m["id"] is string)
@@ -82,8 +87,8 @@ internal sealed class ChatModelClient : IStreamingChatModelClient
         using (var request = Request(settings, false))
         {
             request.Headers.Accept.Clear(); request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
-            request.Content = new StringContent(ChatStorage.Json().Serialize(new { model = settings.Model.Trim(), messages = messages, stream = true }), Encoding.UTF8, "application/json");
-            using (var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation).ConfigureAwait(false))
+            request.Content = new StringContent(ChatStorage.Json().Serialize(new { model = settings.ActiveModel.Trim(), messages = messages, stream = true }), Encoding.UTF8, "application/json");
+            using (var response = await ClientFor(settings).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation).ConfigureAwait(false))
             {
                 if (!response.IsSuccessStatusCode) throw new ChatException("流式请求失败（HTTP " + (int)response.StatusCode + "），请检查接口或关闭流式回复。");
                 using (cancellation.Register(response.Dispose))
@@ -129,11 +134,13 @@ internal sealed class ChatModelClient : IStreamingChatModelClient
         return request;
     }
 
-    private async Task<Dictionary<string, object>> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
+    private HttpClient ClientFor(ChatSettings settings) { return settings.UseLocalModel ? localClient : client; }
+
+    private async Task<Dictionary<string, object>> SendAsync(ChatSettings settings, HttpRequestMessage request, CancellationToken cancellation)
     {
         try
         {
-            using (var response = await client.SendAsync(request, cancellation).ConfigureAwait(false))
+            using (var response = await ClientFor(settings).SendAsync(request, cancellation).ConfigureAwait(false))
             {
                 if (!response.IsSuccessStatusCode)
                 {
@@ -155,10 +162,18 @@ internal sealed class ChatModelClient : IStreamingChatModelClient
                 return parsed;
             }
         }
-        catch (HttpRequestException) { throw new ChatException("连接模型服务失败，请检查接口地址、网络或代理设置。", "连接不上模型"); }
+        catch (HttpRequestException)
+        {
+            throw new ChatException(settings.UseLocalModel ? "连接不上本机模型服务，请确认推理程序已启动、模型已加载且回环地址正确。" :
+                "连接模型服务失败，请检查接口地址、网络或代理设置。", "连接不上模型");
+        }
         catch (ArgumentException) { throw new ChatException("接口返回了无法识别的数据，请确认地址指向对话 API。", "回复格式有误"); }
         catch (InvalidOperationException) { throw new ChatException("接口配置或返回格式有误，请检查后重试。", "回复格式有误"); }
     }
 
-    public void Dispose() { client.Dispose(); }
+    public void Dispose()
+    {
+        client.Dispose();
+        if (localClient != client) localClient.Dispose();
+    }
 }

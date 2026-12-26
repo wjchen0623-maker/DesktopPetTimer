@@ -3,9 +3,21 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Web.Script.Serialization;
+
+internal sealed class ChatLocalModelSettings
+{
+    public string ServiceUrl { get; set; }
+    public string Model { get; set; }
+    public int TimeoutSeconds { get; set; }
+    public bool StreamReplies { get; set; }
+
+    public ChatLocalModelSettings() { ServiceUrl = Model = ""; TimeoutSeconds = 60; }
+    internal ChatLocalModelSettings Snapshot() { return (ChatLocalModelSettings)MemberwiseClone(); }
+}
 
 internal sealed class ChatSettings
 {
@@ -13,6 +25,7 @@ internal sealed class ChatSettings
     internal const int PersonaLimit = 4000;
     internal const string LegacyDefaultPersona = "你是桌宠甜梦。性格活泼、调皮但体贴，称呼用户为‘搭档’。日常聊天回复一至三句；用户认真求助时收起玩笑，清楚、认真地回答。";
     internal const string DefaultPersona = "你是桌宠火花（Sparxie），使用‘甜梦电波’形象。性格活泼、调皮但体贴，称呼用户为‘搭档’。日常聊天回复一至三句；用户认真求助时收起玩笑，清楚、认真地回答。";
+    // Keep the legacy flat connection fields as the third-party profile.
     public string ServiceUrl { get; set; }
     public string Model { get; set; }
     public string Persona { get; set; }
@@ -20,6 +33,8 @@ internal sealed class ChatSettings
     public int AutoHideSeconds { get; set; }
     public int TimeoutSeconds { get; set; }
     public bool StreamReplies { get; set; }
+    public bool UseLocalModel { get; set; }
+    public ChatLocalModelSettings LocalModel { get; set; }
     public bool DefaultUseUserProfile { get; set; }
     public bool FullWindow { get; set; }
     public ChatProactiveSettings Proactive { get; set; }
@@ -33,7 +48,12 @@ internal sealed class ChatSettings
         return Proactive.Enabled && (hint.Historical ? ReminderHistoryTopics : ReminderTopics);
     }
     public string ProtectedApiKey { get; set; }
-    [ScriptIgnore] public string ApiKey { get; set; }
+    [ScriptIgnore] public string ApiKey { get { return UseLocalModel ? "" : ThirdPartyApiKey; } set { ThirdPartyApiKey = value; } }
+    internal string ThirdPartyApiKey { get; set; }
+    internal string ActiveServiceUrl { get { return UseLocalModel ? LocalModel == null ? "" : LocalModel.ServiceUrl : ServiceUrl; } }
+    internal string ActiveModel { get { return UseLocalModel ? LocalModel == null ? "" : LocalModel.Model : Model; } }
+    internal int ActiveTimeout { get { return UseLocalModel ? LocalModel == null ? 60 : LocalModel.TimeoutSeconds : TimeoutSeconds; } }
+    internal bool ActiveStreaming { get { return UseLocalModel ? LocalModel != null && LocalModel.StreamReplies : StreamReplies; } }
 
     public ChatSettings()
     {
@@ -50,16 +70,34 @@ internal sealed class ChatSettings
     {
         var copy = (ChatSettings)MemberwiseClone();
         copy.Proactive = Proactive.Snapshot();
+        if (LocalModel != null) copy.LocalModel = LocalModel.Snapshot();
         return copy;
     }
 
+    internal bool SameConnectionAs(ChatSettings other)
+    {
+        return UseLocalModel == other.UseLocalModel && ActiveServiceUrl == other.ActiveServiceUrl && ActiveModel == other.ActiveModel &&
+            ApiKey == other.ApiKey && ActiveTimeout == other.ActiveTimeout && ActiveStreaming == other.ActiveStreaming;
+    }
+
+    internal static bool IsLocalAddress(Uri uri)
+    {
+        IPAddress address;
+        return string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+            IPAddress.TryParse(uri.Host.Trim('[', ']'), out address) && IPAddress.IsLoopback(address);
+    }
+
     internal Uri Endpoint(bool models)
+    { return Endpoint(ActiveServiceUrl, UseLocalModel, models); }
+
+    private static Uri Endpoint(string url, bool local, bool models)
     {
         Uri uri;
-        if (!Uri.TryCreate((ServiceUrl ?? "").Trim(), UriKind.Absolute, out uri) ||
-            (uri.Scheme != "https" && !(uri.Scheme == "http" && uri.IsLoopback)) ||
-            !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Fragment))
-            throw new ChatException("请填写有效的 HTTPS 接口地址。本地服务可使用 http://localhost 或 http://127.0.0.1。");
+        if (!Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out uri) ||
+            (uri.Scheme != "https" && !(uri.Scheme == "http" && IsLocalAddress(uri))) ||
+            !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Fragment) || local && !IsLocalAddress(uri))
+            throw new ChatException(local ? "本机模型仅支持 localhost、127.0.0.1 等回环接口地址。" :
+                "请填写有效的 HTTPS 接口地址。原有本机接口可继续使用回环 HTTP 地址。");
         var builder = new UriBuilder(uri);
         string path = builder.Path.TrimEnd('/');
         const string suffix = "/chat/completions";
@@ -77,11 +115,29 @@ internal sealed class ChatSettings
 
     internal void ValidateConnection(bool connection)
     {
-        if (connection || !string.IsNullOrWhiteSpace(ServiceUrl)) Endpoint(false);
-        if (connection && string.IsNullOrWhiteSpace(Model)) throw new ChatException("请先在聊天设置中填写或选择模型名称。");
-        if (connection && !Endpoint(false).IsLoopback && string.IsNullOrWhiteSpace(ApiKey))
+        if (connection || !string.IsNullOrWhiteSpace(ActiveServiceUrl)) Endpoint(false);
+        if (connection && string.IsNullOrWhiteSpace(ActiveModel)) throw new ChatException("请先在聊天设置中填写或选择模型名称。");
+        if (connection && !IsLocalAddress(Endpoint(false)) && string.IsNullOrWhiteSpace(ApiKey))
             throw new ChatException("请先在聊天设置中填写 API Key。");
-        if (TimeoutSeconds < 10 || TimeoutSeconds > 180) throw new ChatException("请求超时应为 10–180 秒。");
+        if (ActiveTimeout < 10 || ActiveTimeout > 180) throw new ChatException("请求超时应为 10–180 秒。");
+    }
+
+    internal void MigrateModelSettings()
+    {
+        if (LocalModel != null || UseLocalModel) return;
+        LocalModel = new ChatLocalModelSettings();
+        Uri address;
+        // Keep authenticated legacy endpoints working in their original slot.
+        if (!string.IsNullOrEmpty(ProtectedApiKey) || !string.IsNullOrWhiteSpace(ThirdPartyApiKey) ||
+            !Uri.TryCreate((ServiceUrl ?? "").Trim(), UriKind.Absolute, out address) || !IsLocalAddress(address)) return;
+        LocalModel.ServiceUrl = ServiceUrl;
+        LocalModel.Model = Model;
+        LocalModel.TimeoutSeconds = TimeoutSeconds;
+        LocalModel.StreamReplies = StreamReplies;
+        UseLocalModel = true;
+        ServiceUrl = Model = "";
+        TimeoutSeconds = 60;
+        StreamReplies = false;
     }
 
     internal void ValidateDialogue()
@@ -292,6 +348,9 @@ internal sealed class ChatStorage
         settings.HistoryRounds = Math.Max(0, Math.Min(20, settings.HistoryRounds));
         settings.AutoHideSeconds = Math.Max(0, Math.Min(600, settings.AutoHideSeconds));
         settings.TimeoutSeconds = Math.Max(10, Math.Min(180, settings.TimeoutSeconds));
+        if (settings.LocalModel != null)
+            settings.LocalModel.TimeoutSeconds = Math.Max(10, Math.Min(180, settings.LocalModel.TimeoutSeconds));
+        settings.MigrateModelSettings();
         settings.Proactive = (settings.Proactive ?? new ChatProactiveSettings()).Snapshot();
         try { settings.Proactive.Validate(settings.ReminderTopics || settings.ReminderHistoryTopics); }
         catch (ChatException) { settings.Proactive = new ChatProactiveSettings(); }
@@ -302,7 +361,7 @@ internal sealed class ChatStorage
     {
         settings.Validate(false);
         var stored = settings.Snapshot();
-        stored.ProtectedApiKey = ProtectLocalSecret(settings.ApiKey, entropy);
+        stored.ProtectedApiKey = ProtectLocalSecret(settings.ThirdPartyApiKey, entropy);
         Write("settings.json", Json().Serialize(stored));
     }
 

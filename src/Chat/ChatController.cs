@@ -39,6 +39,7 @@ internal sealed class ChatController : IDisposable
     private string opening, previousTopic;
     private string openingOfferId;
     private int proactiveMinutes;
+    private int modelConnectionVersion;
     private bool habitDeferred;
     internal bool? VisibleChatMode { get { return visible && !alertActive ? useFull : (bool?)null; } }
     internal bool BackupBusy { get { return session.BackupBusy; } }
@@ -58,6 +59,7 @@ internal sealed class ChatController : IDisposable
         this.selectCharacter = selectCharacter;
         this.openRoom = openRoom;
         useFull = session.Settings.FullWindow;
+        modelConnectionVersion = session.ModelConnectionVersion;
         session.Changed += OnChanged;
         pet.Closing += OnPetClosing;
         pet.LocationChanged += OnMoved;
@@ -124,6 +126,11 @@ internal sealed class ChatController : IDisposable
     private void OnChanged(object sender, EventArgs e)
     {
         if (disposed) return;
+        if (modelConnectionVersion != session.ModelConnectionVersion)
+        {
+            modelConnectionVersion = session.ModelConnectionVersion;
+            PauseProactive();
+        }
         SyncProactiveTimer();
         SyncMemoryTimer();
         SyncKnowledgeTimer();

@@ -12,8 +12,9 @@ internal sealed class ChatSettingsWindow : Window
 {
     private readonly TextBox address, modelName, persona, rounds, hideSeconds, timeout;
     private readonly PasswordBox key;
-    private readonly ComboBox mode, availableModels, openingDepth;
-    private readonly TextBlock status;
+    private readonly ComboBox mode, availableModels, openingDepth, modelSource;
+    private readonly TextBlock status, connectionHint;
+    private readonly DockPanel credentialsRow;
     private readonly ChatSettingsTabs tabs;
     private readonly Button fetch, test;
     private readonly CheckBox proactiveEnabled, defaultUseProfile, personalizedOpenings;
@@ -29,6 +30,14 @@ internal sealed class ChatSettingsWindow : Window
     internal bool Saved { get; private set; }
     private CancellationTokenSource operation;
     private bool closed;
+    private int displayedSource;
+    private readonly ConnectionDraft[] connections;
+
+    private sealed class ConnectionDraft
+    {
+        internal string Address, Model, Timeout, Key;
+        internal bool Stream;
+    }
 
     internal ChatSettingsWindow(ChatSession session, IChatModelClient modelClient)
     {
@@ -96,14 +105,24 @@ internal sealed class ChatSettingsWindow : Window
             footer.Margin = new Thickness(3, shortScreen ? 4 : 8, 3, 0);
         };
 
-        AddHeading(connection, "模型服务 · 全局");
-        address = Field("接口地址", settings.ServiceUrl);
+        var local = settings.LocalModel ?? new ChatLocalModelSettings();
+        connections = new[] {
+            new ConnectionDraft { Address = settings.ServiceUrl, Model = settings.Model, Key = settings.ThirdPartyApiKey,
+                Timeout = settings.TimeoutSeconds.ToString(), Stream = settings.StreamReplies },
+            new ConnectionDraft { Address = local.ServiceUrl, Model = local.Model, Timeout = local.TimeoutSeconds.ToString(), Stream = local.StreamReplies }
+        };
+        modelSource = new ComboBox { ItemsSource = new[] { "第三方 API", "本机模型" }, SelectedIndex = settings.UseLocalModel ? 1 : 0,
+            ToolTip = "所有角色共用选中的模型来源，保存后生效。" };
+        System.Windows.Automation.AutomationProperties.SetName(modelSource, "模型来源");
+        Row(connection, "模型来源", modelSource);
+        address = Field("接口地址", "");
         Row(connection, "接口地址", address);
-        connection.Children.Add(ChatUi.Hint("可填服务商的 /v1 地址或完整的 …/chat/completions 地址。"));
-        key = new PasswordBox { Password = settings.ApiKey ?? "", Height = 40, MaxLength = 4096 };
+        connectionHint = ChatUi.Hint("");
+        connection.Children.Add(connectionHint);
+        key = new PasswordBox { Height = 36, MaxLength = 4096 };
         System.Windows.Automation.AutomationProperties.SetName(key, "API Key");
-        Row(credentials, "API Key", key);
-        modelName = Field("模型名称", settings.Model);
+        credentialsRow = Row(credentials, "API Key", key);
+        modelName = Field("模型名称", "");
         fetch = ChatUi.Button("获取模型列表", delegate { RunConnection(false); });
         test = ChatUi.Button("测试对话", delegate { RunConnection(true); });
         Row(model, "模型名称", modelName);
@@ -112,16 +131,24 @@ internal sealed class ChatSettingsWindow : Window
         availableModels = new ComboBox { Visibility = Visibility.Collapsed, Margin = new Thickness(90, 6, 0, 0) };
         availableModels.SelectionChanged += delegate { if (availableModels.SelectedItem != null) modelName.Text = (string)availableModels.SelectedItem; };
         model.Children.Add(availableModels);
-        timeout = Field("请求超时（秒）", settings.TimeoutSeconds.ToString());
+        timeout = Field("请求超时（秒）", "");
         timeout.MaxLength = 3;
         NumberInputKeys.Step(timeout, 10, 180);
         timeout.Width = 88;
         timeout.HorizontalAlignment = HorizontalAlignment.Left;
         timeout.ToolTip = "等待模型回复的最长时间，可填 10–180 秒。";
-        streamReplies = new CheckBox { Content = "流式回复（接口需支持 SSE）", IsChecked = settings.StreamReplies };
+        streamReplies = new CheckBox { Content = "流式回复（接口需支持 SSE）" };
         Row(request, "超时（秒）", timeout, streamReplies);
-        Divider(privacy);
-        privacy.Children.Add(ChatUi.Hint("接口会收到输入、人设、近期记录及电脑时间和时区。聊天记录保存在本机，密钥由当前 Windows 用户加密保存。"));
+        Divider(privacy, compact: true);
+        privacy.Children.Add(ChatUi.Hint("接口会收到输入与授权上下文，切换后仍可携带近期内容。需隔开历史请新建独立对话。第三方密钥加密保存。"));
+        ShowConnection(modelSource.SelectedIndex);
+        modelSource.SelectionChanged += delegate
+        {
+            if (modelSource.SelectedIndex < 0 || modelSource.SelectedIndex == displayedSource) return;
+            CaptureConnection();
+            CancelConnectionCheck();
+            ShowConnection(modelSource.SelectedIndex);
+        };
 
         var reset = ChatUi.Button("恢复默认人设", delegate { persona.Text = activeSession.Character.BundledPersona; });
         AddHeading(body, "默认性格 · 当前角色", reset);
@@ -303,7 +330,7 @@ internal sealed class ChatSettingsWindow : Window
 
     private static TextBox Field(string label, string value)
     {
-        var field = ChatUi.Input(value, false, 40);
+        var field = ChatUi.Input(value, false, 36);
         System.Windows.Automation.AutomationProperties.SetName(field, label);
         return field;
     }
@@ -323,7 +350,7 @@ internal sealed class ChatSettingsWindow : Window
     internal void BindCharacter(ChatSession next, IChatModelClient client)
     {
         if (activeSession == next) return;
-        if (operation != null) operation.Cancel();
+        CancelConnectionCheck();
         if (persona.Text != activeSession.DefaultPersona) drafts[activeSession.Character] = persona.Text;
         activeSession = next;
         modelClient = client;
@@ -339,14 +366,72 @@ internal sealed class ChatSettingsWindow : Window
             string.Join("、", drafts.Keys.Select(c => c.Name));
     }
 
-    private ChatSettings ReadConnection()
+    private void CaptureConnection()
     {
-        int seconds;
-        if (!int.TryParse(timeout.Text, out seconds)) throw new ChatException("请求超时需要填写整数。");
-        var settings = new ChatSettings { ServiceUrl = address.Text.Trim(), ApiKey = key.Password.Trim(), Model = modelName.Text.Trim(),
-            TimeoutSeconds = seconds, StreamReplies = streamReplies.IsChecked == true };
-        settings.ValidateConnection(false);
+        connections[displayedSource] = new ConnectionDraft { Address = address.Text.Trim(), Model = modelName.Text.Trim(),
+            Key = displayedSource == 0 ? key.Password.Trim() : null, Timeout = timeout.Text, Stream = streamReplies.IsChecked == true };
+    }
+
+    private void ShowConnection(int source)
+    {
+        displayedSource = source;
+        var fields = connections[source];
+        availableModels.ItemsSource = null;
+        availableModels.Visibility = Visibility.Collapsed;
+        address.Text = fields.Address ?? "";
+        key.Password = fields.Key ?? "";
+        modelName.Text = fields.Model ?? "";
+        timeout.Text = fields.Timeout;
+        streamReplies.IsChecked = fields.Stream;
+        credentialsRow.Visibility = source == 0 ? Visibility.Visible : Visibility.Collapsed;
+        connectionHint.Text = source == 0 ? "可填服务商的 /v1 地址或完整的 …/chat/completions 地址。" :
+            "请填写已启动服务的回环地址，例如 http://127.0.0.1:1234/v1。";
+        status.Text = "";
+    }
+
+    private void CancelConnectionCheck()
+    {
+        var previous = operation;
+        operation = null;
+        if (previous != null) previous.Cancel();
+        fetch.IsEnabled = test.IsEnabled = true;
+    }
+
+    private ChatSettings ReadConnection(bool both = false)
+    {
+        CaptureConnection();
+        var settings = new ChatSettings { LocalModel = new ChatLocalModelSettings() };
+        if (both) ApplyConnectionDraft(settings, 1 - displayedSource, true);
+        ApplyConnectionDraft(settings, displayedSource, false);
         return settings;
+    }
+
+    private void ApplyConnectionDraft(ChatSettings settings, int source, bool other)
+    {
+        var fields = connections[source];
+        int seconds;
+        try
+        {
+            if (!int.TryParse(fields.Timeout, out seconds)) throw new ChatException("请求超时需要填写整数。");
+            settings.UseLocalModel = source == 1;
+            if (settings.UseLocalModel)
+                settings.LocalModel = new ChatLocalModelSettings { ServiceUrl = fields.Address, Model = fields.Model,
+                    TimeoutSeconds = seconds, StreamReplies = fields.Stream };
+            else
+            {
+                settings.ServiceUrl = fields.Address;
+                settings.ThirdPartyApiKey = fields.Key;
+                settings.Model = fields.Model;
+                settings.TimeoutSeconds = seconds;
+                settings.StreamReplies = fields.Stream;
+            }
+            settings.ValidateConnection(false);
+        }
+        catch (ChatException)
+        {
+            if (other) modelSource.SelectedIndex = source;
+            throw;
+        }
     }
 
     private ChatSettings Read()
@@ -354,7 +439,7 @@ internal sealed class ChatSettingsWindow : Window
         var page = ChatSettingsPage.Connection;
         try
         {
-            var settings = ReadConnection();
+            var settings = ReadConnection(true);
             page = ChatSettingsPage.Dialogue;
             int history, hide;
             if (!int.TryParse(string.IsNullOrWhiteSpace(rounds.Text) ? "0" : rounds.Text, out history) ||
@@ -394,7 +479,6 @@ internal sealed class ChatSettingsWindow : Window
     private async void RunConnection(bool conversation)
     {
         if (operation != null) return;
-        var started = activeSession;
         var cancellation = new CancellationTokenSource();
         operation = cancellation;
         fetch.IsEnabled = test.IsEnabled = false;
@@ -402,27 +486,35 @@ internal sealed class ChatSettingsWindow : Window
         try
         {
             ChatSettings settings = ReadConnection();
-            cancellation.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
+            cancellation.CancelAfter(TimeSpan.FromSeconds(settings.ActiveTimeout));
             if (conversation)
             {
                 var messages = new[] { new ChatMessage("user", "请只回复：连接成功。") };
                 var streaming = modelClient as IStreamingChatModelClient;
-                if (settings.StreamReplies && streaming != null) await streaming.ReplyStreamingAsync(settings, messages, null, cancellation.Token);
+                if (settings.ActiveStreaming && streaming != null) await streaming.ReplyStreamingAsync(settings, messages, null, cancellation.Token);
                 else await modelClient.ReplyAsync(settings, messages, cancellation.Token);
-                if (!closed && started == activeSession) status.Text = "连接成功，模型已返回回复。点击保存后即可开始聊天。";
+                if (!closed && operation == cancellation) status.Text = "连接成功，点击保存后生效。";
             }
             else
             {
                 IList<string> models = await modelClient.ModelsAsync(settings, cancellation.Token);
-                if (closed || started != activeSession) return;
+                if (closed || operation != cancellation) return;
                 availableModels.ItemsSource = models;
                 availableModels.Visibility = models.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
                 status.Text = models.Count > 0 ? "已获取模型，请从列表中选择，或手动填写名称。" : "没有获取到模型，请手动填写名称。";
             }
         }
-        catch (OperationCanceledException) { if (!closed && started == activeSession) status.Text = "请求已取消或超时，请检查接口后重试。"; }
-        catch (Exception e) { if (!closed && started == activeSession) status.Text = e is ChatException ? e.Message : "连接未能完成，请检查接口地址和密钥。"; }
-        finally { operation = null; cancellation.Dispose(); if (!closed) fetch.IsEnabled = test.IsEnabled = true; }
+        catch (OperationCanceledException) { if (!closed && operation == cancellation) status.Text = "请求已取消或超时，请检查接口后重试。"; }
+        catch (Exception e) { if (!closed && operation == cancellation) status.Text = e is ChatException ? e.Message : "连接未能完成，请检查接口设置。"; }
+        finally
+        {
+            if (operation == cancellation)
+            {
+                operation = null;
+                if (!closed) fetch.IsEnabled = test.IsEnabled = true;
+            }
+            cancellation.Dispose();
+        }
     }
 
     private void Save()
