@@ -39,6 +39,27 @@ internal static class CharacterPackCheck
         catch (Exception e) { Console.Error.WriteLine(e); app.Shutdown(); return 1; }
     }
 
+    static void CheckTimerFace(PetWindow pet, PetAppearance look)
+    {
+        var screen = (Grid)Get(pet, "screen");
+        var digits = (TextBlock)Get(pet, "digits");
+        var sample = new TextBlock { FontFamily = digits.FontFamily, FontWeight = digits.FontWeight,
+            FontSize = digits.FontSize };
+        var unconstrained = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        foreach (string reading in new[] { "00:00:00", "03:45:12", "88:58:58", "99:59:59" })
+        {
+            // Measure without clipping to the grid. A constrained text block
+            // can report a successful fit even when the last digit is hidden.
+            sample.Text = reading;
+            sample.Measure(unconstrained);
+            Require(sample.DesiredSize.Width <= screen.Width && sample.DesiredSize.Height <= screen.Height,
+                string.Format("{0} {1} needs {2}, timer face is {3} x {4}", look.Id, reading,
+                    sample.DesiredSize, screen.Width, screen.Height));
+        }
+        Console.WriteLine("Timer {0} at 100%: {1:F1} x {2:F1} DIP, font {3:F2}",
+            look.Id, screen.Width, screen.Height, digits.FontSize);
+    }
+
     static void Run()
     {
         string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"characters-test");
@@ -78,6 +99,7 @@ internal static class CharacterPackCheck
                         ReferenceEquals(((Image)Get(dialog,"preview")).Source,look.Image),"Show selected bundled pose: " + look.Id);
                     Require(File.ReadAllLines(prefs)[2] == look.Id && ReferenceEquals(lib.Find(look.Id),look),
                         "Saved selection resolves to the same bundled pose: " + look.Id);
+                    CheckTimerFace(pet, look);
                 }
             }
         });
