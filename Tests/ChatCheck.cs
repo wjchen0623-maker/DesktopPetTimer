@@ -64,6 +64,7 @@ internal static class ChatCheck
             Await(TestAutomaticKnowledgeExchange());
             Await(TestGroupAndStreaming());
             Await(TestWebOutbox());
+            Await(TestLocalOutboxStreamRetry());
             Require(ChatHistoryWindow.Matches(new ChatTurn { User = "科研项目", Assistant = "收到", TimeUtc = DateTimeOffset.Now.ToString("o") }, "科研", DateTime.Today),
                 "History search matches keyword and local day");
             Await(TestStickers());
@@ -138,25 +139,7 @@ internal static class ChatCheck
                 using (TcpClient socket = await server.AcceptTcpClientAsync())
                 using (NetworkStream stream = socket.GetStream())
                 {
-                    var headerBytes = new List<byte>();
-                    var one = new byte[1];
-                    while (true)
-                    {
-                        if (await stream.ReadAsync(one, 0, 1) == 0) throw new IOException("Unexpected EOF");
-                        headerBytes.Add(one[0]);
-                        int count = headerBytes.Count;
-                        if (count >= 4 && headerBytes[count - 4] == 13 && headerBytes[count - 3] == 10 && headerBytes[count - 2] == 13 && headerBytes[count - 1] == 10) break;
-                    }
-                    string headers = Encoding.ASCII.GetString(headerBytes.ToArray());
-                    string lengthHeader = headers.Split(new[] { "\r\n" }, StringSplitOptions.None).FirstOrDefault(line => line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase));
-                    var body = new byte[lengthHeader == null ? 0 : int.Parse(lengthHeader.Split(':')[1])];
-                    for (int read = 0; read < body.Length; )
-                    {
-                        int bytes = await stream.ReadAsync(body, read, body.Length - read);
-                        if (bytes == 0) throw new IOException("Unexpected EOF");
-                        read += bytes;
-                    }
-                    received[request] = headers + Encoding.UTF8.GetString(body);
+                    received[request] = await ReadHttpFixtureRequest(stream);
                     string status = request == 0 ? "200 OK" : "302 Found\r\nLocation: http://127.0.0.1:" + port + "/unexpected-redirect";
                     byte[] result = request == 0 ? Encoding.UTF8.GetBytes("{\"choices\":[{\"message\":{\"content\":\"搭档，连接成功。\"}}]}") : new byte[0];
                     byte[] responseHeader = Encoding.ASCII.GetBytes("HTTP/1.1 " + status + "\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: " + result.Length + "\r\nConnection: close\r\n\r\n");
@@ -214,6 +197,29 @@ internal static class ChatCheck
             }
         }
         Console.WriteLine("PASS real loopback reply; model-list and SSE redirects, credential isolation, auth/format failures and HTTP cancellation");
+    }
+
+    static async Task<string> ReadHttpFixtureRequest(NetworkStream stream)
+    {
+        var headerBytes = new List<byte>();
+        var one = new byte[1];
+        while (true)
+        {
+            if (await stream.ReadAsync(one, 0, 1) == 0) throw new IOException("Unexpected EOF");
+            headerBytes.Add(one[0]);
+            int count = headerBytes.Count;
+            if (count >= 4 && headerBytes[count - 4] == 13 && headerBytes[count - 3] == 10 && headerBytes[count - 2] == 13 && headerBytes[count - 1] == 10) break;
+        }
+        string headers = Encoding.ASCII.GetString(headerBytes.ToArray());
+        string lengthHeader = headers.Split(new[] { "\r\n" }, StringSplitOptions.None).FirstOrDefault(line => line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase));
+        var body = new byte[lengthHeader == null ? 0 : int.Parse(lengthHeader.Split(':')[1])];
+        for (int read = 0; read < body.Length; )
+        {
+            int bytes = await stream.ReadAsync(body, read, body.Length - read);
+            if (bytes == 0) throw new IOException("Unexpected EOF");
+            read += bytes;
+        }
+        return headers + Encoding.UTF8.GetString(body);
     }
 
     static async Task TestModelSources()
@@ -938,6 +944,82 @@ internal static class ChatCheck
             Require(!await session.ProcessWebMessageAsync(exchange), "Deleted web messages do not reappear from an old queue");
         }
         Console.WriteLine("PASS browser outbox, model dispatch, synchronization, stable IDs and tombstone deduplication");
+    }
+
+    static async Task TestLocalOutboxStreamRetry()
+    {
+        string folder = Path.Combine(root, "web-outbox-local-retry");
+        string exchange = Path.Combine(folder, "exchange");
+        string queue = Path.Combine(exchange, "web-outbox");
+        Directory.CreateDirectory(queue);
+        var storage = new ChatStorage(Path.Combine(folder, "chat"));
+        var local = new TcpListener(IPAddress.Loopback, 0);
+        var inactive = new TcpListener(IPAddress.Loopback, 0);
+        local.Start(); inactive.Start();
+        try
+        {
+            var settings = Config();
+            settings.ServiceUrl = "http://127.0.0.1:" + ((IPEndPoint)inactive.LocalEndpoint).Port + "/v1";
+            settings.UseLocalModel = true;
+            settings.LocalModel = new ChatLocalModelSettings { ServiceUrl = "http://127.0.0.1:" + ((IPEndPoint)local.LocalEndpoint).Port + "/v1",
+                Model = "local-stream-fixture", StreamReplies = true, TimeoutSeconds = 10 };
+            storage.SaveSettings(settings);
+            string id = Guid.NewGuid().ToString("N");
+            var queued = new ChatWebRequest { Version = 1, Id = id, CharacterId = ChatCharacter.DefaultId,
+                ConversationId = storage.DefaultBackupId(), Text = "合成网页待发消息", CreatedUtc = DateTimeOffset.UtcNow.ToString("o") };
+            File.WriteAllText(Path.Combine(queue, id + ".json"), ChatStorage.Json().Serialize(queued));
+            var received = new string[2];
+            var serving = Task.Run(async delegate
+            {
+                for (int attempt = 0; attempt < received.Length; attempt++)
+                using (var socket = await local.AcceptTcpClientAsync())
+                using (var stream = socket.GetStream())
+                {
+                    received[attempt] = await ReadHttpFixtureRequest(stream);
+                    string frames = attempt == 0 ? "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n" :
+                        "data: {\"choices\":[{\"delta\":{\"content\":\"READY\"}}]}\n\ndata: [DONE]\n\n";
+                    byte[] body = Encoding.UTF8.GetBytes(frames);
+                    byte[] header = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n");
+                    await stream.WriteAsync(header, 0, header.Length);
+                    await stream.WriteAsync(body, 0, body.Length);
+                }
+            });
+            using (var session = new ChatSession(storage, new ChatModelClient()))
+            {
+                try { await session.ProcessWebMessageAsync(exchange); throw new InvalidOperationException("An interrupted stream was accepted"); }
+                catch (ChatException) { }
+                Require(session.State == ChatState.Error && session.History.Count == 0 && storage.LoadHistory().Count == 0,
+                    "A partial response is never stored or synchronized");
+                bool copiedIntoDraft = session.HasDraft || !string.IsNullOrEmpty(storage.LoadDraft());
+                Require(!copiedIntoDraft, "A failed web request must not fill the desktop draft");
+                session.Draft = "另写的桌宠草稿";
+                session.SaveDraft();
+                await session.RetryAsync();
+                Require(session.Draft == "另写的桌宠草稿" && storage.LoadDraft() == session.Draft && session.History.Count == 0 && received[1] == null,
+                    "Retry leaves an unrelated desktop draft intact and waits to dispatch the queued web message");
+                session.Draft = "";
+                session.SaveDraft();
+                await session.RetryAsync();
+                Require(session.History.Count == 1 && session.History[0].Id == id && session.History[0].Assistant == "READY" && !session.HasDraft,
+                    "Retry keeps the queued ID and leaves the desktop draft blank");
+                await session.RetryAsync();
+                Require(storage.LoadHistory().Count == 1 && !await session.ProcessWebMessageAsync(exchange),
+                    "Reprocessing the outbox after recovery does not request or persist another response");
+                using (var snapshot = File.OpenRead(Path.Combine(exchange, ChatFolderSyncTransport.FileName)))
+                using (var archive = new ChatBackupArchive(snapshot, true, storage.CharacterId))
+                {
+                    var published = archive.ReadConversation(archive.Manifest.Conversations.Single()).Turns;
+                    Require(published.Count == 1 && published[0].Id == id && published[0].Assistant == "READY",
+                        "The sync bundle publishes only the completed reply under the original queued ID");
+                }
+            }
+            await serving;
+            Require(!local.Pending() && !inactive.Pending() && received.All(request => request.StartsWith("POST /v1/chat/completions ", StringComparison.Ordinal) &&
+                request.Contains("local-stream-fixture") && request.Contains(queued.Text) && request.IndexOf("Authorization:", StringComparison.OrdinalIgnoreCase) < 0 &&
+                !request.Contains(settings.ThirdPartyApiKey) && !request.Contains("partial")), "Both attempts stay local without secrets or an incomplete reply in the next prompt");
+        }
+        finally { local.Stop(); inactive.Stop(); }
+        Console.WriteLine("PASS interrupted local SSE outbox, private draft isolation, retry through queued ID, one persisted response and no third-party fallback");
     }
 
     static async Task TestGroupAndStreaming()

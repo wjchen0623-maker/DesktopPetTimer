@@ -26,6 +26,7 @@ internal sealed class ChatSession : IDisposable
     private bool disposed, historyNeedsSaving;
     private ChatRoleSettings roleSettings;
     private string previousRequestedTopic;
+    private string lastWebRequestId, lastWebDirectory;
     private string publicOpeningText, publicOpeningConversation;
     private List<string> publicOpeningKeys;
     private List<string> profileOpeningKeys;
@@ -177,7 +178,7 @@ internal sealed class ChatSession : IDisposable
     internal void SaveBeforeSwitch()
     {
         if (historyNeedsSaving) SaveHistory();
-        bool restore = Busy && !HasDraft;
+        bool restore = Busy && !HasDraft && lastWebRequestId == null;
         storage.SaveDraft(restore ? LastInput : Draft, CurrentConversation.Id, restore ? LastInputStickerId : DraftStickerId);
     }
 
@@ -198,6 +199,7 @@ internal sealed class ChatSession : IDisposable
         RestoreDraft(nextDraft);
         LastInput = Reply = Error = ErrorSummary = "";
         LastInputStickerId = ReplyStickerId = null;
+        lastWebRequestId = lastWebDirectory = null;
         Notice = notice;
         State = ChatState.Ready;
         Notify();
@@ -706,20 +708,26 @@ internal sealed class ChatSession : IDisposable
         }
     }
 
-    internal async Task<bool> ProcessWebMessageAsync(string directory)
+    internal Task<bool> ProcessWebMessageAsync(string directory) { return ProcessWebMessageAsync(directory, null); }
+
+    private async Task<bool> ProcessWebMessageAsync(string directory, string requestId)
     {
         if (Busy || BackupBusy || HasDraft) throw new ChatException("请先完成当前聊天并清空草稿。");
         string selected = CurrentConversation.Id;
         await SyncFolderAsync(directory);
         if (CurrentConversation.Id != selected || HasDraft || Busy) throw new ChatException("当前会话已经改变，请重新选择后处理。");
         string conversation = ChatBackupService.PortableId(CurrentConversation, storage.DefaultBackupId());
-        var request = ChatWebOutbox.Pending(directory, Character.Id, conversation, History, storage.LoadSyncState(selected, true).DeletedTurnIds).FirstOrDefault();
+        var request = ChatWebOutbox.Pending(directory, Character.Id, conversation, History, storage.LoadSyncState(selected, true).DeletedTurnIds)
+            .FirstOrDefault(item => requestId == null || item.Id == requestId);
         if (request == null) return false;
-        using (ChatWebOutbox.Lock(directory, request.Id))
+        string queuedId = request.Id;
+        using (ChatWebOutbox.Lock(directory, queuedId))
         {
             await SyncFolderAsync(directory);
-            if (CurrentConversation.Id != selected || HasDraft) throw new ChatException("当前会话已经改变，请重试。");
-            if (History.Any(turn => turn.Id == request.Id) || storage.LoadSyncState(selected, true).DeletedTurnIds.Contains(request.Id)) return false;
+            if (CurrentConversation.Id != selected || HasDraft || Busy) throw new ChatException("当前会话已经改变，请重试。");
+            request = ChatWebOutbox.Pending(directory, Character.Id, conversation, History, storage.LoadSyncState(selected, true).DeletedTurnIds)
+                .FirstOrDefault(item => item.Id == queuedId);
+            if (request == null) return false;
             if (request.Completed)
             {
                 var turn = new ChatTurn { Id = request.Id, User = request.Text, Assistant = request.Assistant,
@@ -728,13 +736,14 @@ internal sealed class ChatSession : IDisposable
                 SaveTurn(turn);
                 Reply = turn.Assistant; LastInput = turn.User; Error = ErrorSummary = "";
                 ReplyStickerId = LastInputStickerId = null;
+                lastWebRequestId = lastWebDirectory = null;
                 State = ChatState.Replied;
                 try { CollectPersonalCandidates(new[] { turn }); }
                 catch (IOException) { Notice = "回复已保存，记忆候选暂未保存。"; }
                 catch (UnauthorizedAccessException) { Notice = "回复已保存，记忆候选目录无法访问。"; }
                 Notify();
             }
-            else await SendAsync(request.Text, null, request.Id);
+            else await SendAsync(request.Text, null, request.Id, directory);
             if (State != ChatState.Replied || !History.Any(turn => turn.Id == request.Id)) throw new ChatException("网页消息尚未获得回复，可稍后重试。");
             await SyncFolderAsync(directory);
         }
@@ -833,7 +842,8 @@ internal sealed class ChatSession : IDisposable
 
     private void RestoreUnansweredInput()
     {
-        if (HasDraft) return;
+        // The outbox already persists web input and its ID for retry. Never turn it into a desktop draft.
+        if (HasDraft || lastWebRequestId != null) return;
         Draft = LastInput;
         DraftStickerId = LastInputStickerId;
     }
@@ -1124,7 +1134,34 @@ internal sealed class ChatSession : IDisposable
         catch (UnauthorizedAccessException) { Notice = "已收到回复，但记录目录无法写入。"; }
     }
 
-    internal Task RetryAsync() { return SendAsync(LastInput, LastInputStickerId); }
+    internal async Task RetryAsync()
+    {
+        if (disposed || State != ChatState.Error || BackupBusy) return;
+        if (lastWebRequestId == null)
+        {
+            await SendAsync(LastInput, LastInputStickerId);
+            return;
+        }
+
+        int before = generation;
+        string conversation = CurrentConversation.Id;
+        const string folderError = "无法读取网页消息的中转文件夹，请检查目录权限后重试。";
+        string failure;
+        try
+        {
+            if (await ProcessWebMessageAsync(lastWebDirectory, lastWebRequestId)) return;
+            failure = "这条网页消息已处理或已从队列移除。";
+        }
+        catch (ChatException e) { failure = e.Message; }
+        catch (InvalidDataException) { failure = "聊天同步包无法读取，请检查中转文件夹后重试。"; }
+        catch (IOException) { failure = folderError; }
+        catch (UnauthorizedAccessException) { failure = folderError; }
+        // A started model request has already published its own outcome. Do not replace that error with a queue error.
+        if (disposed || generation != before || CurrentConversation.Id != conversation || State != ChatState.Error) return;
+        Error = failure;
+        ErrorSummary = "网页消息未处理";
+        Notify();
+    }
 
     internal void CollectCurrentMemoryCandidates()
     {
@@ -1150,12 +1187,16 @@ internal sealed class ChatSession : IDisposable
         }
     }
 
-    internal async Task SendAsync(string text, string stickerId = null, string webRequestId = null)
+    internal Task SendAsync(string text, string stickerId = null) { return SendAsync(text, stickerId, null, null); }
+
+    private async Task SendAsync(string text, string stickerId, string webRequestId, string webDirectory)
     {
         if (disposed || Busy || BackupBusy || (string.IsNullOrWhiteSpace(text) && string.IsNullOrEmpty(stickerId))) return;
         text = (text ?? "").Trim();
         LastInput = text;
         LastInputStickerId = stickerId;
+        lastWebRequestId = webRequestId;
+        lastWebDirectory = webDirectory;
         Reply = Error = ErrorSummary = "";
         ReplyStickerId = null;
         ChatSettings settings = ConversationSettings();
@@ -1168,7 +1209,8 @@ internal sealed class ChatSession : IDisposable
         catch (ChatException e)
         {
             State = ChatState.Error; Error = e.Message; ErrorSummary = "请检查输入或设置";
-            Draft = text; DraftStickerId = stickerId; Notify(); return;
+            if (webRequestId == null) { Draft = text; DraftStickerId = stickerId; }
+            Notify(); return;
         }
         DateTimeOffset sentAt = utcNow().ToUniversalTime();
         if (webRequestId == null) { ObserveOpeningInteraction(sentAt); RecordOpeningFollowUp(text, sentAt); }
@@ -1195,9 +1237,12 @@ internal sealed class ChatSession : IDisposable
         State = ChatState.Waiting;
         StreamingReply = "";
         requestClock.Restart();
-        Draft = "";
-        DraftStickerId = null;
-        SaveDraft();
+        if (webRequestId == null)
+        {
+            Draft = "";
+            DraftStickerId = null;
+            SaveDraft();
+        }
         Notify();
         try
         {
