@@ -135,7 +135,8 @@ internal sealed class CharacterStyle
 
     private DrawingBrush DrawHeader(string pattern)
     {
-        if (pattern == "wings" || pattern == "petals") return DrawCostumeHeader(pattern);
+        if (pattern == "wings" || pattern == "petals" || pattern == "starlight" || pattern == "thunderfan")
+            return DrawCostumeHeader(pattern);
         var ground = Mix(Color.FromRgb(14,16,20), Accent, .15);
         var lines = new SolidColorBrush(Mix(ground, Trim, .32));
         var wash = new SolidColorBrush(Mix(ground, Accent, .21));
@@ -183,6 +184,34 @@ internal sealed class CharacterStyle
                 dc.DrawGeometry(wash,thread,Geometry.Parse("M228,49 Q248,23 296,3 Q279,28 244,43 Z M245,43 Q276,25 320,22 Q291,40 255,46 Z"));
                 dc.DrawGeometry(null,thread,Geometry.Parse("M196,50 Q243,43 281,16 M252,45 Q280,37 299,29 M305,50 L348,7"));
                 dc.DrawGeometry(thread.Brush,null,Geometry.Parse("M303,10 L305,5 L307,10 L305,15 Z M223,32 L224.5,29 L226,32 L224.5,35 Z"));
+            }
+            else if (pattern == "starlight")
+            {
+                // Kira's ribbon, a pair of beamed notes and the four-pointed star on her costume.
+                dc.DrawGeometry(wash,thread,Geometry.Parse(
+                    "M205,51 C247,12 285,65 342,1 C292,73 238,25 205,51 Z"));
+                dc.DrawGeometry(null,thread,Geometry.Parse("M224,49 Q242,38 267,45 M304,20 Q319,15 332,1"));
+                dc.DrawGeometry(thread.Brush,null,Geometry.Parse(
+                    "M258,29 V16 L275,12 V25 H273.5 V16 L259.5,19.3 V29 Z " +
+                    "M232,25 Q236,25 237,19 Q238,25 242,25 Q238,25 237,31 Q236,25 232,25 Z " +
+                    "M308,31 L310,27 L312,31 L310,35 Z"));
+                dc.DrawEllipse(thread.Brush,null,new Point(255,29),4.5,3);
+                dc.DrawEllipse(thread.Brush,null,new Point(270.5,25),4.5,3);
+                dc.DrawGeometry(wash,thread,Geometry.Parse(
+                    "M292,7 Q293,20 303,21 Q293,22 292,35 Q291,22 281,21 Q291,20 292,7 Z"));
+                dc.DrawGeometry(thread.Brush,null,Geometry.Parse("M292,16 L294,21 L292,26 L290,21 Z"));
+            }
+            else if (pattern == "thunderfan")
+            {
+                // Keqing's folded fan with a lightning-shaped inlay.
+                dc.DrawGeometry(null,thread,Geometry.Parse("M188,51 L232,29 L240,32 M287,34 L328,14 L322,24 L350,10"));
+                dc.DrawGeometry(wash,thread,Geometry.Parse(
+                    "M266,43 L231,21 Q235,13 245,14 Q250,7 258,9 Q266,4 274,9 Q282,7 287,14 Q297,13 301,21 Z"));
+                dc.DrawGeometry(null,thread,Geometry.Parse(
+                    "M245,14 L263,40 M258,9 L262,30 M274,9 L270,30 M287,14 L269,40 M238,25 Q266,4 294,25"));
+                dc.DrawGeometry(thread.Brush,null,Geometry.Parse(
+                    "M270,12 L260,26 H266 L263,34 L273,22 H267 Z M262,42 L266,38 L270,42 L266,46 Z " +
+                    "M217,26 L219,21 L221,26 L219,31 Z M311,13 L313,9 L315,13 L313,17 Z"));
             }
             else
             {

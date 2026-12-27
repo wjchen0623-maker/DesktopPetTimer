@@ -40,6 +40,7 @@ internal static class CharacterThemeCheck
         var cloudEdge = ((System.Windows.Shapes.Path)typeof(ThoughtBubbleView).GetField("cloud",Member).GetValue(cloud)).Stroke;
         var existing = (SolidColorBrush)timer.FindResource("Accent");
         var seen = new HashSet<Color>();
+        var patterns = new HashSet<string>();
         var switchPose = typeof(PetWindow).GetMethod("SetAppearance",Member);
         foreach (var pack in PetAppearance.All.Select(p => p.Character).Distinct())
         {
@@ -48,6 +49,9 @@ internal static class CharacterThemeCheck
             menu.IsOpen = true;
             Pump();
             var style = CharacterTheme.Current.Style;
+            Require(patterns.Add(pack.theme.pattern), pack.name + " 的标题纹样应与其他内置角色不同");
+            if (pack.id == "shigurekira" || pack.id == "keqing")
+                Require(style.Header.TileMode == TileMode.None, pack.name + " 使用专属纹样而非默认平铺图案");
             Require(hours.Text == "7" && timer.IsVisible && ReferenceEquals(timer.Icon,style.Portrait), "计时输入和已打开窗口的头像");
             Require(ReferenceEquals(reminder.Icon,style.Portrait) && ReferenceEquals(cloudEdge, existing) && existing.Color == style.Accent, "已打开的日程卡和思考云换色");
             CheckPortraitPosition(timer, style.Portrait, timer.Title);
@@ -76,7 +80,7 @@ internal static class CharacterThemeCheck
                 Save(menu,Path.Combine(preview,pack.id+"-menu.png"));
             }
             menu.IsOpen = false;
-            if (pack.id == "firefly") CheckFireflyRoom(pet, style, preview);
+            CheckRoom(pet, pack.id, style, preview);
             CheckInputBubble(pet,pack,folder,preview);
             switchPose.Invoke(pet,new object[]{pack.Appearances.Last()});
             Require(ReferenceEquals(style, CharacterTheme.Current.Style),"同角色更换姿态共用主题");
@@ -207,13 +211,16 @@ internal static class CharacterThemeCheck
             voice.variants.Values.Sum(lines => lines.Length) + " 句");
     }
 
-    static void CheckFireflyRoom(PetWindow pet, CharacterStyle style, string preview)
+    static void CheckRoom(PetWindow pet, string id, CharacterStyle style, string preview)
     {
         typeof(PetWindow).GetMethod("OpenAppearance",Member).Invoke(pet,null);
         var room = (AppearanceDialog)typeof(PetWindow).GetField("appearanceDialog",Member).GetValue(pet);
         try
         {
             Pump();
+            Require(Visuals(room).OfType<Border>().Any(b => b.Background == style.Header), id + " 角色小屋使用当前角色纹样");
+            if (!string.IsNullOrEmpty(preview)) Save(room,Path.Combine(preview,id+"-room.png"));
+            if (id != "firefly") return;
             var body = ((SolidColorBrush)((Border)room.Content).Background).Color;
             var artPanel = Visuals(room).OfType<Border>().Single(b => b.Child is Viewbox);
             var panel = ((SolidColorBrush)artPanel.Background).Color;
@@ -223,7 +230,6 @@ internal static class CharacterThemeCheck
             Require(style.Accent.G > style.Accent.R + 40 && style.Trim.R > style.Trim.B + 45 &&
                 CharacterStyle.Contrast(((SolidColorBrush)done.Foreground).Color, ((SolidColorBrush)done.Background).Color) >= 4.5,
                 "流萤的薄荷青强调、暖金饰边与主按钮文字");
-            if (!string.IsNullOrEmpty(preview)) Save(room,Path.Combine(preview,"firefly-room.png"));
         }
         finally { room.Close(); }
     }
