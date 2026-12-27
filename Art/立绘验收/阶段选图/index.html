@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>刻晴与时雨绮罗 · 立绘选片</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#282438;--sub:#665f78;--purple:#60459c;--panel:#22263a;--edge:#dad6e1;--bg:#f7f5fa;--tag:#ede8fc;--glow:#8675c933}
+body{margin:0 auto;max-width:1660px;padding:26px clamp(16px,3.4vw,56px) 115px;color:var(--ink);font:15px/1.55 'Microsoft YaHei UI',sans-serif;background:var(--bg)}
+body.light{--panel:#eeedf1;--glow:#fcfdff}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,2.3vw,33px);letter-spacing:.04em}h2{font-size:20px}
+header,nav,.row,.wrap,.meta,.rail,.dialogbar,.modes,.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.wrap,.row,.meta,.dialogbar,.rail{justify-content:space-between}
+header p,.meta span,.note{color:var(--sub);font-size:14px}
+button,select,a{font:inherit;cursor:pointer;color:inherit}
+button,select,.action{border:1px solid var(--edge);border-radius:9px;background:white;padding:7px 14px;transition:background .15s;text-decoration:none}
+button:hover,select:hover,.action:hover{border-color:#9074cc;color:var(--purple)}
+:focus-visible{outline:3px solid #9672ff;outline-offset:3px}
+button:disabled{opacity:.48;cursor:default}
+.primary,button[aria-pressed=true]{background:var(--purple);color:white;border-color:var(--purple)}
+.primary:hover,button[aria-pressed=true]:hover{color:white;background:#4f378a}
+nav{position:sticky;top:0;z-index:3;background:var(--bg);padding:18px 0 14px;border-bottom:1px solid var(--edge)}
+nav button{font-weight:600}nav .controls{margin-left:auto}
+#library{display:grid;gap:32px;margin:21px auto}
+section{--hue:#7253bf}section[data-role=R]{--hue:#25748f}
+h2:before{content:"";display:inline-block;background:var(--hue);height:19px;width:5px;border-radius:4px;vertical-align:-2px;margin-right:10px}
+h2 span{font-size:14px;color:var(--sub);font-weight:400;margin-left:10px}
+.grid{margin-top:12px;display:grid;grid-template-columns:repeat(var(--cols,5),minmax(0,1fr));gap:14px}
+article{border:1px solid var(--edge);background:white;border-radius:14px;overflow:hidden;position:relative}
+article.picked{box-shadow:0 0 0 3px var(--hue)}
+.art{padding:0;border:0;border-radius:0;overflow:hidden;width:100%;display:block;background:radial-gradient(ellipse at center,var(--glow),transparent 78%),var(--panel);position:relative;aspect-ratio:2/3}
+.art img{position:absolute;left:2%;top:2%;width:96%;height:96%;object-fit:contain}
+.art:hover img{filter:brightness(1.055)}
+.meta{padding:11px 12px 0;gap:3px;font-size:14px}
+.meta strong{margin-right:5px;color:var(--hue);font-family:Consolas,monospace;font-size:16px}
+.meta b{font-weight:600}.meta span{font-size:12px}
+.pick{width:calc(100% - 24px);margin:10px 12px 12px;padding:6px 4px;font-weight:600;color:var(--hue)}
+.picked .pick{background:var(--hue);border-color:var(--hue)}
+.modes{gap:4px}.modes button{font-size:13px;padding:5px 12px}
+.grid.detail .art{aspect-ratio:1/1}
+.grid.detail .legs img{width:132%;height:auto;left:-16%;top:-100%}
+.grid.detail .finger img{width:700%;height:auto;left:-437%;top:-98%}
+.grid.face .art{aspect-ratio:1/1}
+.grid.face img{width:214%;height:auto;left:-57%;top:0}
+.grid.detail .legs img,.grid.detail .finger img,.grid.face img{object-fit:initial}
+.art{transition:none}
+footer{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--edge);z-index:4;box-shadow:0 -8px 30px #2514430a}
+.rail{max-width:1660px;margin:auto;padding:13px clamp(16px,3.4vw,56px)}
+#summary{flex:1;min-width:140px;font-size:14px;max-height:65px;overflow:auto;word-break:break-word}
+#summary b{font-size:16px;color:var(--purple);margin-right:9px}
+#summary small{display:block;color:var(--sub)}
+dialog{width:min(95vw,1080px);border:0;border-radius:18px;padding:15px;background:white;color:var(--ink);max-height:97vh}
+dialog::backdrop{background:#100d20ce}
+.dialogbar{margin-bottom:10px}.dialogbar b{font-size:17px}
+#big{width:100%;height:74vh;display:block;object-fit:contain;background:var(--panel);border-radius:10px}
+#zoom .wrap{margin-top:11px}#copybox{max-width:530px}textarea{display:block;width:100%;height:120px;margin:14px 0;font:inherit;padding:10px}
+#empty{padding:60px 0;text-align:center;color:var(--sub)}
+@media(max-width:1120px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}nav .controls{margin-left:0}}
+@media(max-width:740px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}nav{position:static;gap:6px}button,select,.action{font-size:13px;padding:6px 9px}body{padding-bottom:170px}.meta{padding:8px 8px 0;font-size:13px}#summary{flex-basis:100%}#big{height:58vh}h2 span{display:block;margin-left:15px}.rail{gap:7px}.controls{gap:6px}}
+</style>
+<header>
+<div><h1>刻晴与时雨绮罗 · 立绘选片</h1><p>点击图片看大图，按左右键切换。可跨组多选，最后复制编号发回对话。</p></div>
+<button id="background" type="button">切换浅底</button>
+</header>
+<nav aria-label="筛选">
+<button data-stage="0">本轮对照</button><button data-stage="1">已收录</button><button data-stage="2">其他候选</button><button data-stage="3">早期试稿</button>
+<div class="controls"><select aria-label="角色筛选" id="role"><option value="">全部角色</option><option value="K">刻晴</option><option value="R">时雨绮罗</option></select><button data-stage="4" id="selected">只看已选</button></div>
+</nav>
+<main id="library"></main>
+<footer><div class="rail">
+<div id="summary" aria-live="polite"></div>
+<div class="controls"><button id="reset">清空</button><button id="export">保存清单</button><button class="primary" id="copy">复制编号</button></div>
+</div></footer>
+<dialog id="zoom" aria-label="查看大图"><div class="dialogbar"><b id="heading"></b><div class="controls"><a class="action" id="source" target="_blank" rel="noopener">原图 ↗</a><button id="close">关闭 ×</button></div></div>
+<img id="big" alt=""><div class="wrap"><button id="prev">← 上一张</button><button id="mark" class="primary"></button><button id="next">下一张 →</button></div></dialog>
+<dialog id="copybox"><b>复制下方编号发回对话</b><textarea id="codes" readonly></textarea><button onclick="this.closest('dialog').close()">完成</button></dialog>
+<script src="catalog.js"></script>
+<script src="picker.js"></script>
+</html>
