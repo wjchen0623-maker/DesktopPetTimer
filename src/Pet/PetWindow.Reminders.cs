@@ -421,6 +421,8 @@ internal sealed partial class PetWindow
             {
                 evt.Muted = previous.Muted;
                 evt.PendingCard = previous.PendingCard;
+                // 只改标题等属性时，过期补发卡仍只在当前进程有效。
+                evt.TerminalCard = previous.TerminalCard;
                 evt.Status = previous.Status;
                 evt.LastFiredUtcTicks = previous.LastFiredUtcTicks;
                 evt.LastAskUtcTicks = previous.LastAskUtcTicks;
@@ -431,6 +433,7 @@ internal sealed partial class PetWindow
             {
                 evt.UpcomingMentioned = false;
                 evt.PendingCard = null;
+                evt.TerminalCard = false;
                 evt.Muted = false;
                 evt.LastFiredUtcTicks = evt.LastAskUtcTicks = evt.SnoozeUntilUtcTicks = 0;
                 evt.Status = ReminderStatus.Pending;

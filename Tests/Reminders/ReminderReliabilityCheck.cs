@@ -31,9 +31,12 @@ internal static class ReminderReliabilityCheck
                 Run();
                 RunRestartProcess(1);
                 RunRestartProcess(2);
+                Console.WriteLine("PASS Windows 恢复与校时消息、独立进程冷启动、离线补发和已读去重");
                 for (int phase = 3; phase <= 5; phase++) RunRestartProcess(phase);
                 Console.WriteLine("PASS 三进程前跳、回拨、稍后补发、确认去重和被打断卡片恢复");
-                Console.WriteLine("PASS Windows 恢复与校时消息、独立进程冷启动、离线补发和已读去重");
+                RunRestartProcess(6);
+                RunRestartProcess(7);
+                Console.WriteLine("PASS 双进程改名、改时、删除与旧卡去重");
             }
             else CheckRestartPhase(int.Parse(args[0]));
             app.Shutdown();
@@ -137,8 +140,73 @@ internal static class ReminderReliabilityCheck
             LocalEnd = end.DateTime, LocalRemindAt = start.DateTime };
     }
 
+    // 使用真实编辑保存入口。只改标题时，编辑器会创建同编号的新对象。
+    private static void CheckEditRestart(int phase)
+    {
+        string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"edit-restart");
+        if (phase == 6) Require(!Directory.Exists(root),"使用独立改期存档");
+        Directory.CreateDirectory(root);
+        var pet = OpenPet(Path.Combine(root,"prefs.txt"));
+        try
+        {
+            ((DispatcherTimer)Get(pet,"reminderTimer")).Stop();
+            var events = (List<ReminderEvent>)Get(pet,"reminderEvents");
+            var queue = (ReminderQueue)Get(pet,"reminderQueue");
+            var zone = TimeZoneInfo.Local;
+            var start = phase == 6 ? DateTime.Today.AddDays(7).AddHours(10) :
+                events.Single(e => e.Id == "late").LocalStart;
+            var at = ReminderSchedule.ToUtc(start,zone);
+            Func<string,int,ReminderEvent> make = (id,minutes) => new ReminderEvent {
+                Id = id, Title = id, LocalStart = start, LocalRemindAt = start,
+                LocalEnd = start.AddMinutes(minutes), Level = ReminderLevel.AtTime };
+            Console.WriteLine("Edit restart phase {0}, PID {1}",phase,Process.GetCurrentProcess().Id);
+            if (phase == 6)
+            {
+                Save(pet,make("late",10));
+                Call(pet,"CheckRemindersAt",at.AddMinutes(15));
+                Require(((ReminderOccurrence)Get(pet,"reminderOccurrence")).Event.TerminalCard,"结束后补发临时卡");
+                Call(pet,"CheckRemindersAt",at.AddMinutes(6));
+                Require(!queue.Pending(events,at.AddMinutes(6),zone,null).Any(),"回拨后临时卡已撤下");
+                var renamed = make("late",10);
+                renamed.Title = "改名后的补发日程";
+                Save(pet,renamed);
+                foreach (string id in new[] { "moved", "kept", "deleted" })
+                {
+                    var item = make(id,60);
+                    Save(pet,item);
+                    var card = ReminderSchedule.Evaluate(new[] { item },at,zone).Single();
+                    ReminderSchedule.MarkShown(item,card,at);
+                    if (id != "deleted") ReminderSchedule.Acknowledge(item,at);
+                    Require((bool)typeof(PetWindow).GetMethod("PersistReminders",Flags).Invoke(pet,null),"先保存旧提醒状态");
+                    if (id == "deleted") Require(pet.DeleteReminder(id),"删除待处理项");
+                }
+                var kept = make("kept",60);
+                kept.Title = "只改标题";
+                Save(pet,kept);
+                var moved = make("moved",60);
+                moved.LocalRemindAt = start.AddMinutes(30);
+                Save(pet,moved);
+                return;
+            }
+            Require(events.Count == 3 && !events.Any(e => e.Id == "deleted") &&
+                events.Single(e => e.Id == "kept").Muted,"重启后删除生效，只改标题保留确认");
+            var before = at.AddMinutes(6);
+            Call(pet,"CheckRemindersAt",before);
+            var pending = queue.Pending(events,before,zone,null);
+            Console.WriteLine("Pending after rename and restart: " + pending.Count + " " +
+                string.Join(",",pending.Select(c => c.Event.Id)));
+            Require(pending.Count == 0 && Get(pet,"reminderOccurrence") == null,"改名重启不恢复旧卡，改期前不提前触发");
+            Call(pet,"CheckRemindersAt",at.AddMinutes(35));
+            var shown = (ReminderOccurrence)Get(pet,"reminderOccurrence");
+            Require(shown != null && shown.Event.Id == "moved" && shown.Due == at.AddMinutes(30) &&
+                !ReminderSchedule.Evaluate(events,at.AddMinutes(35),zone).Any(),"同编号改时后只补发一次新提醒点");
+        }
+        finally { pet.Close(); }
+    }
+
     private static void CheckRestartPhase(int phase)
     {
+        if (phase == 6 || phase == 7) { CheckEditRestart(phase); return; }
         if (phase >= 3) { CheckClockRestart(phase); return; }
         string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "restart-profile");
         Directory.CreateDirectory(root);
