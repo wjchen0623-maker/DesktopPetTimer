@@ -51,6 +51,22 @@ Qoder CN 以同一张 B 稿为底图，用内置 ImageGen 独立生成一次。�
 
 内置 imagegen 重画下半身，按原图坐标接回原有上身，逐像素复核头脸、发束、指路手势和托表区域。新稿的裙褶更聚拢，金纹略亮。画面左侧脚尖最低点在 y 1466，承重脚最低点在 y 1503。空屏与头部锚点沿用旧参数。按原稿有效高度重新计算 framing，WPF 离屏预览 100% 时读数字号为 11.03 DIP，50% 时为 5.51 DIP。五组示例数字均能容纳。运行图和源图的解码像素相同。
 
+## 即刻出发 · 从容指路候选
+
+[三稿对照](../../../Previews/KeqingLeadFinalReview.png) · [A 迈步](KeqingLeadStepA.png) · [B 收步](KeqingLead.png) · [从容指路](KeqingLeadRelaxed.png)
+
+A 从上轮完整透明图直接归档。以提交 `d8833bf` 的 B 作唯一底图，用内置 imagegen 生成一张「从容指路」。现行角色包仍使用 B。参照 [Love Life Drawing 的双脚站立示例](https://www.lovelifedrawing.com/how-to-achieve-balance-in-your-figure-drawings-3-easy-steps/)、[Proko 的腿部结构示范](https://www.proko.com/course-lesson/mannequinization-structure-of-the-human-body/)和[足部造型课](https://www.proko.com/course-lesson/how-to-draw-feet)，沿骨盆到双脚的支撑范围看重心，分别检查膝面、胫骨、脚踝和鞋面方向。
+
+B 的画面左腿收回时膝下向外偏移，另一条腿近乎直立。新稿把重心放回双脚之间，双膝各自朝向鞋面，鞋跟及前掌均着地，左右鞋尖略向画面右侧。双脚最低像素行分别为 1469、1463，脚跟接近同高。动作更安静，鞋尖方向也更接近。以原图坐标保留 y 0–751 全部 RGBA，裙摆下缘在 y 752–766 过渡，以下使用新稿原尺寸像素。头脸、发束、指路手势、托表手和表盘区域与 B 一致。两张候选均为 1024 × 1536 透明 PNG。
+
+WPF 离屏对照上排为 300 × 440 桌面尺寸，下排为 1:1 腿部裁切。新稿按有效纵向 9–1469 临时等高排版，表盘沿用 x 140、y 505、宽 192、高 50，头部锚点为 (535, 157)。三稿在 100% 和 50% 下均通过五组读数及完整轮廓检查。新稿读数字号分别为 11.28 和 5.64 DIP。对照使用临时构图参数，实际桌宠切换效果待选图后复核。
+
+### 从容指路 · 实际提示词
+
+Make ONE precise local EDIT to this supplied transparent PNG of Keqing, a single full-length anime desktop companion. The finished pose is called “Calmly pointing the way”. Use the source as the actual canvas. Keep every pixel of the head, eyes, face, hair, upper body, pointing arm, gloved pointing hand and the horizontally held blank purple timer identical. Keep the entire skirt, gold trim, split translucent ribbons, tiny pendants, folds and ruffles exactly the same. Preserve the original light, delicately drawn, crisp anime rendering, the original soft shading and colors. Preserve the canvas dimensions, framing, character scale and placement. The ONLY new drawing is the two legs from where they emerge from under the skirt to the soles of her shoes.
+
+She has stopped and is standing comfortably on BOTH FEET, quietly giving directions. Her pelvis is softly centered above the space between her shoes. She has a poised, balanced, relaxed upright posture. Draw two naturally spaced long legs: each thigh hangs almost vertically from its own hip, the knees are gently unlocked and visibly separate, both shin lines continue smoothly down under their own knees to the ankles. See both knees clearly, with the soft patella plane facing the same direction as each foot. The lower legs have a subtle anatomical calf taper, no sharp sideways bend or inward buckle. The viewer-left leg with gold diamonds on the shin comes directly down under the viewer-left hip, and the viewer-right leg with the upper thigh emblem comes down under the viewer-right hip. Keep a natural gap from just below the hem through both knees and ankles. No crossing, no leaning, no stride and no raised heel. Both feet are planted at nearly the same depth in a quiet standing position, about hip-width apart. Both heels and the balls of both feet rest on the same invisible floor. Keep the normal curved arch of the original purple high-heeled shoes. Both knees and the related shoe vamps face mostly forward in a subtle three-quarter turn toward viewer-right in line with her upper body, with a natural small difference in perspective between the shoes. Do not splay or twist the shoes outward. The shoe tips have room and stay inside the canvas. Keep the original dark semi-sheer stockings with the gold motifs on their correct legs, the purple V-fold pumps with a single round white pearl and gold fitting on each, the tapered high heels and the original slender healthy proportions. The original empty clock screen remains completely blank. No floor, no shadow, no text, no border, no backdrop or glow. True fully transparent background, including the gaps between limbs. One complete figure, one single 1024 x 1536 portrait PNG.
+
 ## 实际提示词
 
 ### 凝神思索
