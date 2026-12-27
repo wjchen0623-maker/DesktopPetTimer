@@ -51,7 +51,7 @@ function Get-PetCompileInputs {
             $files.Add("Characters.$($role.Name).Persona.md", $personaPath)
         }
         $localFiles = @{}
-        foreach ($section in 'Portraits','Animations') {
+        foreach ($section in 'Portraits','Animations','TimerCases') {
             $directory = Join-Path $role.FullName $section
             if (!(Test-Path -LiteralPath $directory -PathType Container)) { continue }
             foreach ($file in Get-ChildItem -LiteralPath $directory -Recurse -File) {
@@ -83,6 +83,9 @@ function Get-PetCompileInputs {
             $poseIds.Add($pose.id,$manifest)
             $image = $localFiles[[string]$pose.image]
             if (!$image -or $image.Name -cne $pose.image) { throw "Missing portrait '$($pose.image)' in $manifest" }
+            if ($null -ne $pose.timerCase -and $localFiles[[string]$pose.timerCase.asset].Name -cne $pose.timerCase.asset) {
+                throw "Missing timer case for '$($pose.image)' in $manifest"
+            }
             foreach ($action in $pose.actions) {
                 if ($actionIds.ContainsKey($action.id)) { throw "Duplicate action ID '$($action.id)' in $manifest and $($actionIds[$action.id])" }
                 $actionIds.Add($action.id,$manifest)

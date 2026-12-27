@@ -43,6 +43,25 @@ internal static class CharacterPackCheck
     {
         var screen = (Grid)Get(pet, "screen");
         var digits = (TextBlock)Get(pet, "digits");
+        string role = look.Character.id;
+        if (role == "keqing" || role == "shigurekira")
+        {
+            var layer = look.Character.poses.Single(p => p.id == look.Id).timerCase;
+            Require(layer != null && layer.asset == (role == "keqing" ? "KT2.png" : "RT2.png") &&
+                digits.Foreground == Brushes.AliceBlue && digits.FontFamily.Source == "Arial", "Selected timer: " + look.Id);
+            // Before live text is drawn, the central display must be opaque, dark and empty.
+            var bitmap = look.Image;
+            var face = look.Screen;
+            var area = new Int32Rect((int)((face.X + .15 * face.Width) * bitmap.PixelWidth),
+                (int)((face.Y + .2 * face.Height) * bitmap.PixelHeight),
+                (int)(face.Width * .7 * bitmap.PixelWidth), (int)(face.Height * .6 * bitmap.PixelHeight));
+            var pixels = new byte[area.Width * area.Height * 4];
+            bitmap.CopyPixels(area, pixels, area.Width * 4, 0);
+            for (int i = 0; i < pixels.Length; i += 4)
+                if (pixels[i] > 140 || pixels[i + 1] > 90 || pixels[i + 2] > 90 || pixels[i + 3] < 240)
+                    throw new Exception("Obstructed timer face: " + look.Id);
+        }
+        else Require(digits.Foreground == PetWindow.TimerForeground, "Restore timer color: " + look.Id);
         var sample = new TextBlock { FontFamily = digits.FontFamily, FontWeight = digits.FontWeight,
             FontSize = digits.FontSize };
         var unconstrained = new Size(double.PositiveInfinity, double.PositiveInfinity);

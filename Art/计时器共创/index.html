@@ -30,7 +30,7 @@ footer{margin:18px 0 5px}footer a{margin-left:12px}
 main{padding:1px 16px 16px;margin:0 -16px}
 .small .preview:has([href="Qoder.png"]){background:#e9e9ef!important}
 </style>
-<header><div><h1>随身时计 · 道具选稿</h1><p>各选一件，点击款式查看设计原图。</p></div>
+<header><div><h1>随身时计 · 道具选稿</h1><p>已采用 KT2 霓裾折扇、RT2 霜蓝缎带。<a href="../立绘验收/index.html">查看上手效果</a></p></div>
 <nav aria-label="对照尺寸"><button aria-pressed="true">看细节</button><button aria-pressed="false">约 70 px</button><button aria-pressed="false">约 35 px</button></nav></header>
 <main>
 <section id="k"><div class="line"><h2>刻晴</h2><small>KEQING</small></div><div class="grid"></div></section>
@@ -61,7 +61,7 @@ for (const [code, title, file, box, screen] of options) {
     <svg viewBox="${frame.join(' ')}" preserveAspectRatio="xMidYMid meet">
     <svg x="${x-w*.048}" y="${y}" width="${w*1.096}" height="${h}" viewBox="${[x-w*.048,y,w*1.096,h].join(' ')}" overflow="hidden">
     <image href="${file}" width="${size[0]}" height="${size[1]}"/>${reading}</svg></svg></a>
-    <div class="caption"><strong><em>${code}</em>${title}</strong><small>${screen?'Qoder · 模拟读数':'Codex'}</small></div>`;
+    <div class="caption"><strong><em>${code}</em>${title}</strong><small>${screen?'Qoder · 模拟读数':code.endsWith('2')?'Codex · 已采用':'Codex'}</small></div>`;
   document.querySelector('#'+key+' .grid').append(card);
 }
 const buttons=document.querySelectorAll('nav button');

@@ -23,6 +23,8 @@ internal sealed class PetAppearance
     internal readonly ReadOnlyCollection<PetIdleAction> IdleActions;
     internal readonly bool ValidateOutlineOnImport;
     private readonly double imageScale, imageTopOffset;
+    private readonly bool hasTimerCase;
+    private static readonly FontFamily CaseDigits = new FontFamily("Arial");
     private PetOutline alertOutline;
     internal bool SupportsIdleAnimation { get { return IdleActions.Count > 0; } }
     internal PetOutline AlertOutline
@@ -36,6 +38,7 @@ internal sealed class PetAppearance
         Character = character;
         Id = id; Style = pose.style; Label = pose.label; ResourceName = pose.image; IdleMotion = pose.idleMotion;
         Screen = new Rect(pose.screen[0],pose.screen[1],pose.screen[2],pose.screen[3]);
+        hasTimerCase = character.Assets.IsEmbedded && pose.timerCase != null;
         Head = new Point(pose.head[0],pose.head[1]);
         imageScale = pose.framing == null ? 1 : pose.framing[0];
         imageTopOffset = pose.framing == null ? 0 : pose.framing[1];
@@ -75,9 +78,12 @@ internal sealed class PetAppearance
         Canvas.SetTop(sprite, top);
         screen.Width = timerScreen.Width * artWidth;
         screen.Height = timerScreen.Height * artHeight;
+        digits.Foreground = hasTimerCase ? Brushes.AliceBlue : PetWindow.TimerForeground;
+        digits.FontFamily = hasTimerCase ? CaseDigits : PetWindow.TimerFontFamily;
         Canvas.SetLeft(screen, left + timerScreen.X * artWidth);
         Canvas.SetTop(screen, top + timerScreen.Y * artHeight);
-        // Eight monospaced characters must fit inside every pose's timer.
-        digits.FontSize = Math.Min(screen.Height * 0.78, screen.Width / 4.95);
+        // Reserve enough room for all six digits and both colons.
+        digits.FontSize = hasTimerCase ? Math.Min(screen.Height * .82, screen.Width / 4.32)
+            : Math.Min(screen.Height * .78, screen.Width / 4.95);
     }
 }

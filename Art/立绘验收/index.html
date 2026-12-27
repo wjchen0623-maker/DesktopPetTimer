@@ -57,13 +57,14 @@
   .board { display:flex; justify-content:center; background:var(--surface); overflow:auto; border-block:1px solid var(--edge) }
   .stage { position:relative; flex:none; overflow:hidden }
   .scene { position:absolute; width:300px; height:440px; transform-origin:0 0 }
-  .scene img, .screen { position:absolute }
+  .scene img, .scene svg, .screen { position:absolute }
+  .screen.accessory { font-family:Arial,sans-serif; color:aliceblue }
   .scene img { display:block; user-select:none }
   .screen { display:grid; align-items:center; justify-content:center; white-space:nowrap; color:aquamarine; font:bold 14px/1 Consolas,monospace; font-variant-numeric:tabular-nums }
   .outline .screen { outline:1px dashed var(--guide); outline-offset:1px }
   .dark { --surface:#202532; --guide:#ffdb83 }
-  .silhouette .scene img { filter:brightness(0) }
-  .dark.silhouette .scene img { filter:brightness(0) invert(1) }
+  .silhouette .scene :is(img,svg) { filter:brightness(0) }
+  .dark.silhouette .scene :is(img,svg) { filter:brightness(0) invert(1) }
   .silhouette .screen, .hide-digits .digits { visibility:hidden }
   .numbers { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:3px; padding:10px 15px; font-size:13px; color:var(--muted); font-variant-numeric:tabular-nums }
   .note { padding:0 15px 14px; font-size:14px }
@@ -119,7 +120,7 @@
       <div class="refs">
         <div>
           <h3>桌宠显示</h3>
-          <p>100% 对应 300 × 440 逻辑像素，50% 对应 150 × 220。每张原图按实际宽高放入 280 × 420 区域，再应用姿态的 framing 缩放和纵向偏移。表盘按 screen 定位，字号取屏高 × 0.78 和屏宽 ÷ 4.95 中的较小值。</p>
+          <p>100% 对应 300 × 440 逻辑像素，50% 对应 150 × 220。原图先适配 280 × 420 区域，再按姿态缩放、偏移。刻晴和绮罗叠加专属表壳及握持手指，读数与程序使用相同的内屏位置和字号公式。</p>
           <p>浅底看浅发边缘，深底看靴子与衣摆。剪影只显示透明度轮廓，手与表围绕内屏中心放大，膝踝视角保留鞋底。切回全身可检查读数。局部视图的数值仍按 100% 计算。</p>
           <p>页面内嵌各角色 pet.json 的姿态快照，通过相对路径读取本地 PNG。字形由浏览器使用 Consolas 粗体绘制，实际桌面渲染会受系统 DPI 和 WPF 字形取整影响。</p>
           <p><a href="../../src/Pet/PetAppearance.cs">布局代码</a> · <a href="../../src/Pet/PetWindow.cs">桌宠窗口</a> · <a href="../桌宠立绘母版设计指南.md">母版设计指南</a></p>
@@ -172,18 +173,18 @@ const roster = [
     {"id":"archivist","title":"青栞 · 档案员","style":"立绘","path":"../../Assets/Characters/archivist/Portraits/Standard/Archivist.png","screen":[0.3828125,0.3079427083333333,0.236328125,0.051432291666666664],"framing":[1,0],"width":1024,"height":1536}
   ]},
   {"id": "keqing", "name": "刻晴", "poses": [
-    {"id":"keqing-paired","title":"自然站姿 · 双手捧表","style":"立绘","path":"../../Assets/Characters/keqing/Portraits/Standard/KeqingStancePair.png","screen":[0.4052734375,0.3658854166666667,0.185546875,0.031901041666666664],"framing":[1.0318725099601593,-0.012941463313413013],"width":1024,"height":1536},
-    {"id":"keqing-opulent-pair","title":"霓裾翩跹 · 双手捧表","style":"立绘","path":"../../Assets/Characters/keqing/Portraits/Standard/KeqingOpulentSoft.png","screen":[0.4072265625,0.3743489583333333,0.18359375,0.033203125],"framing":[1.048582995951417,-0.026075404858299595],"width":1024,"height":1536},
-    {"id":"keqing-standing","title":"叉腰看表","style":"立绘","path":"../../Assets/Characters/keqing/Portraits/Standard/KeqingAkimboWatch.png","screen":[0.6552734375,0.208984375,0.1611328125,0.03125],"framing":[1.0311877903118778,-0.008906699292191992],"width":1024,"height":1536},
-    {"id":"keqing-ponder","title":"凝神思索","style":"立绘","path":"../../Assets/Characters/keqing/Portraits/Standard/KeqingPonder.png","screen":[0.685546875,0.3177083333333333,0.1875,0.032552083333333336],"framing":[1.0332446808510638,-0.010264122063386524],"width":1024,"height":1536},
-    {"id":"keqing-lookout","title":"远眺","style":"立绘","path":"../../Assets/Characters/keqing/Portraits/Standard/KeqingLookout.png","screen":[0.5625,0.3515625,0.1796875,0.027994791666666668],"framing":[1.0318725099601593,-0.006223543326693227],"width":1024,"height":1536}
+    {"id":"keqing-paired","title":"自然站姿 · 双手捧表","style":"立绘","path":"../../Assets/Characters/keqing/Portraits/Standard/KeqingStancePair.png","timerCase":{"asset":"KT2.png","bounds":[345,514,330,138],"fingers":"M330 565 L370 575 Q382 581 386 600 C392 608 409 619 403 624 Q401 626 395 623 Q401 628 423 625 Q440 623 444 631 L437 645 H330Z M692 570 L650 577 Q640 586 634 600 C628 608 612 619 617 624 Q619 626 625 623 Q619 628 597 625 Q583 623 577 631 L584 645 H692Z"},"screen":[0.3798828125,0.3600260416666667,0.2373046875,0.041015625],"framing":[1.0318725099601593,-0.012941463313413013],"width":1024,"height":1536},
+    {"id":"keqing-opulent-pair","title":"霓裾翩跹 · 双手捧表","style":"立绘","path":"../../Assets/Characters/keqing/Portraits/Standard/KeqingOpulentSoft.png","timerCase":{"asset":"KT2.png","bounds":[348,526,326,137],"fingers":"M338 598 L363 603 Q373 605 381 611 C393 622 412 636 406 642 Q402 645 391 637 Q396 645 414 643 L433 643 Q444 646 436 650 L433 663 H338Z M690 599 L654 605 Q644 609 637 616 C627 626 611 636 614 642 Q618 645 630 637 Q623 645 605 643 L588 643 Q578 645 581 650 L583 665 H690Z"},"screen":[0.3818359375,0.3678385416666667,0.234375,0.040364583333333336],"framing":[1.048582995951417,-0.026075404858299595],"width":1024,"height":1536},
+    {"id":"keqing-standing","title":"叉腰看表","style":"立绘","path":"../../Assets/Characters/keqing/Portraits/Standard/KeqingAkimboWatch.png","timerCase":{"asset":"KT2.png","bounds":[605,278,296,125],"fingers":"M702 407 Q721 380 738 385 L759 390 Q767 389 774 382 C785 371 794 370 787 383 Q802 367 809 373 L807 378 Q820 370 818 381 Q831 378 827 387 L798 407 H700Z"},"screen":[0.62890625,0.20442708333333334,0.212890625,0.037109375],"framing":[1.0311877903118778,-0.008906699292191992],"width":1024,"height":1536},
+    {"id":"keqing-ponder","title":"凝神思索","style":"立绘","path":"../../Assets/Characters/keqing/Portraits/Standard/KeqingPonder.png","timerCase":{"asset":"KT2.png","bounds":[637,443,320,134],"fingers":"M681 566 L737 559 Q747 554 781 562 L811 548 Q824 543 821 550 Q843 540 838 550 Q855 547 840 560 L805 590 H692Z"},"screen":[0.6630859375,0.3131510416666667,0.23046875,0.039713541666666664],"framing":[1.0332446808510638,-0.010264122063386524],"width":1024,"height":1536},
+    {"id":"keqing-lookout","title":"远眺","style":"立绘","path":"../../Assets/Characters/keqing/Portraits/Standard/KeqingLookout.png","timerCase":{"asset":"KT2.png","bounds":[506,488,324,143],"fingers":"M605 615 L632 605 Q632 592 641 592 Q644 577 653 594 Q660 586 672 605 L699 609 L694 644 H612Z"},"screen":[0.5361328125,0.3444010416666667,0.232421875,0.042317708333333336],"framing":[1.0318725099601593,-0.006223543326693227],"width":1024,"height":1536}
   ]},
   {"id": "shigurekira", "name": "时雨绮罗", "poses": [
-    {"id":"shigurekira-standing","title":"正面持表 · 挥手问好","style":"立绘","path":"../../Assets/Characters/shigurekira/Portraits/Standard/ShigureKiraWaveV6.png","screen":[0.4208984375,0.3294270833333333,0.26171875,0.040364583333333336],"framing":[1.0264200792602378,-0.008210521246147072],"width":1024,"height":1536},
-    {"id":"shigurekira-cue","title":"开演倒数","style":"立绘","path":"../../Assets/Characters/shigurekira/Portraits/Standard/ShigureKiraCueA.png","screen":[0.1171875,0.2740885416666667,0.1923828125,0.033203125],"framing":[1.028457974851092,-0.006212428303551731],"width":1024,"height":1536},
-    {"id":"shigurekira-solo","title":"星光独唱","style":"立绘","path":"../../Assets/Characters/shigurekira/Portraits/Standard/KiraSolo.png","screen":[0.1162109375,0.2740885416666667,0.193359375,0.033854166666666664],"framing":[1.0380761523046091,-0.004892075818303274],"width":1024,"height":1536},
-    {"id":"shigurekira-kiss","title":"谢幕飞吻","style":"立绘","path":"../../Assets/Characters/shigurekira/Portraits/Standard/KiraKiss.png","screen":[0.1181640625,0.2747395833333333,0.193359375,0.033854166666666664],"framing":[1.0270984798413747,-0.006208002864066975],"width":1024,"height":1536},
-    {"id":"shigurekira-chibi-standing","title":"俏皮眨眼 · 双手捧表","style":"Q 版","path":"../../Assets/Characters/shigurekira/Portraits/Chibi/ShigureKiraChibiSoft.png","screen":[0.3212890625,0.6458333333333334,0.3681640625,0.047526041666666664],"framing":[0.9546411682892906,0.07907344546824291],"width":1024,"height":1536}
+    {"id":"shigurekira-standing","title":"正面持表 · 挥手问好","style":"立绘","path":"../../Assets/Characters/shigurekira/Portraits/Standard/ShigureKiraWaveV6.png","timerCase":{"asset":"RT2.png","bounds":[365,430,400,196],"fingers":"M563 603 L572 588 Q574 583 582 584 Q585 579 600 581 Q604 578 621 583 Q645 592 661 587 Q645 579 650 571 Q663 571 687 585 Q701 594 690 628 H562Z"},"screen":[0.4033203125,0.3229166666666667,0.29296875,0.046223958333333336],"framing":[1.0264200792602378,-0.008210521246147072],"width":1024,"height":1536},
+    {"id":"shigurekira-cue","title":"开演倒数","style":"立绘","path":"../../Assets/Characters/shigurekira/Portraits/Standard/ShigureKiraCueA.png","timerCase":{"asset":"RT2.png","bounds":[74,366,293,147],"fingers":"M142 500 L145 489 Q141 485 153 483 Q157 474 194 493 Q188 483 183 478 Q184 467 217 493 Q209 480 209 477 Q214 467 232 490 Q239 492 250 484 L270 484 Q282 493 284 502 L274 522 H174Z"},"screen":[0.1064453125,0.2708333333333333,0.21484375,0.034505208333333336],"framing":[1.028457974851092,-0.006212428303551731],"width":1024,"height":1536},
+    {"id":"shigurekira-solo","title":"星光独唱","style":"立绘","path":"../../Assets/Characters/shigurekira/Portraits/Standard/KiraSolo.png","timerCase":{"asset":"RT2.png","bounds":[74,366,293,147],"fingers":"M141 500.5 L144 489.5 Q140 485.5 152 483.5 Q156 474.5 193 493.5 Q187 483.5 182 478.5 Q183 467.5 216 493.5 Q208 480.5 208 477.5 Q213 467.5 231 490.5 Q238 492.5 249 484.5 L269 484.5 Q281 493.5 283 502.5 L273 522.5 H173Z"},"screen":[0.1064453125,0.2708333333333333,0.21484375,0.034505208333333336],"framing":[1.0380761523046091,-0.004892075818303274],"width":1024,"height":1536},
+    {"id":"shigurekira-kiss","title":"谢幕飞吻","style":"立绘","path":"../../Assets/Characters/shigurekira/Portraits/Standard/KiraKiss.png","timerCase":{"asset":"RT2.png","bounds":[74,366,293,147],"fingers":"M142.4 500.8 L145.4 489.8 Q141.4 485.8 153.4 483.8 Q157.4 474.8 194.4 493.8 Q188.4 483.8 183.4 478.8 Q184.4 467.8 217.4 493.8 Q209.4 480.8 209.4 477.8 Q214.4 467.8 232.4 490.8 Q239.4 492.8 250.4 484.8 L270.4 484.8 Q282.4 493.8 284.4 502.8 L274.4 522.8 H174.4Z"},"screen":[0.1064453125,0.2708333333333333,0.21484375,0.034505208333333336],"framing":[1.0270984798413747,-0.006208002864066975],"width":1024,"height":1536},
+    {"id":"shigurekira-chibi-standing","title":"俏皮眨眼 · 双手捧表","style":"Q 版","path":"../../Assets/Characters/shigurekira/Portraits/Chibi/ShigureKiraChibiSoft.png","timerCase":{"asset":"RT2.png","bounds":[253,906,535,230],"fingers":"M239 990 Q275 965 305 996 L303 1006 L308 1011 Q305 1019 294 1028 L307 1043 Q306 1048 304 1049 Q309 1060 301 1062 L299 1074 L269 1086 H229Z M795 979 L736 994 L731 1001 L732 1007 L728 1013 L742 1028 L728 1044 L731 1050 L730 1062 L737 1088 H795Z"},"screen":[0.3095703125,0.640625,0.3916015625,0.054036458333333336],"framing":[0.9546411682892906,0.07907344546824291],"width":1024,"height":1536}
   ]}
 ];
 const reviews = {
@@ -229,7 +230,9 @@ function layout(pose) {
   const y = 220 - pose.height * fit / 2 + pose.height * fit * offset;
   const [a, b, c, d] = pose.screen;
   const screen = [x + a * w, y + b * h, c * w, d * h];
-  return { image: [x, y, w, h], screen, font: Math.min(screen[2] / 4.95, screen[3] * .78) };
+  const font = pose.timerCase ? Math.min(screen[2] / 4.32, screen[3] * .82)
+                              : Math.min(screen[2] / 4.95, screen[3] * .78);
+  return { image: [x, y, w, h], screen, font };
 }
 
 function place(node, box) {
@@ -244,6 +247,23 @@ function render(card) {
   card.img.alt = card.actor.name + " · " + pose.title;
   card.source.href = pose.path;
   place(card.img, image);
+  card.screen.classList.toggle("accessory", !!pose.timerCase);
+  if (card.lastCase !== pose.timerCase) {
+    card.scene.querySelector("svg")?.remove();
+    card.lastCase = pose.timerCase;
+    if (pose.timerCase) {
+      const { asset, bounds:[x,y,w,h], fingers } = pose.timerCase;
+      const clip = "hands-" + card.actor.id;
+      const src = "../../Assets/Characters/" + card.actor.id + "/TimerCases/" + asset;
+      const layer = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      layer.setAttribute("viewBox", "0 0 1024 1536");
+      layer.innerHTML = `<image href='${src}' x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="none"/>`;
+      if (fingers) layer.innerHTML += `<clipPath id="${clip}"><path d="${fingers}"/></clipPath>
+        <image href='${pose.path}' width="1024" height="1536" clip-path="url(#${clip})"/>`;
+      place(layer, image);
+      card.scene.insertBefore(layer, card.screen);
+    }
+  }
   place(card.screen, screen);
   card.screen.style.fontSize = font + "px";
   const size = view === "small" ? .5 : 1;

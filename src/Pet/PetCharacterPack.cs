@@ -23,6 +23,7 @@ internal sealed class PetCharacterPack
         public string label { get; set; }
         public string image { get; set; }
         public double[] screen { get; set; }
+        public PetTimerCase timerCase { get; set; }
         public double[] head { get; set; }
         public double[] framing { get; set; }
         public string idleMotion { get; set; }
@@ -91,6 +92,8 @@ internal sealed class PetCharacterPack
             p.framing[0] > 0 && p.framing[0] <= 2 && Math.Abs(p.framing[1]) <= 1), "立绘构图参数无效：" + p.id);
         PetPackAssets.Require(p.idleMotion == null || p.idleMotion == "bounce" || p.idleMotion == "shake" || p.idleMotion == "sway","未知的待机动作：" + p.idleMotion);
         Assets.CheckImage(p.image,1024,1536);
+        if (Assets.IsEmbedded && p.timerCase != null)
+            p.timerCase.Register(p.image);
         string prefix = Assets.IsEmbedded ? "" : "pack:" + id + "/";
         PetAppearance appearance = null;
         var specs = p.actions ?? new ActionSpec[0];
