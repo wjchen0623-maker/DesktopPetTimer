@@ -241,7 +241,7 @@ internal static class InteractionCheck
     {
         const int move = 0x200, down = 0x201, up = 0x202;
         var box = (ComboBox)Get(room, "character");
-        var store = (ChatRoleOrder)Get(room, "roleOrder");
+        var store = (PickerOrder)Get(room, "roleOrder");
         var current = box.SelectedItem;
         var before = box.Items.Cast<PetCharacterPack>().Select(c => c.id).ToList();
         Require(before.SequenceEqual(store.Load()), "Room opens in saved sidebar order");
@@ -284,6 +284,51 @@ internal static class InteractionCheck
             "A simple click still selects the role after a drag");
         box.SelectedItem = current;
         Console.WriteLine("PASS room role drag, marker, cancellation, shared order and normal click");
+
+        var rolePicker = box;
+        var style = (ComboBox)Get(room,"style");
+        var previous = (PetAppearance)Get(pet,"appearance");
+        var roleIds = store.Load();
+        box = (ComboBox)Get(room,"expression");
+        Action<int> pin = delegate(int index)
+        {
+            var pose = box.Items[index];
+            var active = box.SelectedItem;
+            open();
+            var item = row(index);
+            var top = row(0);
+            MouseAt(item, .45, move); MouseAt(item, .45, down); MouseAt(top, .45, move, true);
+            Require(((Border)top.Template.FindName("DropLine",top)).IsVisible, "Pose insertion marker");
+            MouseAt(top, .45, up);
+            Require(box.IsDropDownOpen && box.Items[0] == pose && box.SelectedItem == active &&
+                Get(pet,"appearance") == active, "Pose drag keeps active pose");
+            box.IsDropDownOpen = false;
+        };
+        var kira = PetAppearance.Find("shigurekira-heart");
+        var firefly = PetAppearance.Find("standing-timer");
+        rolePicker.SelectedItem = kira.Character;
+        style.SelectedItem = kira.Style;
+        pin(box.Items.IndexOf(kira));
+        rolePicker.SelectedItem = firefly.Character;
+        style.SelectedItem = firefly.Style;
+        Require(box.Items[0] == firefly, "Other role order unaffected");
+        var standard = box.Items[1];
+        pin(1);
+        style.SelectedIndex = 1;
+        var chibi = box.Items[2];
+        pin(2);
+        style.SelectedIndex = 0;
+        Require(box.Items[0] == standard, "Q poses do not replace standard pose order");
+        rolePicker.SelectedItem = kira.Character;
+        Require(box.Items[0] == kira, "Switching back restores preferred pose order");
+        open();
+        MouseAt(row(0), .45, move); MouseAt(row(0), .45, down); MouseAt(row(0), .45, up);
+        Require(!box.IsDropDownOpen && Get(pet,"appearance") == kira, "Click selects pinned pose");
+        rolePicker.SelectedItem = firefly.Character;
+        style.SelectedIndex = 1;
+        Require(box.Items[0] == chibi && store.Load().SequenceEqual(roleIds), "Q order retained, role order unchanged");
+        CallResult(pet,"SetAppearance",previous);
+        Console.WriteLine("PASS pose drag and selection with separate role/style order");
     }
 
     static void CheckDialogRoles(PetWindow pet)

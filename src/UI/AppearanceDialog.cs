@@ -13,9 +13,11 @@ internal sealed class AppearanceDialog : Window
     private readonly ComboBox style;
     private readonly ComboBox character;
     private readonly ObservableCollection<PetCharacterPack> roles = new ObservableCollection<PetCharacterPack>();
-    private readonly ChatRoleOrder roleOrder;
+    private readonly PickerOrder roleOrder;
     internal event Action RoleOrderChanged;
     private readonly ComboBox expression;
+    private readonly ObservableCollection<PetAppearance> poses = new ObservableCollection<PetAppearance>();
+    private PickerOrder poseOrder;
     private readonly Image preview;
     private readonly Grid screen;
     private readonly TextBlock digits;
@@ -33,7 +35,7 @@ internal sealed class AppearanceDialog : Window
 
     internal AppearanceDialog(PetAppearance current, Action<PetAppearance> apply, PetCharacterLibrary library = null,
         bool startup = false, Func<bool,bool> setStartup = null, Func<PetCharacterPack, PetAppearance> rememberedLook = null,
-        ChatRoleOrder roleOrder = null)
+        PickerOrder roleOrder = null)
     {
         this.apply = apply;
         this.rememberedLook = rememberedLook ?? (pack => pack.Appearances[0]);
@@ -108,7 +110,15 @@ internal sealed class AppearanceDialog : Window
         looksTab.Checked += delegate { ShowPage(false, scroll); };
 
         style = new ComboBox();
-        expression = new ComboBox { DisplayMemberPath = "DisplayLabel" };
+        expression = new ComboBox { DisplayMemberPath = "DisplayLabel", ItemsSource = poses };
+        if (roleOrder != null)
+        {
+            expression.ToolTip = "按住姿势上下拖动排序。每个角色的不同风格分别记忆。";
+            new RolePickerDrag(expression, delegate(int from, int to)
+            {
+                if (poseOrder != null) poseOrder.Move(poses, p => p.Id, from, to, this);
+            });
+        }
         AddSelector("人物风格", style);
         AddSelector("表情姿势", expression);
 
@@ -122,7 +132,6 @@ internal sealed class AppearanceDialog : Window
             Text = "03:00:00",
             FontFamily = new FontFamily("Consolas"),
             FontWeight = FontWeights.Bold,
-            Foreground = Brushes.Aquamarine,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -161,9 +170,17 @@ internal sealed class AppearanceDialog : Window
         style.SelectionChanged += delegate
         {
             if (populating || style.SelectedItem == null) return;
-            var options = ((PetCharacterPack)character.SelectedItem).Appearances.Where(a => a.Style == (string)style.SelectedItem);
             var old = expression.SelectedItem as PetAppearance;
-            Select(options.FirstOrDefault(a => old != null && a.Label == old.Label) ?? options.First());
+            PetAppearance next;
+            populating = true;
+            try
+            {
+                LoadPoses((PetCharacterPack)character.SelectedItem, (string)style.SelectedItem);
+                next = poses.FirstOrDefault(a => old != null && a.Label == old.Label) ?? poses.First();
+                expression.SelectedItem = next;
+            }
+            finally { populating = false; }
+            ApplySelection();
         };
         ShowPreview(current);
     }
@@ -268,6 +285,17 @@ internal sealed class AppearanceDialog : Window
         if (effects != null) effects.ShowSelection(role, selected);
     }
 
+    private void LoadPoses(PetCharacterPack pack, string selectedStyle)
+    {
+        if (poses.Count != 0 && poses[0].Character == pack && poses[0].Style == selectedStyle) return;
+        poses.Clear();
+        foreach (var pose in pack.Appearances.Where(p => p.Style == selectedStyle)) poses.Add(pose);
+        if (roleOrder == null) return;
+        poseOrder = roleOrder.ForPoses(pack);
+        poseOrder.Restore(poses, p => p.Id);
+        expression.ItemContainerStyle = poses.Count > 1 ? (Style)FindResource("RolePickerRow") : null;
+    }
+
     private void Populate(PetAppearance look)
     {
         populating = true;
@@ -282,7 +310,7 @@ internal sealed class AppearanceDialog : Window
             character.SelectedItem = look.Character;
             style.ItemsSource = look.Character.Appearances.Select(a => a.Style).Distinct().ToArray();
             style.SelectedItem = look.Style;
-            expression.ItemsSource = look.Character.Appearances.Where(a => a.Style == look.Style).ToArray();
+            LoadPoses(look.Character, look.Style);
             expression.SelectedItem = look;
         }
         finally { populating = false; }

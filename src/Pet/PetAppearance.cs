@@ -24,6 +24,7 @@ internal sealed class PetAppearance
     internal readonly bool ValidateOutlineOnImport;
     private readonly double imageScale, imageTopOffset;
     private readonly bool hasTimerCase;
+    private SolidColorBrush timerInk;
     private static readonly FontFamily CaseDigits = new FontFamily("Arial");
     private PetOutline alertOutline;
     internal bool SupportsIdleAnimation { get { return IdleActions.Count > 0; } }
@@ -78,7 +79,9 @@ internal sealed class PetAppearance
         Canvas.SetTop(sprite, top);
         screen.Width = timerScreen.Width * artWidth;
         screen.Height = timerScreen.Height * artHeight;
-        digits.Foreground = hasTimerCase ? Brushes.AliceBlue : PetWindow.TimerForeground;
+        // Sample the resting pose only once. Animation frames keep the same ink.
+        if (timerInk == null) timerInk = CharacterStyle.TimerBrush(Character.theme, Image, Screen);
+        digits.Foreground = timerInk;
         digits.FontFamily = hasTimerCase ? CaseDigits : PetWindow.TimerFontFamily;
         Canvas.SetLeft(screen, left + timerScreen.X * artWidth);
         Canvas.SetTop(screen, top + timerScreen.Y * artHeight);

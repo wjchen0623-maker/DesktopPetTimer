@@ -29,7 +29,7 @@ internal sealed partial class PetWindow
         };
         ChatUi.Resources(side, true);
         var sidebar = new ChatRoleSidebar(avatar, AvailableChatCharacters(), appearance.Character.id,
-            new ChatRoleOrder(new ChatStorage(ChatFolder)), delegate(ChatCharacter choice)
+            new PickerOrder(new ChatStorage(ChatFolder)), delegate(ChatCharacter choice)
             {
                 side.Close();
                 if (choice.Id == appearance.Character.id) return;

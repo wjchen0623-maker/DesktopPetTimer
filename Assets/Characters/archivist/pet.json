@@ -2,7 +2,7 @@
   "alertEffects": "ArchivistAlerts.json",
   "thoughtBubble": "ThoughtBubble.json",
   "version": 1, "id": "archivist", "name": "青栞", "entrance": "PeekEntrance.json",
-  "theme": { "accent": "#9FB77C", "trim": "#D9C3A1", "pattern": "ruled", "caption": "档案手记" },
+  "theme": { "accent": "#9FB77C", "trim": "#D9C3A1", "timerInk": "#E8D5AB", "pattern": "ruled", "caption": "档案手记" },
   "poses": [
     { "id": "archivist", "style": "立绘", "label": "青栞 · 档案员", "image": "Archivist.png",
       "screen": [0.3828125,0.3079427083333333,0.236328125,0.051432291666666664], "head": [0.5,0.109375],

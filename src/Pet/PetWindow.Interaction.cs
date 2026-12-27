@@ -228,7 +228,7 @@ internal sealed partial class PetWindow
         }
         CancelIdleAnimation();
         var dialog = new AppearanceDialog(appearance, ApplyRoomAppearance, characters, startupEntrance, SetStartupEntrance,
-            RememberedLook, new ChatRoleOrder(new ChatStorage(ChatFolder)))
+            RememberedLook, new PickerOrder(new ChatStorage(ChatFolder)))
         {
             Owner = this, Topmost = Topmost
         };
@@ -279,7 +279,7 @@ internal sealed partial class PetWindow
             if (sidebar != null) { collapse(); return; }
 
             var panels = (DockPanel)menu.Template.FindName("MenuPanels", menu);
-            var store = new ChatRoleOrder(new ChatStorage(ChatFolder));
+            var store = new PickerOrder(new ChatStorage(ChatFolder));
             sidebar = new ChatRoleSidebar(avatar, AvailableChatCharacters(), appearance.Character.id, store, delegate(ChatCharacter choice)
             {
                 if (choice.Id == appearance.Character.id) { collapse(); return; }

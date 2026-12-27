@@ -6,7 +6,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 
 // Keep the ComboBox's native mouse capture. A normal click or keyboard selection
-// still belongs to WPF. A vertical drag consumes the release before it selects a role.
+// still belongs to WPF. A vertical drag consumes the release before it selects a row.
 internal sealed class RolePickerDrag
 {
     private readonly ComboBox picker;
@@ -37,7 +37,7 @@ internal sealed class RolePickerDrag
 
     private void Begin(object sender, MouseButtonEventArgs e)
     {
-        if (!picker.IsDropDownOpen) return;
+        if (!picker.IsDropDownOpen || picker.Items.Count < 2) return;
         var row = ItemsControl.ContainerFromElement(picker, e.OriginalSource as DependencyObject) as ComboBoxItem;
         if (row == null) return;
         for (DependencyObject parent = row; parent != null; parent = VisualTreeHelper.GetParent(parent))

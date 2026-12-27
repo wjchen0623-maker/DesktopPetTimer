@@ -43,12 +43,24 @@ internal static class CharacterPackCheck
     {
         var screen = (Grid)Get(pet, "screen");
         var digits = (TextBlock)Get(pet, "digits");
+        var ink = (SolidColorBrush)digits.Foreground;
+        Require(ink.IsFrozen && ink.Color == (Color)ColorConverter.ConvertFromString(look.Character.theme.timerInk),
+            "Timer uses the configured character color: " + look.Id);
+        var frame = new FormatConvertedBitmap(look.Image, PixelFormats.Bgra32, null, 0);
+        var pixel = new byte[4];
+        foreach (var offset in new[] { .2, .5, .8 })
+        {
+            frame.CopyPixels(new Int32Rect((int)((look.Screen.X + offset * look.Screen.Width) * frame.PixelWidth),
+                (int)((look.Screen.Y + .5 * look.Screen.Height) * frame.PixelHeight),1,1),pixel,4,0);
+            Require(CharacterStyle.Contrast(ink.Color, Color.FromRgb(pixel[2],pixel[1],pixel[0])) >= 7,
+                "Readable timer ink: " + look.Id);
+        }
         string role = look.Character.id;
         if (role == "keqing" || role == "shigurekira")
         {
             var layer = look.Character.poses.Single(p => p.id == look.Id).timerCase;
             Require(layer != null && layer.asset == (role == "keqing" ? "KT2.png" : "RT2.png") &&
-                digits.Foreground == Brushes.AliceBlue && digits.FontFamily.Source == "Arial", "Selected timer: " + look.Id);
+                digits.FontFamily.Source == "Arial", "Selected timer: " + look.Id);
             // Before live text is drawn, the central display must be opaque, dark and empty.
             var bitmap = look.Image;
             var face = look.Screen;
@@ -61,7 +73,7 @@ internal static class CharacterPackCheck
                 if (pixels[i] > 140 || pixels[i + 1] > 90 || pixels[i + 2] > 90 || pixels[i + 3] < 240)
                     throw new Exception("Obstructed timer face: " + look.Id);
         }
-        else Require(digits.Foreground == PetWindow.TimerForeground, "Restore timer color: " + look.Id);
+        else Require(digits.FontFamily == PetWindow.TimerFontFamily, "Restore timer font: " + look.Id);
         var sample = new TextBlock { FontFamily = digits.FontFamily, FontWeight = digits.FontWeight,
             FontSize = digits.FontSize };
         var unconstrained = new Size(double.PositiveInfinity, double.PositiveInfinity);
@@ -137,6 +149,8 @@ internal static class CharacterPackCheck
                     Require(File.ReadAllLines(prefs)[2] == look.Id && ReferenceEquals(lib.Find(look.Id),look),
                         "Saved selection resolves to the same bundled pose: " + look.Id);
                     CheckTimerFace(pet, look);
+                    Require(((TextBlock)Get(pet,"digits")).Foreground == ((TextBlock)Get(dialog,"digits")).Foreground,
+                        "Preview and live timer share the same ink: " + look.Id);
                 }
             }
         });

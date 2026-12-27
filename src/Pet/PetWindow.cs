@@ -17,7 +17,6 @@ internal sealed partial class PetWindow : Window
 {
     /// <summary>计时器数字（倒计时显示）的字体定义；输入框需要与它保持一致。</summary>
     internal static readonly FontFamily TimerFontFamily = new FontFamily("Consolas");
-    internal static readonly Brush TimerForeground = Brushes.Aquamarine;
     internal const double TimerFontSize = 14.5;
     internal const int SingleClickDelayMilliseconds = 180;
     private readonly DispatcherTimer refresh = new DispatcherTimer();
@@ -145,7 +144,6 @@ internal sealed partial class PetWindow : Window
             FontFamily = TimerFontFamily,
             FontWeight = FontWeights.Bold,
             FontSize = TimerFontSize,
-            Foreground = TimerForeground,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };

@@ -77,7 +77,7 @@ internal sealed class ChatSession : IDisposable
     internal bool Busy { get { return State == ChatState.Waiting; } }
     internal bool BackupBusy { get; private set; }
     internal string LastSyncFolder { get { return sharedStorage.LoadSyncFolder(); } }
-    internal ChatRoleOrder SidebarOrder { get; private set; }
+    internal PickerOrder SidebarOrder { get; private set; }
     private const string SettingsTabOrderFile = "settings-tab-order.json";
     internal string[] LoadSettingsTabOrder() { return sharedStorage.Read<string[]>(SettingsTabOrderFile); }
     internal void SaveSettingsTabOrder(string[] pages) { sharedStorage.Write(SettingsTabOrderFile, ChatStorage.Json().Serialize(pages)); }
@@ -94,7 +94,7 @@ internal sealed class ChatSession : IDisposable
         this.storage = storage;
         this.sharedStorage = sharedStorage ?? storage;
         openingJournal = new ChatOpeningJournal(this.sharedStorage);
-        SidebarOrder = new ChatRoleOrder(this.sharedStorage);
+        SidebarOrder = new PickerOrder(this.sharedStorage);
         TopicLibrary = this.sharedStorage.OpenTopicLibrary();
         this.model = model;
         Character = character ?? ChatCharacter.Sparxie;

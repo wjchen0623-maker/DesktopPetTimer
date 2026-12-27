@@ -11,6 +11,7 @@ internal sealed class CharacterThemeSpec
     public string trim { get; set; }
     public string background { get; set; }
     public string ink { get; set; }
+    public string timerInk { get; set; }
     public string button { get; set; }
     public string pattern { get; set; }
     public string caption { get; set; }
@@ -42,6 +43,23 @@ internal sealed class CharacterStyle
         Caption = string.IsNullOrWhiteSpace(spec.caption) || spec.caption.Length > 40 ? "桌宠计时" : spec.caption.Trim();
         Portrait = CropPortrait(image, pose.Head);
         Header = DrawHeader(spec.pattern);
+    }
+
+    // Read the dial itself, since its background can differ from the dialog palette.
+    internal static SolidColorBrush TimerBrush(CharacterThemeSpec theme, BitmapSource image, Rect screen)
+    {
+        Color ink;
+        if (theme == null || (!TryColor(theme.timerInk, out ink) && !TryColor(theme.accent, out ink)))
+            ink = SampleAccent(image);
+        int x = Math.Min(image.PixelWidth - 1, (int)((screen.X + screen.Width / 2) * image.PixelWidth));
+        int y = Math.Min(image.PixelHeight - 1, (int)((screen.Y + screen.Height / 2) * image.PixelHeight));
+        var pixel = new byte[4];
+        var source = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+        source.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
+        var face = Color.FromRgb(pixel[2], pixel[1], pixel[0]);
+        var brush = new SolidColorBrush(Readable(ink, face, 7));
+        brush.Freeze();
+        return brush;
     }
 
     private static bool TryColor(string text, out Color color)
