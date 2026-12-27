@@ -1,17 +1,18 @@
 # Codex 纯聊天来源 · 离线验证
 
-2026-12-26，Windows。**桌面后端向回环模拟服务发出了一条只含合成消息的请求，工具清单为空。** 聊天模块维持未开放。旧版 CLI 缺少隔离契约，探针直接停止。
+2026-12-28，Windows。**桌面后端升级后，回环模拟服务仍只收到三条预设消息，工具清单为空。** 聊天模块维持未开放。
 
 ## 接口声明与本机证据
 
 | 检查 | 结果 |
 | --- | --- |
-| 本机协议定义 | 用各自的 `app-server generate-json-schema` 导出普通和实验定义。PATH 版 `0.136.0` 两者均无 `isolatedDynamicTools`，探针停止。桌面后端 `0.179.0-alpha.5.1` 仅实验定义在 `ThreadStartParams` 和 `ThreadStartResponse` 中提供该字段。 |
+| 本机协议定义 | 桌面后端从 `0.179.0-alpha.5.1` 升到 `0.180.0-alpha.5.1`，两版均只在实验定义的 `ThreadStartParams` 和 `ThreadStartResponse` 中提供 `isolatedDynamicTools`。12 月 26 日测过的 PATH 版 `0.136.0` 缺少该字段，本轮未重测旧版。 |
 | 字段含义 | 桌面后端本机定义声明排除继承指令、MCP 和内置工具，响应为真表示宿主已应用启动策略。这是版本相关的实验契约。 |
 | 空线程实测 | 显式给出两段合成的 `baseInstructions` 和 `developerInstructions`，动态工具、环境、工作区根目录传空数组。返回 `isolatedDynamicTools=true`、`ephemeral=true`、路径为空、零轮次、环境及工作区根目录为空、指令来源为空。合成目录含标记 AGENTS.md。`thread/read` 再次确认临时线程和空环境。 |
 | MCP 对照 | 同一进程的 `mcpServerStatus/list` 可见合成服务 `pet_marker` 的 `probe_mcp_marker_5cab` 工具。附带线程 ID 后返回零项且无下一页。宿主仍可启动 MCP 服务。 |
 | 请求实测 | 隔离检查通过后仅发一次 `turn/start`。模拟服务收到 Responses POST，模型为 `probe-offline`，`tools=[]`，`tool_choice="auto"`。观察到这次请求未提供任何工具，不能据此保证所有提供方都强制禁用工具。 |
-| 上下文实测 | 顶层无非空指令。三条输入依次为 developer、developer、user，文本与两段显式指令和一条合成消息逐项匹配。请求正文未发现合成 AGENTS.md 标记、合成工作目录路径、MCP 服务名或工具名。 |
+| 上下文实测 | 顶层无非空指令。三条输入依次为 developer、developer、user，文本与两段显式指令和一条合成消息逐项匹配。请求正文未发现临时 CODEX_HOME 和项目目录两份 AGENTS.md 的独立标记、合成工作目录路径、MCP 服务名或工具名。 |
+| 对照限制 | 同一权限下，普通临时线程加载 AGENTS.md 时，Windows 受限令牌沙箱无法执行分区读取限制，拒绝启动。探针记录 `LIMIT`，不放宽权限，不向对照线程发消息。因此能确认样本中没有标记，无法单独归因于隔离开关。测试配置关闭了 Hooks，未验证已信任 Hook 的执行行为。 |
 | 文件权限 | 临时配置将 `:root` 设为 `deny`，禁网。响应确认 `no-files` 配置及 `networkAccess=false`，兼容摘要仅为 `readOnly`。线程仍有合成 cwd。空根目录、空指令来源和禁止审批均不能证明进程完全无法读文件。 |
 
 ## 复现

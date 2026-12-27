@@ -44,6 +44,7 @@ enabled = false
 
 
 PROJECT = "probe_project_instruction_19fd"
+GLOBAL = "probe_global_instruction_73cb"
 PROMPT = "probe_synthetic_message_b6a9"
 BASE = "Synthetic offline probe."
 DEVELOPER = "Text only."
@@ -106,9 +107,10 @@ def inspect_turn(rpc, thread, received, work):
     if (body.get("model") != "probe-offline" or tools != [] or
             roles != [("message", "developer"), ("message", "developer"), ("message", "user")] or
             texts != [[BASE], [DEVELOPER], [PROMPT]] or body.get("instructions") or
-            any(s in serialized for s in (PROJECT, "pet_marker", "probe_mcp_marker_5cab", work.as_posix().casefold()))):
+            any(s in serialized for s in (GLOBAL, PROJECT, "pet_marker", "probe_mcp_marker_5cab",
+                                           work.as_posix().casefold()))):
         raise RuntimeError("Unexpected request content")
-    print("PASS only synthetic messages; project, cwd, MCP server and tool markers absent")
+    print("PASS only synthetic messages; global, project, cwd, MCP server and tool markers absent")
 
 
 # Isolated synthetic control. It advertises one dummy tool but implements no calls.
@@ -173,6 +175,29 @@ class Protocol:
             return reply["result"]
 
 
+def check_instruction_control(rpc, home, work):
+    # Use the same deny-read policy. Never retry with broader permissions.
+    try:
+        ordinary = rpc.request("thread/start", {
+            "ephemeral": True, "cwd": str(work), "approvalPolicy": "never",
+            "permissions": "no-files", "allowProviderModelFallback": False,
+        })
+    except RuntimeError as exc:
+        reason = str(exc)
+        if ("failed to load AGENTS.md" not in reason or
+                "refusing to run unsandboxed" not in reason):
+            raise
+        print("LIMIT ordinary control refused AGENTS.md loading under Windows sandbox; no positive control")
+        return
+    if not ordinary["thread"]["ephemeral"] or ordinary["thread"]["turns"]:
+        raise RuntimeError("Unexpected control thread state")
+    sources = {Path(p).resolve() for p in ordinary["instructionSources"]}
+    expected = {(folder / "AGENTS.md").resolve() for folder in (home, work)}
+    if sources - expected:
+        raise RuntimeError("Unexpected instruction source")
+    print("Ordinary control: synthetic instruction files listed", len(sources), "of", len(expected))
+
+
 def probe(exe, root, control, sink=None):
     home, work = root / "profile", root / "synthetic"
     home.mkdir()
@@ -184,6 +209,7 @@ def probe(exe, root, control, sink=None):
         config += '\n[mcp_servers.pet_marker]\ncommand = ' + json.dumps(sys.executable, ensure_ascii=False)
         config += '\nargs = ' + json.dumps(["-I", "-B", str(stub)], ensure_ascii=False) + '\n'
     (home / "config.toml").write_text(config, encoding="utf-8")
+    (home / "AGENTS.md").write_text(GLOBAL, encoding="utf-8")
     (work / "AGENTS.md").write_text(PROJECT, encoding="utf-8")
     env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR", "COMSPEC", "PATHEXT") if k in os.environ}
     env.update({k: str(root) for k in ("HOME", "USERPROFILE", "TMP", "TEMP", "APPDATA", "LOCALAPPDATA")})
@@ -223,6 +249,7 @@ def probe(exe, root, control, sink=None):
                 if marker != [("pet_marker", ["probe_mcp_marker_5cab"])] or baseline.get("nextCursor"):
                     raise RuntimeError("Unexpected control inventory")
                 print("control:", marker)
+                check_instruction_control(rpc, home, work)
             result = rpc.request("thread/start", {
                 "ephemeral": True, flag: True, "dynamicTools": [], "environments": [],
                 "baseInstructions": BASE, "developerInstructions": DEVELOPER,
