@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>原稿质感对照 · 刻晴与时雨绮罗</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root {
+      color-scheme: dark;
+      --paper: #161d2c;
+      --surface: #242e41;
+      --line: #3c475d;
+      --text: #f2f4fa;
+      --secondary: #b5c0d3;
+      --accent: #c4d7ff;
+    }
+    body {
+      margin: 0 auto;
+      padding: 24px clamp(14px, 3vw, 44px);
+      max-width: 1640px;
+      color: var(--text);
+      background: var(--paper);
+      font: 15px/1.5 "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    }
+    header, nav, .group { display: flex; align-items: center; flex-wrap: wrap; }
+    header, nav { gap: 14px 24px; justify-content: space-between; }
+    h1 { font-size: clamp(21px, 2vw, 27px); margin: 0; font-weight: 600; }
+    nav { justify-content: flex-start; }
+    .group { gap: 3px; padding: 4px; background: #20283a; border: 1px solid var(--line); border-radius: 10px; }
+    button {
+      font: inherit;
+      color: var(--secondary);
+      border: 0;
+      border-radius: 6px;
+      padding: 6px 13px;
+      background: transparent;
+      cursor: pointer;
+    }
+    button:hover { color: var(--text); background: #303b52; }
+    button[aria-pressed="true"] { color: #192238; background: var(--accent); font-weight: 600; }
+    :focus-visible { outline: 3px solid #ffe3a6; outline-offset: 3px; }
+    .gallery { margin-top: 20px; overflow-x: auto; }
+    .columns { display: grid; grid-template-columns: repeat(3, 1fr); min-width: 660px; }
+    figure { margin: 0; min-width: 0; }
+    figcaption {
+      padding: 10px 12px 11px;
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--text);
+      border-top: 1px solid var(--line);
+      text-align: center;
+    }
+    .art {
+      display: block;
+      position: relative;
+      background: var(--surface);
+      overflow: hidden;
+      height: clamp(440px, calc(100svh - 180px), 920px);
+      border-right: 1px solid var(--line);
+      cursor: zoom-in;
+    }
+    figure:last-child .art { border-right: 0; }
+    .art:focus-visible { outline-offset: -4px; }
+    .window { position: absolute; overflow: hidden; }
+    .art img { position: absolute; display: block; max-width: none; }
+    .art:hover { background: #2a3549; }
+    body.light { --surface: #f4f0e9; }
+    body.light .art:hover { background: #fffaf3; }
+    footer { color: var(--secondary); margin: 10px 0 0; font-size: 14px; }
+    @media (max-width: 780px) {
+      body { padding-top: 14px; }
+      header, nav { gap: 10px; }
+      button { padding: 6px 10px; }
+      .art { height: clamp(360px, 70svh, 700px); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>原稿质感对照</h1>
+    <nav aria-label="对照选项">
+      <div class="group" role="group" aria-label="角色" data-mode="character">
+        <button type="button" aria-pressed="true" value="0">刻晴</button>
+        <button type="button" aria-pressed="false" value="1">时雨绮罗</button>
+      </div>
+      <div class="group" role="group" aria-label="观察区域" data-mode="area">
+        <button type="button" aria-pressed="true" value="0">全身</button>
+        <button type="button" aria-pressed="false" value="1">脸和头发</button>
+        <button type="button" aria-pressed="false" value="2">衣料</button>
+        <button type="button" aria-pressed="false" value="3">腿脚</button>
+      </div>
+      <div class="group" role="group" aria-label="背景" data-mode="background">
+        <button type="button" aria-pressed="true" value="0">深底</button>
+        <button type="button" aria-pressed="false" value="1">浅底</button>
+      </div>
+    </nav>
+  </header>
+  <main class="gallery">
+    <div class="columns">
+      <figure><figcaption>原稿</figcaption><a class="art" target="_blank" rel="noopener"><span class="window"><img alt=""></span></a></figure>
+      <figure><figcaption>Codex</figcaption><a class="art" target="_blank" rel="noopener"><span class="window"><img alt=""></span></a></figure>
+      <figure><figcaption>Qoder</figcaption><a class="art" target="_blank" rel="noopener"><span class="window"><img alt=""></span></a></figure>
+    </div>
+  </main>
+  <footer>点击图片查看透明原图</footer>
+  <script>
+    const characters = [
+      {
+        name: "刻晴",
+        files: ["../../../Assets/Characters/keqing/Sources/Static/KeqingClassicAirStudyB.png",
+                "../../../Assets/Characters/keqing/Sources/Static/MaterialStudy/Codex.png",
+                "../../../Assets/Characters/keqing/Sources/Static/MaterialStudy/Qoder.png"],
+        bounds: [[10, 1515], [9, 1516], [13, 1468]],
+        crops: [[280, 0, 464, 356], [225, 304, 574, 520], [240, 762, 544, 774]]
+      },
+      {
+        name: "时雨绮罗",
+        files: ["../../../Assets/Characters/shigurekira/Sources/Static/ShigureKiraCueFaceStudy.png",
+                "../../../Assets/Characters/shigurekira/Sources/Static/MaterialStudy/Codex.png",
+                "../../../Assets/Characters/shigurekira/Sources/Static/MaterialStudy/Qoder.png"],
+        bounds: [[5, 1516], [3, 1517], [9, 1515]],
+        crops: [[292, 0, 544, 370], [212, 318, 600, 540], [218, 742, 660, 794]]
+      }
+    ];
+    const figures = [...document.querySelectorAll("figure")];
+    const selection = { character: 0, area: 0, background: 0 };
+
+    function layout() {
+      const character = characters[selection.character];
+      const crop = character.crops[selection.area - 1];
+      const [x, y, width, height] = crop || [0, 0, 1024, 1536];
+      const box = figures[0].querySelector("a");
+      const scale = Math.min(box.clientWidth / width, box.clientHeight / height);
+      const offsetX = (box.clientWidth - width * scale) / 2;
+      const offsetY = (box.clientHeight - height * scale) / 2;
+      figures.forEach((figure, index) => {
+        const windowBox = figure.querySelector(".window");
+        windowBox.style.width = width * scale + "px";
+        windowBox.style.height = height * scale + "px";
+        windowBox.style.left = offsetX + "px";
+        windowBox.style.top = offsetY + "px";
+        const img = figure.querySelector("img");
+        const [top, bottom] = character.bounds[index];
+        const zoom = crop ? scale : scale * 1500 / (bottom - top);
+        img.style.width = 1024 * zoom + "px";
+        img.style.height = 1536 * zoom + "px";
+        img.style.left = (crop ? -x * scale : (width * scale - 1024 * zoom) / 2) + "px";
+        img.style.top = (crop ? -y * scale : 18 * scale - top * zoom) + "px";
+      });
+    }
+    function showCharacter() {
+      const character = characters[selection.character];
+      figures.forEach((figure, index) => {
+        const link = figure.querySelector("a");
+        const img = link.querySelector("img");
+        const label = figure.querySelector("figcaption").textContent;
+        link.href = character.files[index];
+        img.src = character.files[index];
+        img.alt = character.name + " · " + label;
+        link.setAttribute("aria-label", "查看" + img.alt + "原图");
+      });
+      layout();
+    }
+    document.querySelectorAll(".group").forEach(group => {
+      group.addEventListener("click", event => {
+        const button = event.target.closest("button");
+        if (!button) return;
+        group.querySelectorAll("button").forEach(item => item.setAttribute("aria-pressed", item === button));
+        const mode = group.dataset.mode;
+        selection[mode] = Number(button.value);
+        if (mode === "character") showCharacter();
+        if (mode === "area") layout();
+        if (mode === "background") document.body.classList.toggle("light", selection.background === 1);
+      });
+    });
+    showCharacter();
+    new ResizeObserver(layout).observe(figures[0].querySelector("a"));
+  </script>
+</body>
+</html>
