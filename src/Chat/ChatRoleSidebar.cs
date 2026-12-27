@@ -17,6 +17,39 @@ internal sealed class ChatRoleOrder
     internal ChatRoleOrder(ChatStorage storage) { this.storage = storage; }
     internal string[] Load() { return storage.Read<string[]>(FileName) ?? new string[0]; }
     internal void Save(string[] ids) { storage.Write(FileName, ChatStorage.Json().Serialize(ids)); }
+
+    internal void Restore<T>(ObservableCollection<T> items, Func<T,string> key)
+    {
+        var available = items.ToDictionary(key);
+        int next = 0;
+        foreach (string id in Load())
+        {
+            T role;
+            if (id == null || !available.TryGetValue(id, out role)) continue;
+            int index = items.IndexOf(role);
+            if (index != next) items.Move(index, next);
+            available.Remove(id);
+            next++;
+        }
+    }
+
+    internal bool Move<T>(ObservableCollection<T> items, Func<T,string> key, int from, int to, Window owner)
+    {
+        if (from < 0 || to < 0 || from == to || from >= items.Count || to >= items.Count) return false;
+        var ids = items.Select(key).ToList();
+        var id = ids[from];
+        ids.RemoveAt(from);
+        ids.Insert(to, id);
+        try { Save(ids.ToArray()); }
+        catch (Exception error)
+        {
+            if (!(error is IOException || error is UnauthorizedAccessException)) throw;
+            DialogTheme.Message(owner, "角色排序", "未能保存顺序，请检查聊天数据目录的写入权限。");
+            return false;
+        }
+        items.Move(from, to);
+        return true;
+    }
 }
 
 internal sealed class ChatRoleSidebar : Border
@@ -87,17 +120,7 @@ internal sealed class ChatRoleSidebar : Border
 
     internal void RefreshOrder()
     {
-        var available = order.ToDictionary(c => c.Id);
-        int next = 0;
-        foreach (string id in store.Load())
-        {
-            ChatCharacter role;
-            if (id == null || !available.TryGetValue(id, out role)) continue;
-            int index = order.IndexOf(role);
-            if (index != next) order.Move(index, next);
-            available.Remove(id);
-            next++;
-        }
+        store.Restore(order, c => c.Id);
     }
 
     private ListBoxItem RowAt(Point point)
@@ -156,20 +179,8 @@ internal sealed class ChatRoleSidebar : Border
         Roles.ReleaseMouseCapture();
         if (!moved && row != null && row.DataContext == item)
             ((Button)row.Template.FindName("Pick", row)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if (to < 0) return;
-        var ids = order.Select(c => c.Id).ToList();
-        int from = order.IndexOf(item);
-        ids.RemoveAt(from);
-        ids.Insert(to, item.Id);
-        try { store.Save(ids.ToArray()); }
-        catch (Exception error)
-        {
-            if (!(error is IOException || error is UnauthorizedAccessException)) throw;
-            DialogTheme.Message(Window.GetWindow(this), "角色排序", "未能保存顺序，请检查聊天数据目录的写入权限。");
-            return;
-        }
-        order.Move(from, to);
-        Roles.ScrollIntoView(item);
+        if (store.Move(order, c => c.Id, order.IndexOf(item), to, Window.GetWindow(this)))
+            Roles.ScrollIntoView(item);
     }
 
     internal bool CancelDrag()

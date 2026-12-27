@@ -227,9 +227,14 @@ internal sealed partial class PetWindow
             return;
         }
         CancelIdleAnimation();
-        var dialog = new AppearanceDialog(appearance, ApplyRoomAppearance, characters, startupEntrance, SetStartupEntrance, RememberedLook)
+        var dialog = new AppearanceDialog(appearance, ApplyRoomAppearance, characters, startupEntrance, SetStartupEntrance,
+            RememberedLook, new ChatRoleOrder(new ChatStorage(ChatFolder)))
         {
             Owner = this, Topmost = Topmost
+        };
+        dialog.RoleOrderChanged += delegate
+        {
+            if (dialogRoles != null) ((ChatRoleSidebar)dialogRoles.Content).RefreshOrder();
         };
         RefreshIdleInterval();
         animationSettingsPanel = new IdleAnimationSettingsPanel(idleAnimationEnabled, idleMinimumMinutes, idleMaximumMinutes,

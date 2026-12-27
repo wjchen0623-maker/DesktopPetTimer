@@ -237,6 +237,55 @@ internal static class InteractionCheck
         Require(!sidebar.IsVisible, "Sidebar closes on selection");
     }
 
+    static void CheckRoomOrder(PetWindow pet, Window room)
+    {
+        const int move = 0x200, down = 0x201, up = 0x202;
+        var box = (ComboBox)Get(room, "character");
+        var store = (ChatRoleOrder)Get(room, "roleOrder");
+        var current = box.SelectedItem;
+        var before = box.Items.Cast<PetCharacterPack>().Select(c => c.id).ToList();
+        Require(before.SequenceEqual(store.Load()), "Room opens in saved sidebar order");
+        Action open = delegate
+        {
+            // A real click establishes ComboBox capture and keyboard focus on the isolated desktop.
+            NativeClick(box);
+            var popup = (System.Windows.Controls.Primitives.Popup)box.Template.FindName("PART_Popup",box);
+            CheckRunner.Until(() => popup.IsOpen && popup.Child.IsVisible && popup.Child.IsArrangeValid &&
+                box.ItemContainerGenerator.ContainerFromIndex(2) != null, "Room list did not open");
+            // SendMessage below targets the popup's own HWND, not the owner HWND.
+            Mouse.Capture(popup.Child, CaptureMode.SubTree);
+        };
+        open();
+        Func<int,ComboBoxItem> row = index => (ComboBoxItem)box.ItemContainerGenerator.ContainerFromIndex(index);
+        var first = row(0);
+        var third = row(2);
+        MouseAt(third, .4, move); MouseAt(third, .4, down); MouseAt(first, .4, move, true);
+        Require(((Border)first.Template.FindName("DropLine",first)).IsVisible, "Room drag shows insertion marker");
+        MouseAt(first, .4, up);
+        var desired = before[2];
+        before.RemoveAt(2);
+        before.Insert(0,desired);
+        Require(box.IsDropDownOpen && current == box.SelectedItem && ((PetAppearance)Get(pet,"appearance")).Character == current &&
+            before.SequenceEqual(store.Load()) && before.SequenceEqual(box.Items.Cast<PetCharacterPack>().Select(c => c.id)),
+            "Room drag keeps the selected character and persists order without closing");
+        first = row(0); third = row(2);
+        MouseAt(first, .4, move); MouseAt(first, .4, down); MouseAt(third, .4, move, true);
+        box.IsDropDownOpen = false;
+        MouseAt(box, .4, up);
+        Require(before.SequenceEqual(store.Load()), "Closing the picker cancels unfinished drag");
+        var sidebar = OpenRoles(pet,room);
+        Require(before.SequenceEqual(sidebar.Roles.Items.Cast<ChatCharacter>().Select(c => c.Id)), "Shared room and sidebar order");
+        PickRole(sidebar, (ChatCharacter)sidebar.Roles.SelectedItem);
+        open();
+        int other = box.SelectedIndex == 0 ? 1 : 0;
+        var target = (PetCharacterPack)box.Items[other];
+        MouseAt(row(other), .4, move); MouseAt(row(other), .4, down); MouseAt(row(other), .4, up);
+        Require(!box.IsDropDownOpen && ((PetAppearance)Get(pet,"appearance")).Character == target,
+            "A simple click still selects the role after a drag");
+        box.SelectedItem = current;
+        Console.WriteLine("PASS room role drag, marker, cancellation, shared order and normal click");
+    }
+
     static void CheckDialogRoles(PetWindow pet)
     {
         var timer = (TimerDialog)Get(pet, "settingsDialog");
@@ -266,6 +315,8 @@ internal static class InteractionCheck
         var room = (Window)Get(pet, "appearanceDialog");
         sidebar = OpenRoles(pet, room);
         PickRole(sidebar, (ChatCharacter)sidebar.Roles.SelectedItem);
+        CheckRoomOrder(pet, room);
+        Require(deadline.Equals(Get(pet,"deadline")), "Room reorder keeps countdown deadline");
         room.Close();
 
         CallResult(pet, "OpenChat", true);

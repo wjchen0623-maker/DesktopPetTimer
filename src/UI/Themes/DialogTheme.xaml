@@ -443,6 +443,30 @@
       </Setter.Value>
     </Setter>
   </Style>
+  <Style x:Key="RolePickerRow" TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ComboBoxItem">
+          <Grid>
+            <Border x:Name="Row" Background="Transparent" Padding="{TemplateBinding Padding}" CornerRadius="5">
+              <DockPanel>
+                <Path DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center" Cursor="SizeNS"
+                      Stroke="{DynamicResource Muted}" StrokeThickness="1.6" Opacity=".75"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M1,1 H12 M1,5 H12 M1,9 H12"/>
+                <ContentPresenter/>
+              </DockPanel>
+            </Border>
+            <Border x:Name="DropLine" IsHitTestVisible="False" Height="2" CornerRadius="1"
+                    Background="{DynamicResource Accent}" Visibility="Collapsed"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Selected}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style TargetType="ComboBox">
     <Setter Property="Padding" Value="12,7,30,7"/>
     <Setter Property="Foreground" Value="{DynamicResource Ink}"/>

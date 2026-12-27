@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -11,6 +12,9 @@ internal sealed class AppearanceDialog : Window
 {
     private readonly ComboBox style;
     private readonly ComboBox character;
+    private readonly ObservableCollection<PetCharacterPack> roles = new ObservableCollection<PetCharacterPack>();
+    private readonly ChatRoleOrder roleOrder;
+    internal event Action RoleOrderChanged;
     private readonly ComboBox expression;
     private readonly Image preview;
     private readonly Grid screen;
@@ -28,11 +32,13 @@ internal sealed class AppearanceDialog : Window
     private IEnumerable<PetAppearance> Looks { get { return library == null ? PetAppearance.All : library.Appearances; } }
 
     internal AppearanceDialog(PetAppearance current, Action<PetAppearance> apply, PetCharacterLibrary library = null,
-        bool startup = false, Func<bool,bool> setStartup = null, Func<PetCharacterPack, PetAppearance> rememberedLook = null)
+        bool startup = false, Func<bool,bool> setStartup = null, Func<PetCharacterPack, PetAppearance> rememberedLook = null,
+        ChatRoleOrder roleOrder = null)
     {
         this.apply = apply;
         this.rememberedLook = rememberedLook ?? (pack => pack.Appearances[0]);
         this.library = library;
+        this.roleOrder = roleOrder;
         Title = "角色小屋";
         Width = 400;
         Height = 600;
@@ -58,7 +64,16 @@ internal sealed class AppearanceDialog : Window
             DockPanel.SetDock(import,Dock.Right);
             row.Children.Add(import);
         }
-        character = new ComboBox { DisplayMemberPath = "name" };
+        character = new ComboBox { DisplayMemberPath = "name", ItemsSource = roles };
+        if (roleOrder != null)
+        {
+            character.ItemContainerStyle = (Style)FindResource("RolePickerRow");
+            character.DropDownOpened += delegate { roleOrder.Restore(roles, r => r.id); };
+            new RolePickerDrag(character, delegate(int from, int to)
+            {
+                if (roleOrder.Move(roles, r => r.id, from, to, this) && RoleOrderChanged != null) RoleOrderChanged();
+            });
+        }
         row.Children.Add(character);
         form.Children.Add(row);
         System.Windows.Automation.AutomationProperties.SetName(character, "角色");
@@ -125,7 +140,7 @@ internal sealed class AppearanceDialog : Window
             CornerRadius = new CornerRadius(9),
             Margin = new Thickness(0, 4, 0, 4)
         });
-        character.ToolTip = "每个角色单独记住立绘和姿势。切换时倒计时继续。";
+        character.ToolTip = "单击切换角色，按住上下拖动排序。顺序与头像侧栏共用。";
         if (setStartup != null)
         {
             var entry = new CheckBox { Content = "启动入场 · 全局", ToolTip = "启动桌宠时播放当前角色的入场动作", IsChecked = startup, Margin = new Thickness(0,0,0,12) };
@@ -258,7 +273,12 @@ internal sealed class AppearanceDialog : Window
         populating = true;
         try
         {
-            character.ItemsSource = Looks.Select(a => a.Character).Distinct().ToArray();
+            if (roles.Count == 0 || !roles.Contains(look.Character))
+            {
+                roles.Clear();
+                foreach (var pack in Looks.Select(a => a.Character).Distinct()) roles.Add(pack);
+                if (roleOrder != null) roleOrder.Restore(roles, r => r.id);
+            }
             character.SelectedItem = look.Character;
             style.ItemsSource = look.Character.Appearances.Select(a => a.Style).Distinct().ToArray();
             style.SelectedItem = look.Style;
