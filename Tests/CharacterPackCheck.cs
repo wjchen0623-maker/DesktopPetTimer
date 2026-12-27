@@ -80,6 +80,17 @@ internal static class CharacterPackCheck
             ((PetAppearance)Get(pet,"appearance")).Id=="portrait-original","Old preferences start in the original standing pose");
         Require(!lib.Issues.Any() && lib.Find("pack:archivist/archivist").Id=="archivist",
             "A previously imported role now resolves to the bundled pose without a duplicate or load error");
+        var retired = new Dictionary<string,string> {
+            { "keqing", "keqing-lead" }, { "shigurekira", "shigurekira-encore" }
+        };
+        foreach (var entry in retired)
+        {
+            var first = PetAppearance.All.First(a => a.Character.id == entry.Key);
+            Require(lib.Find(entry.Value,retired) == first &&
+                lib.Find("pack:" + entry.Key + "/" + entry.Value) == first,
+                "A retired pose keeps its character: " + entry.Key);
+        }
+        Require(lib.Find("missing-role",retired) == PetAppearance.All[0], "Missing role falls back safely");
         Call(pet,"StartCountdown",TimeSpan.FromMinutes(3));
         object deadline = Get(pet,"deadline");
         Gallery(pet,delegate(AppearanceDialog dialog)
@@ -97,7 +108,7 @@ internal static class CharacterPackCheck
                 Require(initial == role.Appearances[0], "First visit uses the default of " + role.id);
                 if (role.id == "keqing" || role.id == "shigurekira")
                     Require(initial.Id == (role.id == "keqing" ? "keqing-paired" : "shigurekira-standing"),
-                        "First visit should show the two-handed timer pose for " + role.id);
+                        "First visit should show the selected default pose for " + role.id);
                 foreach (var look in role.Appearances)
                 {
                     styles.SelectedItem = look.Style;

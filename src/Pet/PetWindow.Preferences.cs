@@ -20,14 +20,14 @@ internal sealed partial class PetWindow
             bool parsed;
             if (values.Length > 0 && bool.TryParse(values[0], out parsed)) alwaysOnTop = parsed;
             if (values.Length > 1 && bool.TryParse(values[1], out parsed)) playSound = parsed;
-            if (values.Length > 2) appearance = characters.Find(values[2]);
+            if (values.Length > 15) ReadRoleChoices(values[15], lastLooks);
+            if (values.Length > 2) appearance = characters.Find(values[2], lastLooks);
             int effectValue;
             // 新版按角色保存，旧数字槽的占位 0 并不代表用户选过固定特效。
             if (values.Length <= 14 && values.Length > 3 && int.TryParse(values[3], out effectValue) &&
                 effectValue >= 0 && effectValue < legacyEffects.Length)
                 selectedEffects["sparxie"] = legacyEffects[effectValue];
             if (values.Length > 14) ReadRoleChoices(values[14], selectedEffects);
-            if (values.Length > 15) ReadRoleChoices(values[15], lastLooks);
             int hold;
             if (values.Length > 16 && int.TryParse(values[16], out hold) && hold >= 0 && hold <= 2)
                 alertHoldSeconds = hold;

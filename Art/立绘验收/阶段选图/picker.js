@@ -80,7 +80,7 @@ function render() {
       visible.push(a.id);
       const card = document.createElement('article');
       card.innerHTML='<button class="art '+(who==='K'?'legs':'finger')+'" aria-label="放大 '+a.id+'"><img loading="lazy" decoding="async" alt="'+a.title+'" src="'+a.src+'"></button>'+
-      '<div class="meta"><div><strong>'+a.id+'</strong> <b>'+a.title+'</b></div><span>'+a.tag+'</span></div>'+
+      '<div class="meta"><div><strong>'+a.id+'</strong> <b>'+a.title+'</b></div><span>'+(a.tag==='已收录'?'上轮收录':a.tag)+'</span></div>'+
       '<button class="pick" data-id="'+a.id+'" aria-label="选择 '+a.id+'"></button>';
       card.querySelector('.art').onclick=()=>openPhoto(a.id);
       card.querySelector('.pick').onclick=()=>toggle(a.id);

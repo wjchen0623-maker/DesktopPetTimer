@@ -13,12 +13,25 @@ internal sealed class PetCharacterLibrary
     {
         get { return PetAppearance.All.Concat(installed.OrderBy(p => p.Key,StringComparer.Ordinal).SelectMany(p => p.Value.Appearances)); }
     }
-    internal PetAppearance Find(string id)
+    internal PetAppearance Find(string id, IDictionary<string,string> lastLooks = null)
     {
         var match = Appearances.FirstOrDefault(a => a.Id == id);
         if (match != null) return match;
         // A formerly imported role can become bundled without invalidating saved selections.
-        return PetAppearance.All.FirstOrDefault(a => id == "pack:" + a.Character.id + "/" + a.Id) ?? PetAppearance.All[0];
+        match = PetAppearance.All.FirstOrDefault(a => id == "pack:" + a.Character.id + "/" + a.Id);
+        if (match != null) return match;
+        // A retired pose should not change the active character or its chat history.
+        if (!string.IsNullOrEmpty(id))
+        {
+            foreach (var role in Appearances.Select(a => a.Character).Distinct())
+            {
+                string saved;
+                if ((lastLooks != null && lastLooks.TryGetValue(role.id, out saved) && saved == id)
+                    || id.StartsWith("pack:" + role.id + "/", StringComparison.Ordinal))
+                    return role.Appearances[0];
+            }
+        }
+        return PetAppearance.All[0];
     }
 
     internal PetCharacterLibrary(string directory)
