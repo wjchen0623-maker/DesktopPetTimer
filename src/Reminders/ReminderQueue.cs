@@ -126,6 +126,12 @@ internal sealed class ReminderQueue
 
     internal void OnEdit(ReminderEvent previous, ReminderEvent replacement)
     {
+        DateTimeOffset until;
+        if (terminal.TryGetValue(previous, out until))
+        {
+            terminal.Remove(previous);
+            if (previous.HasSameSchedule(replacement)) terminal[replacement] = until;
+        }
         DateTimeOffset since;
         if (served.TryGetValue(previous, out since))
         {

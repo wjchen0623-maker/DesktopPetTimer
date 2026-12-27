@@ -33,6 +33,7 @@ internal static class ReminderCheck
             QueuePriorityAndExpiry();
             QueueBrowseAndCollect();
             FairRepeats();
+            EditTerminalCard();
             QuietHours();
             ClockChanges();
             RollbackPendingCards();
@@ -261,6 +262,29 @@ internal static class ReminderCheck
         Require(queue.Select(events, card, now.AddSeconds(59), Zone, null, out resumed) == card &&
             queue.Select(events, card, now.AddMinutes(1), Zone, null, out resumed) == null && !ask.Muted, "补发从实际展示起计时，超时不代为确认");
         Console.WriteLine("PASS 并发优先级、挂起删除、结束询问的回应时间");
+    }
+
+    private static void EditTerminalCard()
+    {
+        var now = At(2,10,0);
+        foreach (bool move in new[] { false, true })
+        {
+            var queue = new ReminderQueue();
+            var instant = EventAt(Local(2,10,0),Local(2,10,0),ReminderLevel.AtTime);
+            var events = new List<ReminderEvent>{ instant };
+            bool resumed;
+            var card = queue.Select(events,null,now,Zone,null,out resumed);
+            ReminderSchedule.MarkShown(instant,card,now);
+            var edit = instant.Clone();
+            edit.Title = "新标题";
+            if (move) edit.LocalStart = edit.LocalEnd = edit.LocalRemindAt = Local(2,10,5);
+            Require(edit.Validate(Local(2,10,0).AddSeconds(20),instant) == null,"当前分钟的瞬时日程允许保存");
+            queue.OnEdit(instant,edit);
+            Require(!queue.KeepTerminal(instant,now.AddSeconds(20)) &&
+                queue.KeepTerminal(edit,now.AddSeconds(59)) == !move &&
+                !queue.KeepTerminal(edit,now.AddMinutes(1)),"改名保留原截止时间，改期不继承应答窗口");
+        }
+        Console.WriteLine("PASS 瞬时日程改名保留原应答截止时间，改期清除");
     }
 
     private static void FairRepeats()
