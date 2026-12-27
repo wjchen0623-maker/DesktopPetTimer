@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>计时器设计对照 · 刻晴与时雨绮罗</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:1512px;background:#f6f5f2;color:#24243a;font:15px/1.5 "Microsoft YaHei UI",sans-serif;padding:26px 32px}
+header,.bar,.tools,.opts,footer{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header,.bar{justify-content:space-between}
+h1,h2,p{margin:0}h1{font-size:26px;letter-spacing:1px} h2{font-size:18px;display:flex;align-items:center;gap:10px}
+header p{color:#716e81;font-size:13px;margin-top:3px}
+button,select{font:inherit;border:1px solid #d9d6dd;border-radius:10px;background:white;color:inherit;cursor:pointer;padding:7px 12px}
+button:hover,select:hover{border-color:#74629c}
+button[aria-pressed=true]{background:#363152;color:white;border-color:#363152}
+.tools{margin:18px 0;gap:18px}.opts{gap:5px}
+.opts b{margin-right:6px;font-size:13px;color:#736d85}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
+.grid.original{grid-template-columns:minmax(0,455px);justify-content:center}
+.original article:not(:first-child){display:none}
+article{border:1px solid #e2dfe6;border-radius:17px;overflow:hidden;background:#fff}
+.title{padding:15px 18px 12px}.title p{margin-top:5px;color:#716d82;font-size:14px}
+.title i{font:700 16px/28px Arial;width:28px;text-align:center;background:#ede8f9;color:#604895;border-radius:8px}
+article:nth-child(2) i{background:#584383;color:white}article:last-child i{color:#226685;background:#deeff6}
+.scene{position:relative;overflow:hidden;isolation:isolate;aspect-ratio:2.05;background:radial-gradient(ellipse at 54% 22%,#514769,#26243c)}
+.scene+.scene{border-top:3px solid white;background:radial-gradient(ellipse at 54% 22%,#3e547a,#1e2c46)}
+.scene span{position:absolute;top:9px;left:10px;font-size:12px;border-radius:6px;padding:3px 8px;background:#141324cf;color:#fff}
+.stage{position:absolute;left:50%;top:50%;transform-origin:0 0}
+.stage img,.dial{position:absolute;max-width:none;display:block}
+.dial{overflow:visible}
+.full .scene{aspect-ratio:auto;height:var(--ht)}
+.full .stage{width:300px;height:440px;overflow:hidden}
+.bar{margin-top:17px;color:#716d82;font-size:13px}
+footer{font-size:13px;margin:14px 0;color:#716d82}
+@media(max-width:1000px){body{padding:14px}.grid{gap:7px}.title{padding:10px}.title p{font-size:12px}}
+@media(max-width:760px){.grid{grid-template-columns:1fr}.tools{gap:7px}select{max-width:90vw}button,select{font-size:14px}.scene{max-height:290px}}
+</style>
+<header><div><h1>计时器 · 三款设计对照</h1><p>刻晴 &nbsp; / &nbsp; 时雨绮罗　　同一姿势，同一时刻</p></div>
+<div class="opts" id="view"><button>表盘特写</button><button>桌面 100%</button><button>桌面 50%</button></div></header>
+<div class="tools">
+<div class="opts"><b>刻晴</b><select id="k" aria-label="刻晴姿势"></select></div>
+<div class="opts"><b>绮罗</b><select id="r" aria-label="绮罗姿势"></select></div>
+<div class="opts" id="sample"><b>试读</b><button>03:25:08</button><button>00:04:36</button><button>00:00:00</button></div>
+</div>
+<main class="grid">
+<article><div class="title"><h2><i>A</i>原框轻改</h2><p>保留银框与宝石，换上角色配色和等宽数字。</p></div></article>
+<article><div class="title"><h2><i>B</i>角色专属</h2><p>金叶紫晶与星翼冰晶，细光条表示剩余时间。</p></div></article>
+<article><div class="title"><h2><i>C</i>浅屏大字</h2><p>浅色底配深色粗体，六位数字占满内屏。</p></div></article>
+</main>
+<div class="bar"><button id="old" aria-pressed="false">对照原版绿字</button><span>仅供选型 · 切换姿势或尺寸不影响桌宠设置</span></div>
+<script>
+// 选图时的原画坐标快照，依次为编号、姿势、图片、内屏 x/y/宽/高、立绘缩放与垂直偏移。
+const poses = [
+  [
+    ["K63","自然站姿 · 双手捧表","../../Assets/Characters/keqing/Portraits/Standard/KeqingStancePair.png",415,562,190,49,1.0318725099601593,-0.012941463313413013],
+    ["K12","霓裾翩跹 · 双手捧表","../../Assets/Characters/keqing/Portraits/Standard/KeqingOpulentSoft.png",417,575,188,51,1.048582995951417,-0.026075404858299595],
+    ["K22","叉腰看表","../../Assets/Characters/keqing/Portraits/Standard/KeqingAkimboWatch.png",671,321,165,48,1.0311877903118778,-0.008906699292191992],
+    ["K15","凝神思索","../../Assets/Characters/keqing/Portraits/Standard/KeqingPonder.png",702,488,192,50,1.0332446808510638,-0.010264122063386524],
+    ["K21","远眺","../../Assets/Characters/keqing/Portraits/Standard/KeqingLookout.png",576,540,184,43,1.0318725099601593,-0.006223543326693227]
+  ],
+  [
+    ["R60","正面持表 · 挥手问好","../../Assets/Characters/shigurekira/Portraits/Standard/ShigureKiraWaveV6.png",431,506,268,62,1.0264200792602378,-0.008210521246147072],
+    ["R23","开演倒数","../../Assets/Characters/shigurekira/Portraits/Standard/ShigureKiraCueA.png",120,421,197,51,1.028457974851092,-0.006212428303551731],
+    ["R17","星光独唱","../../Assets/Characters/shigurekira/Portraits/Standard/KiraSolo.png",119,421,198,52,1.0380761523046091,-0.004892075818303274],
+    ["R18","谢幕飞吻","../../Assets/Characters/shigurekira/Portraits/Standard/KiraKiss.png",121,422,198,52,1.0270984798413747,-0.006208002864066975],
+    ["R16","俏皮眨眼 · 双手捧表","../../Assets/Characters/shigurekira/Portraits/Chibi/ShigureKiraChibiSoft.png",329,992,377,73,0.9546411682892906,0.07907344546824291]
+  ]
+];
+const $=s=>document.querySelector(s);
+let view=0, sample=0, compare=false;
+const times=['03:25:08','00:04:36','00:00:00'];
+const selectors=[$('#k'),$('#r')];
+const tiles=[];
+const px=n=>n+'px';
+function place(node,x,y,w,h){
+  Object.assign(node.style,{left:px(x),top:px(y),width:px(w),height:px(h)});
+}
+function draw(id,mode,w,h,key){
+  const ice=id[0]==='R', dress=id==='K12', pale=mode===2, ornate=mode===1;
+  const accent=ice?'#86eaff':dress?'#aac9ff':'#fadd93';
+  const ink=ice?'#e3fcff':'#faf1ff', dark=ice?'#102646':'#321e51';
+  const jewel=ice?'#2997e2':dress?'#3b53c9':'#9044de';
+  const time=times[sample];
+  if(compare) return '<text x="0" y="0" dy=".32em" text-anchor="middle" fill="aquamarine" font-family="Consolas" font-weight="700" font-size="'+Math.min(w/4.95,h*.78)+'">'+time+'</text>';
+  const width=w*(pale?1.045:ornate?1.025:1);
+  const height=h*(pale?(ice?1.05:1.115):1);
+  const x=width/2,y=height/2;
+  const fill=pale?(ice?'#ebfaff':'#fff7ed'):dark;
+  const border=pale?(ice?'#6eb5ca':'#b29acb'):accent;
+  const face=ice?'<rect x="'+(-x)+'" y="'+(-y)+'" width="'+width+'" height="'+height+'" rx="'+(id==='R60'?6:12)+'"/>':
+    `<path d="M${8-x} ${-y}H${x-8}l8 8V${y-8}l-8 8H${8-x}l-8 -8V${8-y}Z"/>`;
+  let out='';
+  if(ornate||pale){
+    out+=`<defs><linearGradient id="${key}" x2="0" y2="1"><stop stop-color="${pale?'#fff':ice?'#173e62':'#482964'}"/><stop offset="1" stop-color="${pale?fill:ice?'#071829':'#1b112f'}"/></linearGradient></defs>
+    <g transform="translate(0 ${pale?-2:0})" fill="url(#${key})" stroke="${border}" stroke-width="${ornate?2.4:2}">${face}</g>`;
+  }
+  if(ornate){
+    const gem=`<path d="M0 -12L10 0 0 12 -10 0Z" fill="${jewel}" stroke="${accent}" stroke-width="1.8"/>
+      <path d="M0 -10L-8 0H0L5 -4Z" fill="#fff" opacity=".65"/><path d="M0 10L8 0H0Z" fill="#32155a" opacity=".55"/> `;
+    const wings=ice?`<path d="M4 2Q18 -2 28 -19Q10 -18 3 -6M7 3Q20 4 25 -6L11 -4M6 6L16 9 10 3" fill="#73c3f4" stroke="#e5fbff" stroke-width="1.7"/><path d="M7 -2L22 -14" stroke="white" stroke-width="2"/>`:
+      `<path d="M5 -3Q7 -16 24 -18Q22 -7 5 -3M5 2Q14 -5 20 0Q12 7 5 2" fill="${dress?'#859bef':'#db9a49'}" stroke="${accent}" stroke-width="1.8"/><path d="M5 -3L19 -14" stroke="${accent}" stroke-width="1.5"/>`;
+    const gap=({K63:17,K12:17,K21:14,K22:15,K15:15,R60:26,R16:14})[id]??17;
+    const size=id==='R16'?1.08:id==='R60'?1.1:.94;
+    for(let dir of [-1,1]){
+      // Q 版双手包住侧边，晶翼移至上沿，保留握表的指尖。
+      if(id==='R16')out+=`<g transform="scale(${dir} 1) translate(14 ${-y-8}) scale(.82)">${wings}</g>`;
+      else out+=`<g transform="scale(${dir} 1) translate(${x+gap} 0) scale(${size})"><g transform="rotate(${id==='K63'||dress?-26:0})">${wings}</g>${gem}</g>`;
+    }
+    const line=width*.77, pos=y-4;
+    out+=`<rect x="${-line/2}" y="${pos-1}" width="${line}" height="2.2" rx="1" fill="#ffffff45"/>
+      <rect x="${-line/2}" y="${pos-1}" width="${line*[.68,.23,0][sample]}" height="2.2" rx="1" fill="${accent}"/>`;
+  }
+  const digitColor=pale?dark:ink;
+  const colonColor=pale?jewel:accent;
+  const textW=width*(pale ? .93 : ornate ? .824 : .87);
+  const textH=Math.min(height*(pale ? .81 : ornate ? .66 : .73),textW*.244);
+  const dy=pale?-2:ornate?-2:0;
+  out+=`<svg x="${-textW/2}" y="${dy-textH/2}" width="${textW}" height="${textH}" viewBox="0 0 200 42" preserveAspectRatio="none">
+   <text font-family="Arial,sans-serif" font-size="52" font-weight="700" fill="${digitColor}" stroke="${digitColor}" stroke-width="${pale?1.25:0}" y="39.5" text-anchor="middle">`;
+  for(let i=0;i<3;i++)out+=`<tspan x="${29+i*71}" textLength="56" lengthAdjust="spacingAndGlyphs">${time.slice(i*3,i*3+2)}</tspan>`;
+  out+='</text>';
+  for(let cx of [64.5,135.5])for(let cy of [14,29])out+=`<circle cx="${cx}" cy="${cy}" r="3.6" fill="${colonColor}"/>`;
+  return out+'</svg>';
+}
+function resize(){
+  for(const {scene,stage,img,dial,role} of tiles){
+    const [, , ,x,y,w,h,scale,offset]=poses[role][selectors[role].selectedIndex];
+    const full=view!==0, zoom=full?Math.min(view===1?1:.5,scene.clientWidth/300):scene.clientWidth/Math.max(416,w*1.46);
+    const ratio=full?280/1024*scale:1;
+    const left=full?150-512*ratio:-x-w/2, top=full?10+420*offset:-y-h/2;
+    place(img,left,top,1024*ratio,1536*ratio);
+    place(dial,left+x*ratio,top+y*ratio,w*ratio,h*ratio);
+    stage.style.transform='scale('+zoom+')'+(full?' translate(-50%,-50%)':'');
+    scene.style.setProperty('--ht',px(440*zoom+8));
+  }
+}
+function render(){
+  $('main').classList.toggle('full',view!==0);
+  for(const {role,mode,img,dial,scene} of tiles){
+    const [id,title,path,,,w,h]=poses[role][selectors[role].selectedIndex];
+    if(img.getAttribute('src')!==path)img.src=path;
+    img.alt=title;
+    scene.querySelector('span').textContent=(role?'绮罗':'刻晴')+' · '+id;
+    dial.setAttribute('viewBox',[-w/2,-h/2,w,h].join(' '));
+    dial.innerHTML=draw(id,mode,w,h,'screen'+role+mode);
+  }
+  resize();
+}
+selectors.forEach((select,role)=>{
+  for(const [id,title] of poses[role])select.add(new Option(id+'  '+title,id));
+  select.onchange=render;
+});
+document.querySelectorAll('article').forEach((card,mode)=>{
+  for(let role=0;role<2;role++){
+    const scene=document.createElement('div');
+    scene.className='scene';
+    scene.innerHTML='<div class="stage"><img alt=""><svg class="dial" aria-hidden="true"></svg></div><span></span>';
+    card.append(scene);
+    tiles.push({scene,role,mode,stage:scene.firstChild,img:scene.querySelector('img'),dial:scene.querySelector('svg')});
+  }
+});
+function group(id,change){
+  const buttons=document.querySelectorAll(id+' button');
+  buttons.forEach((b,i)=>{
+    b.setAttribute('aria-pressed',i===0);
+    b.onclick=()=>{buttons.forEach(item=>item.setAttribute('aria-pressed',item===b));change(i);render()};
+  });
+}
+group('#view',i=>view=i);
+group('#sample',i=>sample=i);
+$('#old').onclick=()=>{
+  compare=!compare;
+  $('main').classList.toggle('original',compare);
+  $('#old').setAttribute('aria-pressed',compare);
+  $('#old').textContent=compare?'返回三款设计':'对照原版绿字';
+  document.querySelectorAll('.title').forEach(el=>el.hidden=compare);
+  render();
+};
+window.addEventListener('resize',resize);
+render();
+</script>
+</html>
