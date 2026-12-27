@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>随身时计 · 刻晴与时雨绮罗</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;background:#f6f5f2;color:#242436;max-width:1460px;padding:26px 32px;font:15px/1.55 "Microsoft YaHei UI",sans-serif}
+header,nav,footer,.caption,.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,footer,.caption{justify-content:space-between}
+h1,h2,p{margin:0}h1{font-size:26px;letter-spacing:.04em}
+p,footer,small{color:#676776;font-size:13px}a{color:#584484;text-underline-offset:3px}
+nav{gap:6px}button{font:inherit;font-size:14px;color:inherit;cursor:pointer;border:1px solid #d8d6de;background:#fff;padding:7px 14px;border-radius:9px}
+button[aria-pressed=true]{background:#313044;color:white;border-color:#313044}
+.line{margin:20px 0 10px;gap:14px}
+.line:after{content:"";flex:1;height:1px;background:#dbd9e1}
+h2{font-size:18px;color:#614199}#r h2{color:#215e90}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:15px}
+article{overflow:hidden;border:1px solid #e2e0e5;background:white;border-radius:14px}
+.preview{display:flex;align-items:center;justify-content:center;background:linear-gradient(115deg,#d4c7cc,#cebcc4 50%,#dfd1d5);aspect-ratio:2.03;overflow:hidden}
+#r .preview{background:linear-gradient(110deg,#dfebfc,#dbe6f8 55%,#dce5f6)}
+svg{display:block;width:100%;height:100%}
+.small svg{width:var(--width);height:auto}
+.small .preview{background:#e9e9ef!important;aspect-ratio:auto;height:115px}
+.caption{padding:12px 15px}strong{font-size:16px}
+em{color:#634596;font:700 14px Consolas,monospace;padding-right:10px}
+#r em{color:#24548c}
+footer{margin:18px 0 5px}footer a{margin-left:12px}
+@media(max-width:860px){.grid{grid-template-columns:1fr}body{padding:16px}.caption{padding:8px 10px}.preview{max-height:275px}nav{margin-top:6px}}
+.preview:has([href="Qoder.png"]){background:#e7e5e4!important}
+main{padding:1px 16px 16px;margin:0 -16px}
+.small .preview:has([href="Qoder.png"]){background:#e9e9ef!important}
+</style>
+<header><div><h1>随身时计 · 道具选稿</h1><p>各选一件，点击款式查看设计原图。</p></div>
+<nav aria-label="对照尺寸"><button aria-pressed="true">看细节</button><button aria-pressed="false">约 70 px</button><button aria-pressed="false">约 35 px</button></nav></header>
+<main>
+<section id="k"><div class="line"><h2>刻晴</h2><small>KEQING</small></div><div class="grid"></div></section>
+<section id="r"><div class="line"><h2>时雨绮罗</h2><small>SHIGURE KIRA</small></div><div class="grid"></div></section>
+</main>
+<footer><span>按外壳宽度估算。方表上行为时、分，下行为进度和秒。读数仅供演示。</span><div><a href="../立绘验收/计时器选型.html">上一轮对照</a><a href="美术协作手册.md">共创手册</a></div></footer>
+<script>
+// 编号、名称、图片、外壳范围、空屏试读位置。原稿保持不变。
+const options = [
+ ['KT1','紫漆剑鞘','刻晴概念.png',[48,52,1435,291]],
+ ['KT2','霓裾折扇','刻晴概念.png',[87,350,1350,606]],
+ ['KT3','紫晶星冠','Qoder.png',[56,82,911,657],[512,433,131]],
+ ['RT1','星声磁带','绮罗概念.png',[101,38,1334,426]],
+ ['RT2','霜蓝缎带','绮罗概念.png',[78,495,1405,510]],
+ ['RT3','蝴蝶结随身表','Qoder.png',[222,803,590,624],[514,1138,127]]
+];
+for (const [code, title, file, box, screen] of options) {
+  const [x,y,w,h]=box, key=code[0].toLowerCase();
+  const size=screen?[1024,1536]:[1536,1024];
+  const card=document.createElement('article');
+  const reading=screen ? `<text x="${screen[0]}" y="${screen[1]}" dy=".32em" font-family="Consolas,monospace" font-weight="bold" font-size="${screen[2]}" text-anchor="middle" fill="${key==='k'?'#fff0c6':'#ecfcff'}">03:25</text>
+  <g transform="translate(${screen[0]} ${screen[1]+screen[2]*.8})" fill="${key==='k'?'#edc279':'#98dfff'}">
+   <rect x="-161" y="-7" width="175" height="14" rx="7" fill="#555568"/><rect x="-161" y="-7" width="120" height="14" rx="7"/>
+   <text x="34" y="0" dy=".32em" font-family="Consolas,monospace" font-weight="bold" font-size="71">08s</text>
+  </g>` : '';
+  const frame=[x-w*.048,y-h*.055,w*1.096,h*1.11];
+  card.innerHTML=`<a class="preview" href="${file}" aria-label="查看${title}原图">
+    <svg viewBox="${frame.join(' ')}" preserveAspectRatio="xMidYMid meet">
+    <svg x="${x-w*.048}" y="${y}" width="${w*1.096}" height="${h}" viewBox="${[x-w*.048,y,w*1.096,h].join(' ')}" overflow="hidden">
+    <image href="${file}" width="${size[0]}" height="${size[1]}"/>${reading}</svg></svg></a>
+    <div class="caption"><strong><em>${code}</em>${title}</strong><small>${screen?'Qoder · 模拟读数':'Codex'}</small></div>`;
+  document.querySelector('#'+key+' .grid').append(card);
+}
+const buttons=document.querySelectorAll('nav button');
+buttons.forEach((b,i)=>b.onclick=()=>{
+  buttons.forEach(t=>t.setAttribute('aria-pressed',t===b));
+  document.body.classList.toggle('small',i>0);
+  document.body.style.setProperty('--width',(i===1?70:35)*1.096+'px');
+});
+</script></html>
