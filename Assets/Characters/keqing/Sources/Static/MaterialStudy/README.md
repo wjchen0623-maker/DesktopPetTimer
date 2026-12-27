@@ -1,6 +1,10 @@
 # 刻晴 · 原装叉腰看表
 
-[唯一输入图 B](../KeqingClassicAirStudyB.png) · [候选透明立绘](Codex.png)
+[原稿 B](../KeqingClassicAirStudyB.png) · [Codex 稿](Codex.png) · [Qoder 稿](Qoder.png) · [三栏对照](../../../../../../Art/立绘验收/原稿质感对照/index.html)
+
+两组都只以 B 稿为参考。Qoder CN 在独立会话中调用内置 ImageGen 一次，要求一手叉腰、另一手侧托空表、微侧身看表，保留原稿五官、发丝、衣饰材质和光影。Qoder 将近白底结果去背后交付透明 PNG。其侧身幅度较大，表盘位置较低，鞋跟从侧面可见。
+
+## Codex 稿
 
 双轮均使用内置 imagegen，独立从 B 原图编辑。以手掌托表、叉腰和轻微转肩为动作变化，保留原装深紫折领鞋、金托珍珠与双侧袜纹。
 

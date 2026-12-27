@@ -1,5 +1,11 @@
 # 时雨绮罗 · A 稿挥手局部编辑
 
+[原稿 A](../ShigureKiraCueFaceStudy.png) · [Codex 稿](Codex.png) · [Qoder 稿](Qoder.png) · [三栏对照](../../../../../../Art/立绘验收/原稿质感对照/index.html)
+
+两组都只以 A 稿为参考。Qoder CN 在独立会话中调用内置 ImageGen 一次，要求将 V 字手势换成挥手，保留托表动作、抬腿姿势和原稿质感。Qoder 将近白底结果去背后交付透明 PNG。两稿在手腕倾斜角度、袖口和手臂位置上有差异。
+
+## Codex 稿
+
 [候选 Codex.png](Codex.png) 使用内置 imagegen。两次都只传入 [A 原图](../ShigureKiraCueFaceStudy.png)，开启透明背景。第二次从原图重新开始。全身同尺寸并排、脸和衣饰按原像素对照，未保存对照图。
 
 ## 取舍与检查
