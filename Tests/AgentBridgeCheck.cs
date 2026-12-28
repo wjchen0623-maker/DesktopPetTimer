@@ -7,6 +7,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Web.Script.Serialization;
+using Map = System.Collections.Generic.Dictionary<string, object>;
 
 internal static class AgentBridgeCheck
 {
@@ -51,6 +52,35 @@ internal static class AgentBridgeCheck
         }
     }
 
+    private static void CheckCodexShell()
+    {
+        // Launch the exported command exactly as PowerShell receives it. Calling
+        // the EXE directly would miss quoting and stdin forwarding regressions.
+        var config = (Map)new JavaScriptSerializer().DeserializeObject(AgentHook.Configuration("Codex"));
+        var events = (Map)config["hooks"];
+        var names = new[] { "UserPromptSubmit", "PermissionRequest", "Stop", "Interrupt" };
+        var phases = new[] { AgentPhase.Working, AgentPhase.Permission, AgentPhase.Finished, AgentPhase.Interrupted };
+        var shell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+        for (int i = 0; i < names.Length; i++)
+        {
+            var rule = (Map)((object[])events[names[i]])[0];
+            var handler = (Map)((object[])rule["hooks"])[0];
+            var start = new ProcessStartInfo(shell, "-NoProfile -NonInteractive -Command \"" + handler["command"] + "\"") {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
+                RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            using (var child = Process.Start(start))
+            {
+                child.StandardInput.WriteLine(Payload(names[i]));
+                child.StandardInput.Close();
+                AgentSignal signal;
+                Require(child.WaitForExit(5000) && child.ExitCode == 0 &&
+                    Received.TryTake(out signal, 2000) && signal.Phase == phases[i] && signal.Source == "Codex",
+                    "Exported PowerShell hook receives stdin: " + names[i]);
+            }
+        }
+    }
+
     private static AgentSignal Receive(string source, string name, AgentPhase phase)
     {
         Run(source, Payload(name));
@@ -86,6 +116,7 @@ internal static class AgentBridgeCheck
         using (var listener = new AgentListener(Received.Add))
         {
             listener.Start();
+            CheckCodexShell();
             for (int i = 0; i < 50; i++)
             {
                 AgentSignal signal;

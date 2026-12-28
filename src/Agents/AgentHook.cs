@@ -41,7 +41,10 @@ internal static class AgentHook
         var path = Assembly.GetExecutingAssembly().Location.Replace('\\', '/');
         if (path.IndexOfAny(new[] { '%', '!', '$', (char)96 }) >= 0)
             throw new InvalidOperationException("请使用路径中不含 %、!、$ 或反引号的安装目录。");
-        var command = "\"" + path + "\" --agent-hook " + source;
+        // Codex Desktop runs Windows hooks via PowerShell. A quoted string
+        // alone is an expression; use the call operator to launch the EXE.
+        var executable = source == "Codex" ? "& '" + path.Replace("'", "''") + "'" : "\"" + path + "\"";
+        var command = executable + " --agent-hook " + source;
         var events = new Dictionary<string, object>();
         foreach (var pair in Events)
         {
