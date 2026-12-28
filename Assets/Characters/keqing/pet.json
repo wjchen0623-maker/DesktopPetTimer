@@ -2,6 +2,7 @@
   "version": 1,
   "id": "keqing",
   "name": "刻晴",
+  "alertEffects": "KeqingAlerts.json",
   "theme": {
     "background": "#241E3A",
     "ink": "#EDE8F5",
