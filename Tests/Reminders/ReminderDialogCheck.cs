@@ -454,8 +454,60 @@ internal static class ReminderDialogCheck
         Require(events.Count == 2 && events[1].Id == later.Id && events[1].Muted && events[1].UpcomingMentioned &&
             events[1].Title == "修改全组标题" && events[0].Recurrence.Closed, "整组改名不重新提醒");
         Require(pet.DeleteReminder(change.Id) && !events.Any() && store.ReadHistory().Count == 2, "删除本次及以后");
+        CycleTitleProgress(pet,dialog,events);
         dialog.Close();
         Console.WriteLine("PASS 周期预览、跨角色保留草稿、回车、编辑范围、跳过、停止与删除");
+    }
+
+    // 将轮询推进到第一期结束后，再回拨到可编辑时段。第二期已提前提醒并确认。
+    private static void CycleTitleProgress(PetWindow pet, ReminderDialog dialog, List<ReminderEvent> events)
+    {
+        var store = (ReminderStore)Get(pet,"reminderStore");
+        var queue = (ReminderQueue)Get(pet,"reminderQueue");
+        var zone = TimeZoneInfo.Local;
+        var start = DateTime.Today.AddDays(7).AddHours(10);
+        var first = new ReminderEvent { Title = "周期记录", LocalStart = start, LocalEnd = start.AddMinutes(10),
+            LocalRemindAt = start, Level = ReminderLevel.Repeat, LeadMinutes = 1440, RepeatMinutes = 1440,
+            Recurrence = ReminderRecurrence.Start(start,1,1,3) };
+        string error;
+        Require(pet.SaveReminder(first,out error),"创建每日提醒");
+        var wake = ReminderSchedule.ToUtc(start,zone).AddMinutes(15);
+        Require(store.ArchiveEnded(events,null,wake,zone,queue) && events.Count == 2,"跨日后保留过期待回应项并续排");
+        var second = events.Single(e => e.Recurrence.Number == 2);
+        bool resumed;
+        var advance = queue.Select(events,null,wake,zone,null,out resumed,second);
+        Require(advance != null && advance.Event == second && !resumed,"第二期提前点可用");
+        ReminderSchedule.MarkShown(second,advance,wake);
+        ReminderSchedule.Acknowledge(second,wake);
+        var late = queue.Select(events,null,wake,zone,null,out resumed);
+        Require(late != null && late.Event == first && late.IsTerminal,"第一期为过期补发卡");
+        ReminderSchedule.MarkShown(first,late,wake);
+        Require(store.TrySave(events),"保存两期不同进度");
+
+        foreach (bool series in new[] { false, true })
+        {
+            var old = events.Single(e => e.Id == first.Id);
+            Invoke(dialog,"LoadEditor",old);
+            ((ComboBox)Get(dialog,"cycleScope")).SelectedIndex = series ? 1 : 0;
+            string name = series ? "整组改名" : "单次改名";
+            ((TextBox)Get(dialog,"title")).Text = name;
+            Click(dialog,"保存事件");
+            var edited = events.Single(e => e.Id == first.Id);
+            Require(edited.Title == name && edited.TerminalCard && !queue.KeepTerminal(old,wake) &&
+                queue.KeepTerminal(edited,wake.AddSeconds(59)) && !queue.KeepTerminal(edited,wake.AddMinutes(1)),
+                name + "保留首次展示截止时间");
+            var saved = store.Load();
+            var following = saved.Single(e => e.Id == second.Id);
+            Require(saved.Count == 2 && following.Title == (series ? name : second.Title) && following.Muted &&
+                following.LastFiredUtcTicks == advance.ReminderSlotTicks && following.Recurrence.HasNext,
+                name + "保留后续已收到状态及续排规则");
+            Require(!new ReminderQueue().Pending(saved,wake.AddMinutes(-9),zone,null).Any() &&
+                !ReminderSchedule.Evaluate(saved,wake,zone).Any(),"重读后无旧卡或重复提醒");
+        }
+        Require(store.ArchiveEnded(events,null,wake.AddMinutes(1),zone,queue) &&
+            events.Single().Id == second.Id && store.ReadHistory().Count(h => h.Event.Id == first.Id) == 1,
+            "到期只归档一次，后续不丢失");
+        Console.WriteLine("PASS 周期单次及整组改名，保留已确认实例和原应答期限，重读不恢复过期卡");
     }
 
     private static void CheckQuietEditor(PetWindow pet, string folder)
