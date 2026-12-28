@@ -6,6 +6,9 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 internal static class AgentUiCheck
@@ -76,6 +79,72 @@ internal static class AgentUiCheck
             "/hooks", "已启用", "untrusted", "desktop-pet@sweet-dream-pet", "--agent-hook Codex",
             "不手动上报", "近期通知", "最近收到" }.All(text.Contains) && Get(pet,"agentListener") == listener &&
             status.Header == before, "Codex help distinguishes trust from reception without changing state");
+    }
+    static Rect ScreenBounds(FrameworkElement element)
+    {
+        return new Rect(element.PointToScreen(new Point()), element.PointToScreen(new Point(element.ActualWidth, element.ActualHeight)));
+    }
+    static void CheckRecentLayout(PetWindow pet, ContextMenu menu, MenuItem entry, MenuItem recent)
+    {
+        const string source = "测试_中文长名称工作助手多任务并行测试用工作助手";
+        var start = DateTime.Now;
+        Send(pet, source, AgentPhase.Permission);
+        DrainSignals();
+        var row = (MenuItem)recent.Items[0];
+        var header = (DockPanel)row.Header;
+        var stamp = (TextBlock)header.Children[0];
+        var name = (TextBlock)header.Children[1];
+        CheckRunner.Until(() => row.IsVisible && row.IsArrangeValid && row.ActualWidth > 0, "Live receipt not laid out");
+        var panel = (FrameworkElement)((Popup)recent.Template.FindName("PART_Popup", recent)).Child;
+        var border = (Border)row.Template.FindName("Row", row);
+        var work = System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(pet).Handle).WorkingArea;
+        var screen = new Rect(work.X - 1, work.Y - 1, work.Width + 2, work.Height + 2);
+        Require(recent.IsSubmenuOpen && (string)row.ToolTip == source && recent.Items.Count == 8 &&
+            (stamp.Text.StartsWith(start.ToString("HH:mm:ss")) || stamp.Text.StartsWith(DateTime.Now.ToString("HH:mm:ss"))),
+            "Open history updates with full source and local time");
+        foreach (int width in new[] { 500, 240 })
+        {
+            panel.MaxWidth = width;
+            panel.UpdateLayout();
+            DrainSignals();
+            var bounds = ScreenBounds(panel);
+            Console.WriteLine("Panel {0}, work area {1}, opacity {2}, header {3}", bounds, work, border.Opacity, VisibleText(header));
+            Require(screen.Contains(bounds) && bounds.Contains(ScreenBounds(row)), "History and latest row inside work area");
+            var bitmap = new RenderTargetBitmap((int)Math.Ceiling(panel.ActualWidth), (int)Math.Ceiling(panel.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(panel);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using (var file = File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "history-" + width + ".png"))) encoder.Save(file);
+            Require(stamp.Text.EndsWith("等待授权") && stamp.TranslatePoint(new Point(stamp.ActualWidth, 0), panel).X < panel.ActualWidth &&
+                name.Text == source && name.ActualWidth > 0 && name.TextTrimming == TextTrimming.CharacterEllipsis,
+                "Time and phase fit, literal source trims independently");
+        }
+        Require(border.Opacity == 1, "History readable at full opacity");
+        CheckRunner.ClickMenu(row);
+        Require(menu.IsOpen && recent.IsSubmenuOpen, "Reading a receipt leaves history open");
+        menu.IsOpen = false;
+        panel.ClearValue(FrameworkElement.MaxWidthProperty);
+        var area = SystemParameters.WorkArea;
+        foreach (var x in new[] { area.Left, area.Right - pet.Width })
+        foreach (var y in new[] { area.Top, area.Bottom - pet.Height })
+        {
+            pet.Left = x;
+            pet.Top = y;
+            DrainSignals();
+            menu.IsOpen = true;
+            CheckRunner.Until(() => entry.IsVisible, "Missing Agent menu at screen edge");
+            entry.IsSubmenuOpen = true;
+            CheckRunner.Until(() => recent.IsVisible, "Missing history at screen edge");
+            recent.BringIntoView();
+            recent.IsSubmenuOpen = true;
+            CheckRunner.Until(() => row.IsVisible && panel.IsArrangeValid, "History not open at screen edge");
+            DrainSignals();
+            var bounds = ScreenBounds(panel);
+            Require(screen.Contains(bounds) && !bounds.IntersectsWith(ScreenBounds(pet)) &&
+                bounds.Contains(ScreenBounds(stamp)), "History clears pet at " + x + "," + y + " / " + bounds);
+            menu.IsOpen = false;
+            DrainSignals();
+        }
     }
     [STAThread] static int Main()
     {
@@ -162,16 +231,17 @@ internal static class AgentUiCheck
             recent.IsSubmenuOpen = true;
             var rows = recent.Items.Cast<MenuItem>().ToArray();
             CheckRunner.Until(() => rows.Length > 0 && rows.All(x => x.IsVisible), "History submenu not visible");
-            var expected = new[] { "Codex · 本轮中断", "Qoder · 本轮结束", "Codex · 等待授权", "Codex · 开始工作" };
+            var expected = new[] { "本轮中断 Codex", "本轮结束 Qoder", "等待授权 Codex", "开始工作 Codex" };
             Require(rows.Length == expected.Length && rows.Select((row, i) =>
-                !row.IsEnabled && row.Tag == null && ToolTipService.GetShowOnDisabled(row) &&
-                (string)row.ToolTip == expected[i].Split(' ')[0] &&
-                System.Text.RegularExpressions.Regex.IsMatch((string)row.Header, @"^\d{2}:\d{2}:\d{2}  " + expected[i] + "$")).All(x => x),
+                row.StaysOpenOnClick && !row.Focusable && row.Tag == null &&
+                (string)row.ToolTip == expected[i].Split(' ')[1] &&
+                System.Text.RegularExpressions.Regex.IsMatch(VisibleText((DependencyObject)row.Header), @"^\d{2}:\d{2}:\d{2}  " + expected[i] + "$")).All(x => x),
                 "Newest first, includes deferred events, excludes duplicates, late Stop and session IDs");
             for (int i = 0; i < 9; i++) Send(pet, "Agent" + i, AgentPhase.Working);
             DrainSignals();
             Require(recent.Items.Count == 8 && recent.Items.Cast<MenuItem>().Select(x => (string)x.ToolTip)
                 .SequenceEqual(Enumerable.Range(1,8).Reverse().Select(i => "Agent" + i)), "Only latest eight receipts retained");
+            CheckRecentLayout(pet, menu, entry, recent);
             menu.IsOpen = false;
             pet.Close();
             CheckRunner.Until(() => Get(pet,"agentListener") == null && !pet.IsVisible, "Listener not released");
@@ -184,7 +254,7 @@ internal static class AgentUiCheck
             using (var input = new MemoryStream(Encoding.UTF8.GetBytes(json)))
                 AgentHook.Forward("Codex", input);
             WaitCue(pet,AgentPhase.Interrupted);
-            Require(recent.Items.Count == 1 && ((MenuItem)recent.Items[0]).Header.ToString().EndsWith("Codex · 本轮中断") &&
+            Require(recent.Items.Count == 1 && VisibleText((DependencyObject)((MenuItem)recent.Items[0]).Header).EndsWith("本轮中断 Codex") &&
                 !(bool)Get(pet,"agentDemo") && ((MenuItem)Get(pet,"agentStatus")).Header.ToString().StartsWith("最近收到 ") &&
                 ((MenuItem)Get(pet,"agentStatus")).Header.ToString().Contains("Codex · 本轮中断"),
                 "Codex Interrupt JSON through named pipe to visible cue");

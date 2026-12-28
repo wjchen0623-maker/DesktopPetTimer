@@ -230,17 +230,25 @@ internal sealed partial class PetWindow
         agentUpdates[key] = new AgentUpdate { Phase = signal.Phase, Time = now };
         if (agentUpdates.Count > 128) agentUpdates.Remove(agentUpdates.OrderBy(x => x.Value.Time).First().Key);
         var local = now.ToLocalTime();
-        var label = "  " + ShortSource(signal) + " · " + AgentLabel(signal.Phase);
-        agentStatus.Header = "最近收到 " + local.ToString("HH:mm") + label;
+        var phase = AgentLabel(signal.Phase);
+        agentStatus.Header = "最近收到 " + local.ToString("HH:mm") + "  " + ShortSource(signal) + " · " + phase;
         agentStatus.ToolTip = signal.Source;
         // Keep only display text, even when the bubble is deferred or suppressed.
         if (agentRecent.Items.Count == RecentAgentLimit) agentRecent.Items.RemoveAt(RecentAgentLimit - 1);
+        var stamp = local.ToString("HH:mm:ss") + "  " + phase;
+        var header = new DockPanel();
+        header.Children.Add(new TextBlock { Text = stamp });
+        header.Children.Add(new TextBlock
+        {
+            Text = signal.Source, TextTrimming = TextTrimming.CharacterEllipsis,
+            Margin = new Thickness(10, 0, 0, 0), MaxWidth = 132, HorizontalAlignment = HorizontalAlignment.Left
+        });
         var receipt = new MenuItem
         {
-            Header = local.ToString("HH:mm:ss") + label,
-            ToolTip = signal.Source, IsEnabled = false
+            Header = header, Padding = new Thickness(0, 8, 0, 8),
+            ToolTip = signal.Source, StaysOpenOnClick = true, Focusable = false
         };
-        ToolTipService.SetShowOnDisabled(receipt, true);
+        System.Windows.Automation.AutomationProperties.SetName(receipt, stamp + "  " + signal.Source);
         agentRecent.Items.Insert(0, receipt);
         agentRecent.IsEnabled = true;
         UpdateAgentSummary();
