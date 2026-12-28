@@ -28,6 +28,8 @@ internal static class ReminderReliabilityCheck
         {
             if (args.Length == 0)
             {
+                for (int phase = 8; phase <= 10; phase++) RunRestartProcess(phase);
+                Console.WriteLine("PASS 午夜确认稍后、取消、免打扰结束跨进程只送达一次");
                 Run();
                 RunRestartProcess(1);
                 RunRestartProcess(2);
@@ -204,8 +206,64 @@ internal static class ReminderReliabilityCheck
         finally { pet.Close(); }
     }
 
+    private static void CheckQuietSnooze(int phase)
+    {
+        var root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"quiet-snooze");
+        Directory.CreateDirectory(root);
+        var midnight = new DateTime(2041,1,3);
+        var at = ReminderSchedule.ToUtc(midnight,TimeZoneInfo.Local);
+        var allowed = at.AddMinutes(20);
+        var pet = OpenPet(Path.Combine(root,"prefs.txt"));
+        try
+        {
+            ((DispatcherTimer)Get(pet,"reminderTimer")).Stop();
+            var store = (ReminderStore)Get(pet,"reminderStore");
+            var events = (List<ReminderEvent>)Get(pet,"reminderEvents");
+            Console.WriteLine("Quiet phase {0}, PID {1}",phase,Process.GetCurrentProcess().Id);
+            if (phase == 8)
+            {
+                var evt = new ReminderEvent { Title = "跨午夜", LocalStart = midnight.AddMinutes(5),
+                    LocalEnd = midnight.AddHours(1), LocalRemindAt = midnight.AddMinutes(-1), Level = ReminderLevel.AtTime };
+                events.Add(evt);
+                Require(store.SaveQuietHours(new ReminderQuietHours { Enabled=true,StartMinute=3,EndMinute=20 },events),"保存免打扰");
+                var now = at.AddSeconds(-15);
+                Call(pet,"CheckRemindersAt",now);
+                foreach (bool accept in new[] { false,true })
+                {
+                    pet.Dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(delegate {
+                        var prompt = Application.Current.Windows.OfType<Window>().Single(w => w.Title == "稍后提醒与免打扰冲突");
+                        now = at.AddSeconds(accept ? 5 : -5);
+                        Call(pet,"CheckRemindersAt",now);
+                        ClickButton(prompt,accept ? "改到免打扰结束" : "取消");
+                    }));
+                    Call(pet,"SnoozeReminderWithClock",new Func<DateTimeOffset>(() => now));
+                    var saved = new ReminderStore(root).Load().Single();
+                    if (!accept)
+                        Require(saved.PendingCard.HasValue && saved.SnoozeUntilUtcTicks == 0 &&
+                            Get(pet,"reminderBubble") != null,"取消保留原卡");
+                    else
+                        Require(!saved.PendingCard.HasValue && saved.SnoozeUntilUtcTicks == allowed.UtcTicks &&
+                            Get(pet,"reminderBubble") == null,"跨午夜刷新后确认应持久化到 00:20");
+                }
+                return;
+            }
+            Call(pet,"CheckRemindersAt",at.AddMinutes(1));
+            Require(Get(pet,"reminderOccurrence") == null,"免打扰开始前不提前弹出");
+            Call(pet,"CheckRemindersAt",allowed.AddSeconds(-1));
+            Require(Get(pet,"reminderOccurrence") == null,"免打扰中不弹出");
+            Call(pet,"CheckRemindersAt",allowed);
+            var shown = (ReminderOccurrence)Get(pet,"reminderOccurrence");
+            if (phase == 9)
+                Require(shown != null && shown.Kind == ReminderOccurrenceKind.Snooze && shown.Due == allowed,"重启后准点稍后");
+            else
+                Require(shown == null && events.Single().SnoozeUntilUtcTicks == 0,"再次重启不重复弹出");
+        }
+        finally { pet.Close(); }
+    }
+
     private static void CheckRestartPhase(int phase)
     {
+        if (phase >= 8) { CheckQuietSnooze(phase); return; }
         if (phase == 6 || phase == 7) { CheckEditRestart(phase); return; }
         if (phase >= 3) { CheckClockRestart(phase); return; }
         string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "restart-profile");

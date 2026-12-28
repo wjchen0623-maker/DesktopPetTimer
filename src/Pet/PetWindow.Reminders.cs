@@ -214,32 +214,38 @@ internal sealed partial class PetWindow
 
     private void AcknowledgeReminder() { RespondToReminder(ReminderSchedule.Acknowledge); }
     private void CompleteReminder() { RespondToReminder(ReminderSchedule.Complete); }
-    private void SnoozeReminder()
+    private void SnoozeReminder() { SnoozeReminderWithClock(() => DateTimeOffset.UtcNow); }
+
+    private void SnoozeReminderWithClock(Func<DateTimeOffset> clock)
     {
         var current = reminderOccurrence;
         if (current == null) return;
-        var proposed = DateTimeOffset.UtcNow.AddMinutes(ReminderSchedule.DefaultSnoozeMinutes);
+        var proposed = clock().AddMinutes(ReminderSchedule.DefaultSnoozeMinutes);
         var allowed = current.Event.Important ? proposed : reminderStore.QuietHours.NextAllowed(proposed,TimeZoneInfo.Local);
         if (allowed != proposed)
         {
             if (!DialogTheme.Message(reminderBubble, "稍后提醒与免打扰冲突",
                 "10 分钟后处于免打扰时段。是否改到 " + allowed.LocalDateTime.ToString("M/d HH:mm") +
                 " 提醒？" + (allowed.LocalDateTime > current.Event.LocalEnd ? "届时日程已经结束。" : ""), "改到免打扰结束")) return;
-            if (reminderOccurrence != current || allowed <= DateTimeOffset.UtcNow) return;
         }
+        var answered = clock();
+        // 确认框期间轮询可能仅刷新倒计时文案。仅允许回应原事件的同一次提醒。
+        if (reminderOccurrence == null || reminderOccurrence.Event != current.Event ||
+            reminderOccurrence.Kind != current.Kind || reminderOccurrence.Due != current.Due ||
+            (allowed != proposed && allowed <= answered)) return;
         RespondToReminder(delegate(ReminderEvent evt, DateTimeOffset now)
         {
             ReminderSchedule.Snooze(evt, now, ReminderSchedule.DefaultSnoozeMinutes);
             if (allowed != proposed) evt.SnoozeUntilUtcTicks = allowed.UtcTicks;
-        });
+        }, answered);
     }
 
-    private void RespondToReminder(Action<ReminderEvent, DateTimeOffset> respond)
+    private void RespondToReminder(Action<ReminderEvent, DateTimeOffset> respond, DateTimeOffset? answered = null)
     {
         if (reminderOccurrence == null) return;
         var evt = reminderOccurrence.Event;
         var before = evt.Clone();
-        respond(evt, DateTimeOffset.UtcNow);
+        respond(evt, answered ?? DateTimeOffset.UtcNow);
         if (!PersistReminders())
         {
             evt.Status = before.Status;
