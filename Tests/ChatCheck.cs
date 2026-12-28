@@ -263,15 +263,35 @@ internal static class ChatCheck
             Require(session.History.Single().Assistant == "本机回复", "Only the new source's reply is committed to the conversation");
         }
         var other = new ChatCharacter("other-model-check", "合成角色乙");
-        using (var restarted = new ChatSession(other.OpenStorage(folder), new ControlledModel(), character: other, sharedStorage: storage))
+        var otherStorage = other.OpenStorage(folder);
+        var recovery = new ControlledModel();
+        using (var restarted = new ChatSession(otherStorage, recovery, character: other, sharedStorage: storage))
         {
             Require(restarted.Settings.UseLocalModel && restarted.Settings.ActiveModel == "legacy-local" && restarted.History.Count == 0,
                 "Source persists across restart and roles share configuration without sharing history");
+            const string unsent = "只留在本机的合成草稿";
+            Task failure = restarted.SendAsync(unsent);
+            Require(recovery.Calls.Count == 1 && recovery.Connections[0].UseLocalModel, "The original request selects the local source");
+            recovery.Calls[0].SetException(new ChatException("模拟本机流式连接失败"));
+            await failure;
+            Require(restarted.State == ChatState.Error && otherStorage.LoadDraft() == unsent, "The failed request is eligible for retry and holds its draft");
             var switched = restarted.Settings.Snapshot(); switched.UseLocalModel = false;
             restarted.SaveSettings(switched);
             Require(restarted.Settings.ApiKey == remote.ApiKey && restarted.Settings.ServiceUrl == remote.ServiceUrl &&
                 restarted.Settings.LocalModel.TimeoutSeconds == 82 && restarted.Settings.LocalModel.StreamReplies,
                 "Switching back restores credentials and preserves the independent local request preferences");
+            Task staleRetry = restarted.RetryAsync();
+            Require(recovery.Calls.Count == 1, "The original local retry must not dispatch to the newly selected third-party endpoint");
+            await staleRetry;
+            Require(restarted.Draft == unsent && otherStorage.LoadDraft() == unsent && restarted.History.Count == 0,
+                "Changing provider keeps the unsent local draft without creating a completed turn");
+            const string explicitInput = "合成测试：明确发送给新来源";
+            Task sent = restarted.SendAsync(explicitInput);
+            Require(recovery.Calls.Count == 2 && !recovery.Connections[1].UseLocalModel && recovery.Messages[1].Last().content == explicitInput &&
+                recovery.Messages[1].All(message => !message.content.Contains(unsent)), "Only a new explicit send reaches the selected third-party endpoint");
+            recovery.Calls[1].SetResult("新来源测试回复");
+            await sent;
+            Require(otherStorage.LoadHistory().Single().User == explicitInput, "Only the explicit send is persisted");
         }
         Require(!File.ReadAllText(Path.Combine(folder, "settings.json")).Contains(remote.ApiKey), "No plaintext credential in the two-source file");
         using (var handler = new FixtureHandler())
@@ -291,7 +311,7 @@ internal static class ChatCheck
                     "Local failure never contacts the third-party source and omits authorization: " + error.Message);
             }
         }
-        Console.WriteLine("PASS two model profiles, legacy migration, role isolation and restart, cancellation, local-only requests and no fallback");
+        Console.WriteLine("PASS two model profiles, legacy migration, role isolation and restart, cancellation, local-only requests, no fallback and no stale retry across providers");
     }
 
     static async Task TestSession()
@@ -960,6 +980,7 @@ internal static class ChatCheck
         {
             var settings = Config();
             settings.ServiceUrl = "http://127.0.0.1:" + ((IPEndPoint)inactive.LocalEndpoint).Port + "/v1";
+            settings.TimeoutSeconds = 10;
             settings.UseLocalModel = true;
             settings.LocalModel = new ChatLocalModelSettings { ServiceUrl = "http://127.0.0.1:" + ((IPEndPoint)local.LocalEndpoint).Port + "/v1",
                 Model = "local-stream-fixture", StreamReplies = true, TimeoutSeconds = 10 };
@@ -986,6 +1007,26 @@ internal static class ChatCheck
             });
             using (var session = new ChatSession(storage, new ChatModelClient()))
             {
+                bool syncStarted = false, switched = false;
+                EventHandler switchAfterSync = delegate
+                {
+                    if (session.BackupBusy) syncStarted = true;
+                    else if (syncStarted && !switched)
+                    {
+                        switched = true;
+                        var anotherSource = settings.Snapshot();
+                        anotherSource.UseLocalModel = false;
+                        session.SaveSettings(anotherSource);
+                    }
+                };
+                session.Changed += switchAfterSync;
+                try { await session.ProcessWebMessageAsync(exchange); throw new InvalidOperationException("An old queue operation crossed the source switch"); }
+                catch (ChatException error) { Require(error.Message.Contains("模型连接"), "Queue preparation reports the source change"); }
+                finally { session.Changed -= switchAfterSync; }
+                Require(switched && !inactive.Pending() && received[0] == null && session.History.Count == 0,
+                    "A queued message preparing across a source switch sends to neither destination");
+                session.SaveSettings(settings);
+
                 try { await session.ProcessWebMessageAsync(exchange); throw new InvalidOperationException("An interrupted stream was accepted"); }
                 catch (ChatException) { }
                 Require(session.State == ChatState.Error && session.History.Count == 0 && storage.LoadHistory().Count == 0,
@@ -1019,7 +1060,7 @@ internal static class ChatCheck
                 !request.Contains(settings.ThirdPartyApiKey) && !request.Contains("partial")), "Both attempts stay local without secrets or an incomplete reply in the next prompt");
         }
         finally { local.Stop(); inactive.Stop(); }
-        Console.WriteLine("PASS interrupted local SSE outbox, private draft isolation, retry through queued ID, one persisted response and no third-party fallback");
+        Console.WriteLine("PASS outbox source switch before dispatch, interrupted local SSE, draft isolation, retry through queued ID and one persisted response without fallback");
     }
 
     static async Task TestGroupAndStreaming()

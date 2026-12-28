@@ -219,6 +219,7 @@ internal sealed class ChatSession : IDisposable
             throw new ChatException("其他角色的默认性格超过 4000 字，请切换角色后修改。");
         bool changePersona = persona != null && persona != DefaultPersona;
         bool changeConnection = !Settings.SameConnectionAs(settings);
+        bool changeDestination = Settings.UseLocalModel != settings.UseLocalModel || Settings.ActiveServiceUrl != settings.ActiveServiceUrl;
         if (changeConnection && BackupBusy && analysisRequest == null)
             throw new ChatException("请等当前操作结束后再切换模型连接。");
         sharedStorage.SaveSettings(settings);
@@ -230,6 +231,15 @@ internal sealed class ChatSession : IDisposable
                 ModelConnectionVersion++;
                 CancelMemoryAnalysis();
                 Stop();
+                if (changeDestination && State == ChatState.Error)
+                {
+                    // Keep the conversation draft, but a retry must not inherit a different destination.
+                    State = ChatState.Ready;
+                    LastInput = Error = ErrorSummary = "";
+                    LastInputStickerId = null;
+                    lastWebRequestId = lastWebDirectory = null;
+                    SaveDraft();
+                }
             }
             if (changePersona)
             {
@@ -714,8 +724,10 @@ internal sealed class ChatSession : IDisposable
     {
         if (Busy || BackupBusy || HasDraft) throw new ChatException("请先完成当前聊天并清空草稿。");
         string selected = CurrentConversation.Id;
+        int connectionVersion = ModelConnectionVersion;
         await SyncFolderAsync(directory);
-        if (CurrentConversation.Id != selected || HasDraft || Busy) throw new ChatException("当前会话已经改变，请重新选择后处理。");
+        if (CurrentConversation.Id != selected || HasDraft || Busy || connectionVersion != ModelConnectionVersion)
+            throw new ChatException("当前会话或模型连接已经改变，请重新发起处理。");
         string conversation = ChatBackupService.PortableId(CurrentConversation, storage.DefaultBackupId());
         var request = ChatWebOutbox.Pending(directory, Character.Id, conversation, History, storage.LoadSyncState(selected, true).DeletedTurnIds)
             .FirstOrDefault(item => requestId == null || item.Id == requestId);
@@ -724,7 +736,8 @@ internal sealed class ChatSession : IDisposable
         using (ChatWebOutbox.Lock(directory, queuedId))
         {
             await SyncFolderAsync(directory);
-            if (CurrentConversation.Id != selected || HasDraft || Busy) throw new ChatException("当前会话已经改变，请重试。");
+            if (CurrentConversation.Id != selected || HasDraft || Busy || connectionVersion != ModelConnectionVersion)
+                throw new ChatException("当前会话或模型连接已经改变，请重新发起处理。");
             request = ChatWebOutbox.Pending(directory, Character.Id, conversation, History, storage.LoadSyncState(selected, true).DeletedTurnIds)
                 .FirstOrDefault(item => item.Id == queuedId);
             if (request == null) return false;
