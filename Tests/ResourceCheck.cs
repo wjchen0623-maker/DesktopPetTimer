@@ -25,9 +25,16 @@ internal static class ResourceCheck
                 Require(motif.PixelWidth == 256 && motif.PixelHeight == 256 && motif.IsFrozen &&
                     ReferenceEquals(motif, AppResources.Image(name)), "Motif decoded once at effect resolution: " + name);
             }
-            foreach (var look in PetAppearance.All)
-                Require(look.Image.PixelWidth >= 1024 && look.Image.IsFrozen && ReferenceEquals(look.Image, AppResources.Image(look.ResourceName)), "Original artwork resolution preserved: " + look.Id);
-            Console.WriteLine("PASS cached themes/icon/effect image and all {0} original-resolution character images", PetAppearance.All.Length);
+            var visible = PetAppearance.All[0].Image;
+            var portraits = PetAppearance.All.Select(LoadPortrait).ToArray();
+            // Only the test forces collection. A live sprite must survive eviction from the recent list.
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            int alive = portraits.Count(p => p.IsAlive);
+            Require(alive <= 5, "Unused full-size portraits remain pinned: " + alive);
+            Require(ReferenceEquals(visible, PetAppearance.All[0].Image), "Visible artwork reused after cycling through other characters");
+            Console.WriteLine("PASS cached icons, original-resolution artwork and release of unused portraits ({0}/{1} retained)", alive, portraits.Length);
 
             string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "resource-check");
             var storage = new ChatStorage(root);
@@ -70,6 +77,16 @@ internal static class ResourceCheck
             app.Shutdown(); return 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e); app.Shutdown(); return 1; }
+    }
+    static WeakReference LoadPortrait(PetAppearance look)
+    {
+        CharacterTheme.Use(look.Character);
+        var avatar = CharacterTheme.Current.Style.Portrait;
+        Require(avatar.IsFrozen && avatar.PixelWidth == 96, "Theme avatar: " + look.Id);
+        var image = look.Image;
+        Require(image.PixelWidth >= 1024 && image.IsFrozen && ReferenceEquals(image, AppResources.Image(look.ResourceName)),
+            "Original artwork resolution preserved: " + look.Id);
+        return new WeakReference(image);
     }
     static void Require(bool yes, string message) { if (!yes) throw new InvalidOperationException(message); }
     sealed class PendingModel : IChatModelClient

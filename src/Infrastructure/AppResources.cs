@@ -12,6 +12,11 @@ internal static class AppResources
     // WPF styles belong to their UI thread. Frozen bitmaps are reused by all windows on that thread.
     [ThreadStatic] private static Dictionary<string, ResourceDictionary> themes;
     [ThreadStatic] private static Dictionary<string, BitmapSource> images;
+    // Keep full-size artwork alive while displayed or recently used. A clip or
+    // another window holding a frame must still get the same frozen instance.
+    [ThreadStatic] private static Dictionary<string, WeakReference<BitmapSource>> artwork;
+    [ThreadStatic] private static List<BitmapSource> recent;
+    private const int RecentLimit = 4;
     private static readonly ConcurrentDictionary<string, Func<BitmapSource, BitmapSource>> layers =
         new ConcurrentDictionary<string, Func<BitmapSource, BitmapSource>>();
 
@@ -39,6 +44,9 @@ internal static class AppResources
         string key = name + ":" + decodeWidth;
         BitmapSource value;
         if (images.TryGetValue(key, out value)) return value;
+        WeakReference<BitmapSource> entry;
+        if (artwork != null && artwork.TryGetValue(key, out entry) && entry.TryGetTarget(out value))
+            return Remember(value);
         using (Stream stream = Open(name))
         {
             if (name.EndsWith(".ico", StringComparison.OrdinalIgnoreCase))
@@ -58,7 +66,23 @@ internal static class AppResources
         Func<BitmapSource, BitmapSource> compose;
         if (decodeWidth == 0 && layers.TryGetValue(name, out compose)) value = compose(value);
         value.Freeze();
+        if ((long)value.PixelWidth * value.PixelHeight >= 1024 * 1024)
+        {
+            if (artwork == null) artwork = new Dictionary<string, WeakReference<BitmapSource>>();
+            artwork[key] = new WeakReference<BitmapSource>(value);
+            return Remember(value);
+        }
         images.Add(key, value);
+        return value;
+    }
+
+    private static BitmapSource Remember(BitmapSource value)
+    {
+        if (recent == null) recent = new List<BitmapSource>(RecentLimit);
+        if (recent.Count > 0 && ReferenceEquals(recent[recent.Count - 1], value)) return value;
+        recent.Remove(value);
+        if (recent.Count == RecentLimit) recent.RemoveAt(0);
+        recent.Add(value);
         return value;
     }
 

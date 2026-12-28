@@ -148,7 +148,10 @@ internal sealed class CharacterStyle
         int side = Math.Max(1, (int)(Math.Min(width,height)*.46));
         int x = Math.Max(0, Math.Min(width-side, (int)(width*head.X-side*.5)));
         int y = Math.Max(0, Math.Min(height-side, (int)(height*head.Y-side*.54)));
-        return Resize(new CroppedBitmap(image, new Int32Rect(x,y,side,side)), 96);
+        // A transformed crop would keep the entire portrait alive for the lifetime of the theme.
+        var avatar = new WriteableBitmap(Resize(new CroppedBitmap(image, new Int32Rect(x,y,side,side)), 96));
+        avatar.Freeze();
+        return avatar;
     }
 
     private DrawingBrush DrawHeader(string pattern)
