@@ -144,7 +144,8 @@ internal static class ThoughtPreviewCheck
             Require(ReferenceEquals(crest.Data, role.ThoughtArt.Crest), "换角色后框饰同步：" + role.id + " actual=" + crest.Data + " expected=" + role.ThoughtArt.Crest);
             Require(preview.State == ThoughtPreviewState.Slow && thought.ShapeIndex == 1 && thought.Caption == "这次有点慢…",
                 "换角色后保留慢响应状态和所选轮廓：" + role.id + " / " + preview.State + " / " + thought.ShapeIndex + " / " + thought.Caption);
-            if (new[] { "sparxie", "firefly", "archivist", "sparkle" }.Contains(role.id)) roleCrests.Add(crest.Data.ToString());
+            if (role.Assets.IsEmbedded)
+                Require(role.thoughtBubble != null && roleCrests.Add(crest.Data.ToString()), "内置角色应有独立框饰：" + role.id);
             var bodies = new HashSet<string>();
             for (int shape = 0; shape < ThoughtBubbleView.ShapeCount; shape++)
             {
@@ -157,7 +158,7 @@ internal static class ThoughtPreviewCheck
             Click(thought, "重试");
             Require(preview.State == ThoughtPreviewState.Thinking && ReferenceEquals(crest.Data, role.ThoughtArt.Crest), "重试保留当前角色样式：" + role.id);
         }
-        Require(roleCrests.Count == 4, "四个内置角色有四种不同的框饰");
+        Require(roleCrests.Count >= 6, "至少加载六个内置角色的独立框饰");
         Call(pet, "SetAppearance", PetAppearance.All[5]); Pump(40); CheckPosition(pet, preview);
         preview.Display(ThoughtPreviewState.Slow);
         Rect work = ((PetChatAnchor)Call(pet, "ChatAnchor")).WorkArea;
