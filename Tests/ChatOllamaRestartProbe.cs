@@ -8,6 +8,7 @@ using System.Net.Http;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 // Explicit opt-in. The installed model files are copied into the test build directory.
@@ -15,6 +16,7 @@ internal static class ChatOllamaRestartProbe
 {
     private const string Model = "qwen2.5-coder:3b";
     private const string Prompt = "Reply with only READY";
+    private const string FollowUp = "Once again, reply with only READY";
     private const string FakeKey = "synthetic-inactive-key";
 
     private static void Main() { Run().GetAwaiter().GetResult(); }
@@ -45,22 +47,36 @@ internal static class ChatOllamaRestartProbe
                 var storage = new ChatStorage(Path.Combine(root, "chat"));
                 storage.SaveSettings(new ChatSettings { UseLocalModel = true, ApiKey = FakeKey, Model = "inactive-provider",
                     ServiceUrl = "http://127.0.0.1:" + ((IPEndPoint)trap.LocalEndpoint).Port + "/v1",
-                    LocalModel = new ChatLocalModelSettings { ServiceUrl = address + "/v1", Model = Model, StreamReplies = true, TimeoutSeconds = 70 } });
-                using (var chat = new ChatSession(storage, new ChatModelClient()))
+                    LocalModel = new ChatLocalModelSettings { ServiceUrl = address + "/v1", Model = Model, TimeoutSeconds = 70 } });
+                var client = new ObservedClient();
+                using (var chat = new ChatSession(storage, client))
                 {
                     int firstPid;
                     var firstCloudDisabled = new TaskCompletionSource<bool>();
                     using (var first = Start(executable, profile, temp, models, port, firstCloudDisabled))
                     {
                         firstPid = first.Id;
-                        try { await WaitForService(first, http, address, firstCloudDisabled.Task, digests); }
+                        try
+                        {
+                            await WaitForService(first, http, address, firstCloudDisabled.Task, digests);
+                            await chat.SendAsync(Prompt);
+                            CheckTurn(chat, storage, Prompt, 1);
+                            await chat.SendAsync(FollowUp);
+                            CheckTurn(chat, storage, FollowUp, 2);
+                            Require(client.OrdinaryReplies == 2 && client.StreamUpdates.Count == 0 && !trap.Pending(),
+                                "Both first-start replies must use the non-streaming path without fallback");
+                            Console.WriteLine("PASS first cold daemon completed two consecutive non-streaming chat turns");
+                        }
                         finally { Stop(first); }
                     }
+                    var streaming = chat.Settings.Snapshot();
+                    streaming.LocalModel.StreamReplies = true;
+                    chat.SaveSettings(streaming);
                     Require(!await Responds(http, address), "Test listener still responds after stopping its own process tree");
                     await chat.SendAsync(Prompt);
                     Require(chat.State == ChatState.Error && chat.Draft == Prompt && storage.LoadDraft() == Prompt &&
-                        chat.History.Count == 0 && storage.LoadHistory().Count == 0 && !trap.Pending(), "Stopped daemon did not produce a recoverable local failure");
-                    Console.WriteLine("PASS own daemon exited, same endpoint unavailable, draft persisted, no turn written or fallback attempted");
+                        chat.History.Count == 2 && storage.LoadHistory().Count == 2 && !trap.Pending(), "Stopped daemon did not produce a recoverable local failure");
+                    Console.WriteLine("PASS own daemon exited, draft persisted, original two turns retained, no fallback attempted");
 
                     var secondCloudDisabled = new TaskCompletionSource<bool>();
                     using (var second = Start(executable, profile, temp, models, port, secondCloudDisabled))
@@ -70,11 +86,15 @@ internal static class ChatOllamaRestartProbe
                             Require(second.Id != firstPid, "Expected a fresh daemon process");
                             await WaitForService(second, http, address, secondCloudDisabled.Task, digests);
                             await chat.RetryAsync();
-                            Require(chat.State == ChatState.Replied && chat.Reply == "READY" && !chat.HasDraft &&
-                                storage.LoadHistory().Count == 1 && storage.LoadHistory()[0].User == Prompt, "New daemon did not complete exactly one reply after retry");
+                            CheckTurn(chat, storage, Prompt, 3);
                             await chat.RetryAsync();
-                            Require(chat.History.Count == 1 && storage.LoadHistory().Count == 1 && !trap.Pending(), "Unexpected repeated reply or fallback connection");
-                            Console.WriteLine("PASS cold restarted daemon replied READY at same address, one completed turn, inactive provider connections=0");
+                            Require(client.StreamUpdates.Count == 1 && storage.LoadHistory().Count == 3, "An obsolete retry must not create a duplicate turn");
+                            await chat.SendAsync(FollowUp);
+                            CheckTurn(chat, storage, FollowUp, 4);
+                            Require(client.OrdinaryReplies == 2 && client.StreamUpdates.Count == 2 && client.StreamUpdates.All(count => count > 0) &&
+                                chat.History.Select(turn => turn.Id).Distinct().Count() == 4 && !trap.Pending(), "Both restarted replies must deliver actual stream text without duplicate turns or fallback");
+                            Console.WriteLine("PASS restarted daemon: successful retry plus a second streaming turn, text updates={0}/{1}, four unique stored turns, inactive provider connections=0",
+                                client.StreamUpdates[0], client.StreamUpdates[1]);
                         }
                         finally { Stop(second); }
                     }
@@ -83,6 +103,39 @@ internal static class ChatOllamaRestartProbe
             }
         }
         finally { trap.Stop(); }
+    }
+
+    private static void CheckTurn(ChatSession chat, ChatStorage storage, string input, int count)
+    {
+        var saved = storage.LoadHistory();
+        Require(chat.State == ChatState.Replied && chat.Reply == "READY" && !chat.HasDraft &&
+            chat.History.Count == count && saved.Count == count && saved.Last().User == input && saved.Last().Assistant == "READY",
+            "Expected a completed READY reply and exactly " + count + " stored turns");
+    }
+
+    private sealed class ObservedClient : IStreamingChatModelClient
+    {
+        private readonly ChatModelClient client = new ChatModelClient();
+        internal int OrdinaryReplies;
+        internal readonly List<int> StreamUpdates = new List<int>();
+
+        public async Task<string> ReplyAsync(ChatSettings settings, IList<ChatMessage> messages, CancellationToken cancellation)
+        {
+            string reply = await client.ReplyAsync(settings, messages, cancellation);
+            OrdinaryReplies++;
+            return reply;
+        }
+
+        public async Task<string> ReplyStreamingAsync(ChatSettings settings, IList<ChatMessage> messages, Action<string> partial, CancellationToken cancellation)
+        {
+            int updates = 0;
+            string reply = await client.ReplyStreamingAsync(settings, messages, value => { updates++; partial(value); }, cancellation);
+            StreamUpdates.Add(updates);
+            return reply;
+        }
+
+        public Task<IList<string>> ModelsAsync(ChatSettings settings, CancellationToken cancellation) { return client.ModelsAsync(settings, cancellation); }
+        public void Dispose() { client.Dispose(); }
     }
 
     private static HashSet<string> CopyModel(string installed, string destination)
