@@ -26,22 +26,31 @@ internal static class ChatFailureCheck
     [STAThread] static int Main()
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        try { HttpFailures(); Timeout(); app.Shutdown(); return 0; }
+        try { HttpFailures(); SourceSwitchWhileFailed(false); SourceSwitchWhileFailed(true); Timeout(); app.Shutdown(); return 0; }
         catch (Exception e) { Console.Error.WriteLine(e); app.Shutdown(); return 1; }
     }
-    static void Setup(IChatModelClient model, int timeout)
+    static ChatStorage Setup(IChatModelClient model, int timeout, bool localSource = false, bool fullWindow = false)
     {
         string folder = Path.Combine(output, "failure-check-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(folder);
         string prefs = Path.Combine(folder, "prefs.txt");
         File.WriteAllLines(prefs, new[] { "False", "False", "portrait-original", "0", "100", "False", "0", "False" });
         pet = new PetWindow(prefs); pet.Show(); Pump(40);
         var storage = new ChatStorage(Path.Combine(folder, "chat"));
-        storage.SaveSettings(new ChatSettings { ServiceUrl = "http://127.0.0.1:12345/v1", ApiKey = "not-a-real-key", Model = "fixture", TimeoutSeconds = timeout, AutoHideSeconds = 1 });
+        var config = new ChatSettings { ServiceUrl = "http://127.0.0.1:12345/v1", ApiKey = "not-a-real-key", Model = "fixture", TimeoutSeconds = timeout, AutoHideSeconds = 1,
+            FullWindow = fullWindow, UseLocalModel = localSource };
+        if (localSource)
+        {
+            config.ServiceUrl = "https://provider.example/v1";
+            config.LocalModel = new ChatLocalModelSettings { ServiceUrl = "http://127.0.0.1:12345/v1", Model = "local-fixture", TimeoutSeconds = timeout };
+        }
+        storage.SaveSettings(config);
         session = new ChatSession(storage, model);
         controller = new ChatController(pet, delegate { return (PetChatAnchor)Call(pet, "ChatAnchor"); }, session, new StalledModel());
         typeof(PetWindow).GetField("chat", Flags).SetValue(pet, controller);
         controller.Open(); Pump(20);
-        bubble = (ChatBubbleWindow)Get(controller, "bubble"); thought = (ThoughtBubbleView)Get(bubble, "thought");
+        bubble = (ChatBubbleWindow)Get(controller, "bubble");
+        thought = bubble == null ? null : (ThoughtBubbleView)Get(bubble, "thought");
+        return storage;
     }
     static void HttpFailures()
     {
@@ -70,6 +79,65 @@ internal static class ChatFailureCheck
         Require(session.ErrorSummary == "请检查输入或设置", "Configuration failure uses the same cloud without a network request");
         pet.Close(); Pump(20);
         Console.WriteLine("PASS network/auth/address/rate-limit/server/format/empty/config failures, cloud details, persistent error, retry and input/history preservation");
+    }
+
+    static void SourceSwitchWhileFailed(bool fullWindow)
+    {
+        var transport = new SourceSwitchHandler();
+        var storage = Setup(new ChatModelClient(transport), 10, localSource: true, fullWindow: fullWindow);
+        Window view = fullWindow ? (Window)Get(controller, "full") : bubble;
+        const string initial = "本机发送失败的合成草稿";
+        const string confirmed = "编辑后确认发送的新来源合成输入";
+        try
+        {
+            ((TextBox)Get(view, "input")).Text = initial;
+            RaiseClick(VisibleButton(view, "发送"));
+            CheckRunner.Until(() => session.State == ChatState.Error, "Missing local failure");
+            var staleRetry = VisibleButton(view, fullWindow ? "重试上一条" : "重试");
+            Require(view.IsVisible && session.Draft == initial && storage.LoadDraft() == initial && session.History.Count == 0 &&
+                transport.Destinations.Count == 1 && transport.Destinations[0].IsLoopback, "The visible failure holds the original local draft");
+            if (fullWindow) RaiseClick(VisibleButton(view, "聊天设置"));
+            else
+            {
+                var menu = ((FrameworkElement)Get(pet, "sprite")).ContextMenu;
+                menu.IsOpen = true;
+                Pump(25);
+                CheckRunner.ClickMenu(menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "聊天设置…")));
+            }
+            CheckRunner.Until(() => Get(controller, "settings") != null, "Settings did not open through the chat UI");
+            var settings = (ChatSettingsWindow)Get(controller, "settings");
+            var source = (ComboBox)Get(settings, "modelSource");
+            Require(settings.IsVisible && source.SelectedIndex == 1 && view.IsVisible && staleRetry.IsVisible,
+                "Settings open while the original failure stays visible");
+            source.SelectedIndex = 0;
+            Require(session.Settings.UseLocalModel && staleRetry.IsVisible, "Changing the selection alone does not apply the source");
+            RaiseClick(VisibleButton(settings, "保存设置"));
+            CheckRunner.Until(() => !settings.IsVisible && session.State == ChatState.Ready, "Saving the new source did not leave the failure state");
+            Require(settings.Saved && !session.Settings.UseLocalModel && !storage.LoadSettings().UseLocalModel && view.IsVisible && !staleRetry.IsVisible &&
+                (fullWindow ? ((TextBlock)Get(view, "status")).Text.Length == 0 : bubble.Kind == ChatBubbleKind.Input && !thought.IsVisible),
+                "The open view agrees with the saved source and hides the old failure and retry");
+
+            // Exercise the actual old control even if it had a click queued before the transition.
+            RaiseClick(staleRetry);
+            Pump(25);
+            Require(transport.Destinations.Count == 1 && session.History.Count == 0 && session.Draft == initial && storage.LoadDraft() == initial,
+                "The obsolete WPF retry handler cannot send the old draft to the new endpoint");
+
+            var composer = (TextBox)Get(view, "input");
+            Require(composer.IsVisible && composer.IsEnabled && !composer.IsReadOnly && composer.Text == initial,
+                "The original draft is immediately visible and editable in the same open view");
+            composer.Focus();
+            composer.Text = confirmed;
+            Require(session.Draft == confirmed && transport.Destinations.Count == 1, "Editing the restored WPF input does not send a request");
+            RaiseClick(VisibleButton(view, "发送"));
+            CheckRunner.Until(() => session.State == ChatState.Replied, "The new explicit send did not complete");
+            Require(transport.Destinations.Count == 2 && transport.Destinations[1].Host == "provider.example" &&
+                transport.LastBody.Contains(confirmed) && !transport.LastBody.Contains(initial) && storage.LoadHistory().Single().User == confirmed,
+                "Only the explicitly sent edited draft reaches the configured endpoint and becomes a single history turn");
+            Console.WriteLine("PASS {0} source switch through WPF settings: old retry hidden and inert, original draft remains editable, only explicit new send reaches the new endpoint",
+                fullWindow ? "full chat" : "failure bubble");
+        }
+        finally { pet.Close(); Pump(20); }
     }
     static void Timeout()
     {
@@ -141,6 +209,18 @@ internal static class ChatFailureCheck
             return Task.FromResult(new HttpResponseMessage((HttpStatusCode)Status) { Content = new StringContent(body) });
         }
     }
+    sealed class SourceSwitchHandler : HttpMessageHandler
+    {
+        internal readonly List<Uri> Destinations = new List<Uri>();
+        internal string LastBody;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
+        {
+            Destinations.Add(request.RequestUri);
+            LastBody = await request.Content.ReadAsStringAsync();
+            if (request.RequestUri.IsLoopback) throw new HttpRequestException("Synthetic local failure");
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"choices\":[{\"message\":{\"content\":\"合成回复\"}}]}") };
+        }
+    }
     sealed class StalledModel : IChatModelClient
     {
         internal readonly List<TaskCompletionSource<string>> Calls = new List<TaskCompletionSource<string>>();
@@ -157,6 +237,8 @@ internal static class ChatFailureCheck
         using (var file = File.Create(Path.Combine(output, name))) encoder.Save(file);
     }
     static void Click(string label) { Find(thought).OfType<Button>().Single(b => (string)b.Content == label).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
+    static Button VisibleButton(DependencyObject root, string label) { return Find(root).OfType<Button>().Single(button => button.IsVisible && Equals(button.Content, label)); }
+    static void RaiseClick(Button button) { button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
     static IEnumerable<DependencyObject> Find(DependencyObject root)
     { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++) { var child = VisualTreeHelper.GetChild(root, i); yield return child; foreach (var next in Find(child)) yield return next; } }
     static object Get(object target, string name) { return target.GetType().GetField(name, Flags).GetValue(target); }
