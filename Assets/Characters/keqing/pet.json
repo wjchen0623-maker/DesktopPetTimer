@@ -3,6 +3,7 @@
   "id": "keqing",
   "name": "刻晴",
   "alertEffects": "KeqingAlerts.json",
+  "thoughtBubble": "ThoughtBubble.json",
   "theme": {
     "background": "#241E3A",
     "ink": "#EDE8F5",
