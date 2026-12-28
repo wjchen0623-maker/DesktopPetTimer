@@ -12,6 +12,7 @@
     "pattern": "starlight",
     "caption": "糖露星霜"
   },
+  "alertEffects": "ShigureKiraAlerts.json",
   "poses": [
     {
       "id": "shigurekira-standing",
