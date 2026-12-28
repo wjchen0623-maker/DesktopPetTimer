@@ -612,6 +612,15 @@ internal static class ReminderWindowCheck
         var prefs = Path.Combine(NewFolder("role-preview"), "prefs.txt");
         var pet = new PetWindow(prefs);
         pet.Show();
+        var expanded = new[] { "keqing", "shigurekira" }
+            .Select(id => PetAppearance.All.First(look => look.Character.id == id)).ToArray();
+        foreach (var look in expanded)
+        {
+            var effects = look.Character.AlertEffects;
+            Require(effects.Length > 1 && effects[0].id == "soft-glow", look.Character.id + "扩充后保留柔光默认");
+            Call(pet,"SetAppearance",look);
+            Call(pet,"SetEffect",effects[0]); // 沿用原来的唯一选项，不应写成手选。
+        }
         Call(pet, "SavePreferences");
         pet.Close(); Pump(80);
         pet = new PetWindow(prefs);
@@ -685,10 +694,39 @@ internal static class ReminderWindowCheck
             Call(pet, "SetEffect", manual);
             Require(ReferenceEquals(Get(pet,"displayedEffect"), manual), "手选特效优先于场景");
             Call(pet,"AcknowledgeReminder"); Pump(80);
-            Call(pet,"SetAppearance",kira);
-            Call(pet,"PreviewEffect"); Pump(100);
-            Require(ReferenceEquals(Get(pet,"displayedEffect"),kira.Character.AlertEffects[0]), "计时器特效保持独立");
-            Call(pet,"StopAlert");
+            foreach (var look in expanded)
+            {
+                Call(pet,"SetAppearance",look);
+                var effects = look.Character.AlertEffects;
+                Call(pet,"PreviewEffect");
+                Require(ReferenceEquals(Get(pet,"displayedEffect"),effects[0]), "日程场景未覆盖默认计时柔光");
+                Call(pet,"StopAlert");
+                foreach (var choice in effects.Skip(1))
+                {
+                    Call(pet,"OpenReminderPreview");
+                    Call(pet,"SetEffect",choice);
+                    Require(ReferenceEquals(Get(pet,"displayedEffect"),choice), "手选立即覆盖提前场景 " + choice.id);
+                    Call(pet,"ChangeReminderSample",1);
+                    Require(ReferenceEquals(Get(pet,"displayedEffect"),choice), "手选在到点场景仍优先 " + choice.id);
+                    Call(pet,"CloseReminderPreview");
+                    Call(pet,"PreviewEffect");
+                    Require(ReferenceEquals(Get(pet,"displayedEffect"),choice), "计时器保留角色手选 " + choice.id);
+                    Call(pet,"StopAlert");
+                }
+                Call(pet,"SetEffect",effects[0]); // 从另一项切回柔光，这次确实是手选。
+            }
+            pet.Close(); Pump(80);
+            pet = new PetWindow(prefs);
+            pet.Show();
+            foreach (var look in expanded)
+            {
+                Call(pet,"SetAppearance",look);
+                Call(pet,"OpenReminderPreview");
+                Require(ReferenceEquals(Get(pet,"displayedEffect"),look.Character.AlertEffects[0]),
+                    look.Character.id + "重新读取后保留明确切回的柔光");
+                Call(pet,"CloseReminderPreview");
+            }
+            Console.WriteLine("PASS 刻晴和时雨绮罗默认柔光、日程自动切换、手选优先及切回柔光后重读");
             Console.WriteLine("PASS 角色预览十场景、静默聊天示例、专用图案、手选优先、计时独立与零写入");
         }
         finally { pet.Close(); Pump(80); }
