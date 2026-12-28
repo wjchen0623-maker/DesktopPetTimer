@@ -39,7 +39,7 @@ internal static class CharacterThemeCheck
         thought.Show();
         var cloudEdge = ((System.Windows.Shapes.Path)typeof(ThoughtBubbleView).GetField("cloud",Member).GetValue(cloud)).Stroke;
         var existing = (SolidColorBrush)timer.FindResource("Accent");
-        var seen = new HashSet<Color>();
+        var accents = new HashSet<Color>();
         var patterns = new HashSet<string>();
         var switchPose = typeof(PetWindow).GetMethod("SetAppearance",Member);
         foreach (var pack in PetAppearance.All.Select(p => p.Character).Distinct())
@@ -59,7 +59,7 @@ internal static class CharacterThemeCheck
             CheckPortraitPosition(reminder, style.Portrait, "日程提醒");
             var header = Visuals(timer).OfType<Border>().Single(b => b.Background == style.Header);
             Require(Visuals(menu).OfType<Border>().Any(b => b.Background == header.Background), "菜单和窗口使用相同纹样");
-            seen.Add(existing.Color);
+            Require(accents.Add(existing.Color), pack.name + " 的实际主色与其他内置角色重复：" + existing.Color);
             var start = Visuals(timer).OfType<Button>().Single(b => Equals(b.Content,"开始计时"));
             var body = ((SolidColorBrush)((Border)timer.Content).Background).Color;
             var ink = ((SolidColorBrush)timer.Foreground).Color;
@@ -86,7 +86,7 @@ internal static class CharacterThemeCheck
             Require(ReferenceEquals(style, CharacterTheme.Current.Style),"同角色更换姿态共用主题");
             Console.WriteLine("PASS " + pack.name + " " + existing.Color + " · 计时窗口、菜单、日程、思考云与头像");
         }
-        Require(seen.Count >= 4, "四款内置主题使用不同的主色");
+        Require(accents.Count >= 6, "应至少覆盖六款内置角色主题");
         var library = (PetCharacterLibrary)typeof(PetWindow).GetField("characters",Member).GetValue(pet);
         string file = Path.Combine(folder,"sample.petpack");
         DateTime eventStart = DateTime.Now.AddSeconds(45);
