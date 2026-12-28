@@ -37,9 +37,23 @@ internal sealed partial class PetWindow
         StopAlert();
         if (holdingAfterAlert) { CancelAlertHold(); ApplyLayer(); }
         lastDuration = duration;
-        deadline = DateTimeOffset.UtcNow + duration;
+        SetDeadline(DateTimeOffset.UtcNow + duration);
+    }
+
+    private void SetDeadline(DateTimeOffset until)
+    {
+        refresh.Stop();
+        deadline = until;
         UpdateCountdown();
-        refresh.Start();
+        if (deadline.HasValue) refresh.Start();
+    }
+
+    // The display rounds up. Schedule the next change from the absolute deadline
+    // each time so dispatcher delays do not accumulate across a long countdown.
+    internal static TimeSpan NextCountdownTick(TimeSpan remaining)
+    {
+        long ticks = (remaining.Ticks - 1) % TimeSpan.TicksPerSecond + 1;
+        return TimeSpan.FromMilliseconds(Math.Ceiling(ticks / (double)TimeSpan.TicksPerMillisecond));
     }
 
     internal static string FormatRemaining(TimeSpan remaining)
@@ -59,7 +73,11 @@ internal sealed partial class PetWindow
             digits.Text = formatted;
             tray.Text = "甜梦计时 · 剩余 " + formatted;
         }
-        if (remaining > TimeSpan.Zero) return;
+        if (remaining > TimeSpan.Zero)
+        {
+            refresh.Interval = NextCountdownTick(remaining);
+            return;
+        }
 
         deadline = null;
         refresh.Stop();

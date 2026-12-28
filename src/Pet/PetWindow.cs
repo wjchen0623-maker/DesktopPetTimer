@@ -87,11 +87,9 @@ internal sealed partial class PetWindow : Window
         {
             pet.Loaded += delegate
             {
-                pet.deadline = resumeUntil;
                 TimeSpan remaining = resumeUntil - DateTimeOffset.UtcNow;
                 if (remaining > TimeSpan.Zero) pet.lastDuration = remaining;
-                pet.UpdateCountdown();
-                if (pet.deadline.HasValue) pet.refresh.Start();
+                pet.SetDeadline(resumeUntil);
             };
         }
         app.Run(pet);
@@ -243,7 +241,6 @@ internal sealed partial class PetWindow : Window
         // Keep single-click settings responsive instead of waiting the full Windows double-click interval.
         singleClick.Interval = TimeSpan.FromMilliseconds(Math.Min(SingleClickDelayMilliseconds, Forms.SystemInformation.DoubleClickTime));
         singleClick.Tick += delegate { singleClick.Stop(); OpenSettings(true); };
-        refresh.Interval = TimeSpan.FromMilliseconds(100);
         refresh.Tick += delegate { UpdateCountdown(); };
         alertHoldTimer.Tick += delegate { FinishAlertHold(); };
         previewTimer.Interval = TimeSpan.FromSeconds(5);

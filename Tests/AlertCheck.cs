@@ -38,6 +38,10 @@ internal static class AlertCheck
                 Left = pet.Left - 20, Top = pet.Top - 20, Background = Brushes.DarkSlateGray, ShowInTaskbar = false };
             cover.Show(); cover.Activate(); Pump(40);
             var sprite = (Image)Get(pet, "sprite");
+            Require(PetWindow.NextCountdownTick(TimeSpan.FromHours(4)) == TimeSpan.FromSeconds(1) &&
+                PetWindow.NextCountdownTick(TimeSpan.FromMilliseconds(3724)) == TimeSpan.FromMilliseconds(724) &&
+                PetWindow.NextCountdownTick(TimeSpan.FromTicks(1)) == TimeSpan.FromMilliseconds(1),
+                "Timer wakes at the next displayed second, rounding sub-millisecond delays up");
 
             var roleEffects = PetAppearance.All[0].Character.AlertEffects;
             foreach (var effect in roleEffects)

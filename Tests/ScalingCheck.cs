@@ -108,6 +108,8 @@ internal static class ScalingCheck
                 Call(pet, "SetScalePercent", 100);
                 Call(pet, "SetEffect", effect);
                 Call(pet, "StartCountdown", TimeSpan.Zero);
+                Require(!((System.Windows.Threading.DispatcherTimer)Get(pet, "refresh")).IsEnabled,
+                    "An already expired countdown must not restart the refresh timer");
                 Pump(80);
                 var effects = (AlertEffectsWindow)Get(pet, "effectsWindow");
                 var clock = (Stopwatch)Get(effects, "clock");

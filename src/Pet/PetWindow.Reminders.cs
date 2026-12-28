@@ -57,6 +57,7 @@ internal sealed partial class PetWindow
             clockRecheck = Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate {
                 clockRecheck = null;
                 TimeZoneInfo.ClearCachedData();
+                if (deadline.HasValue) SetDeadline(deadline.Value);
                 CheckReminders();
                 if (reminderDialog != null) reminderDialog.RefreshList();
             }));
