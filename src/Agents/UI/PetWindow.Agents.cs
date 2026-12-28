@@ -8,7 +8,8 @@ using System.Windows.Threading;
 
 internal sealed partial class PetWindow
 {
-    private MenuItem agentToggle, agentRaiseToggle, agentStatus, agentSummary;
+    private MenuItem agentToggle, agentRaiseToggle, agentStatus, agentSummary, agentRecent;
+    private const int RecentAgentLimit = 8;
     private AgentListener agentListener;
     private readonly DispatcherTimer agentTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
     private PetActionCueWindow agentCue;
@@ -92,9 +93,14 @@ internal sealed partial class PetWindow
                 "本地演示只预览气泡。手动命令或 MCP 测试能验证收件，不能证明自动通知已生效。\n\n" +
                 "在使用同一配置的 Codex CLI 输入 /hooks。规则即使已启用，显示 untrusted（未信任）时也不会执行。使用桌宠插件时，请核对来源和程序路径，只信任你需要的规则。\n" +
                 "desktop-pet@sweet-dream-pet\nDesktopPetTimer.exe --agent-hook Codex\n\n" +
-                "打开新会话，发一条普通消息，不手动上报。观察开始和结束提醒，或查看「最近收到」的时间与状态。");
+                "打开新会话，发一条普通消息，不手动上报。在「近期通知」核对开始和结束时间。「最近收到」只显示最后一条。");
         };
         group.Items.Add(help);
+        agentRecent = PetMenuPlacement.Group(this, "近期通知",
+            "最近 " + RecentAgentLimit + " 条，最新在前。仅保存在内存，关闭接收后清空。");
+        ToolTipService.SetShowOnDisabled(agentRecent, true);
+        agentRecent.IsEnabled = false;
+        group.Items.Add(agentRecent);
         menu.Opened += delegate { ClearAgentCue(); };
         agentTimer.Tick += delegate { RenderAgentCue(); };
     }
@@ -188,6 +194,8 @@ internal sealed partial class PetWindow
         if (old != null) old.Dispose();
         ClearAgentCue();
         agentUpdates.Clear();
+        agentRecent.Items.Clear();
+        agentRecent.IsEnabled = false;
         agentToggle.IsChecked = false;
         agentStatus.Header = "接收已关闭";
         agentStatus.ToolTip = null;
@@ -221,8 +229,20 @@ internal sealed partial class PetWindow
         }
         agentUpdates[key] = new AgentUpdate { Phase = signal.Phase, Time = now };
         if (agentUpdates.Count > 128) agentUpdates.Remove(agentUpdates.OrderBy(x => x.Value.Time).First().Key);
-        agentStatus.Header = "最近收到 " + now.ToLocalTime().ToString("HH:mm") + "  " + ShortSource(signal) + " · " + AgentLabel(signal.Phase);
+        var local = now.ToLocalTime();
+        var label = "  " + ShortSource(signal) + " · " + AgentLabel(signal.Phase);
+        agentStatus.Header = "最近收到 " + local.ToString("HH:mm") + label;
         agentStatus.ToolTip = signal.Source;
+        // Keep only display text, even when the bubble is deferred or suppressed.
+        if (agentRecent.Items.Count == RecentAgentLimit) agentRecent.Items.RemoveAt(RecentAgentLimit - 1);
+        var receipt = new MenuItem
+        {
+            Header = local.ToString("HH:mm:ss") + label,
+            ToolTip = signal.Source, IsEnabled = false
+        };
+        ToolTipService.SetShowOnDisabled(receipt, true);
+        agentRecent.Items.Insert(0, receipt);
+        agentRecent.IsEnabled = true;
         UpdateAgentSummary();
         QueueAgentCue(signal, false);
     }

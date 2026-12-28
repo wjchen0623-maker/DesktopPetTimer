@@ -74,7 +74,7 @@ internal static class AgentUiCheck
         help.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Require(new[] { listening ? "接收已开启" : "接收已关闭", "本地演示", "手动命令", "MCP",
             "/hooks", "已启用", "untrusted", "desktop-pet@sweet-dream-pet", "--agent-hook Codex",
-            "不手动上报", "最近收到" }.All(text.Contains) && Get(pet,"agentListener") == listener &&
+            "不手动上报", "近期通知", "最近收到" }.All(text.Contains) && Get(pet,"agentListener") == listener &&
             status.Header == before, "Codex help distinguishes trust from reception without changing state");
     }
     [STAThread] static int Main()
@@ -101,6 +101,8 @@ internal static class AgentUiCheck
             CheckRunner.Until(() => entry.IsSubmenuOpen && ((MenuItem)Get(pet,"agentToggle")).IsVisible, "Agent menu unavailable");
             Require(entry.IsSubmenuOpen && Get(pet,"agentListener") == null, "Menu accessible, off by default");
             var status = (MenuItem)Get(pet,"agentStatus");
+            var recent = entry.Items.OfType<MenuItem>().Last();
+            Require((string)recent.Header == "近期通知" && !recent.IsEnabled, "Empty history at bottom of Agent menu");
             CheckHelp(pet,entry,false);
             var demo = entry.Items.OfType<MenuItem>().Single(x => (string)x.Header == "本地演示");
             var phases = (AgentPhase[])Enum.GetValues(typeof(AgentPhase));
@@ -120,7 +122,8 @@ internal static class AgentUiCheck
             CheckHelp(pet,entry,true);
             CheckRunner.ClickMenu((MenuItem)demo.Items[0]);
             WaitCue(pet,AgentPhase.Working);
-            Require((bool)Get(pet,"agentDemo") && status.Header.ToString().Contains("暂未收到状态"),
+            Require((bool)Get(pet,"agentDemo") && status.Header.ToString().Contains("暂未收到状态") &&
+                !recent.IsEnabled && recent.Items.Count == 0,
                 "Demo cannot claim receipt even while listening");
             Call(pet,"ClearAgentCue");
             Require(before == File.ReadAllText(prefs), "Existing preferences unchanged");
@@ -149,17 +152,40 @@ internal static class AgentUiCheck
             Send(pet,"Codex",AgentPhase.Interrupted);
             CheckRunner.Until(() => Matches(pet,"agentPending","Codex",AgentPhase.Interrupted), "Reminder did not defer cue");
             Require(Get(pet,"agentCue") == null && Get(pet,"reminderPreview") != null, "Reminder takes priority");
+            Send(pet,"Codex",AgentPhase.Finished);
+            DrainSignals();
             Call(pet,"CloseReminderPreview");
+            menu.IsOpen = true;
+            CheckRunner.Until(() => menu.IsVisible, "Cannot reopen menu");
+            entry.IsSubmenuOpen = true;
+            CheckRunner.Until(() => recent.IsVisible && recent.IsEnabled, "Recent notifications unavailable");
+            recent.IsSubmenuOpen = true;
+            var rows = recent.Items.Cast<MenuItem>().ToArray();
+            CheckRunner.Until(() => rows.Length > 0 && rows.All(x => x.IsVisible), "History submenu not visible");
+            var expected = new[] { "Codex · 本轮中断", "Qoder · 本轮结束", "Codex · 等待授权", "Codex · 开始工作" };
+            Require(rows.Length == expected.Length && rows.Select((row, i) =>
+                !row.IsEnabled && row.Tag == null && ToolTipService.GetShowOnDisabled(row) &&
+                (string)row.ToolTip == expected[i].Split(' ')[0] &&
+                System.Text.RegularExpressions.Regex.IsMatch((string)row.Header, @"^\d{2}:\d{2}:\d{2}  " + expected[i] + "$")).All(x => x),
+                "Newest first, includes deferred events, excludes duplicates, late Stop and session IDs");
+            for (int i = 0; i < 9; i++) Send(pet, "Agent" + i, AgentPhase.Working);
+            DrainSignals();
+            Require(recent.Items.Count == 8 && recent.Items.Cast<MenuItem>().Select(x => (string)x.ToolTip)
+                .SequenceEqual(Enumerable.Range(1,8).Reverse().Select(i => "Agent" + i)), "Only latest eight receipts retained");
+            menu.IsOpen = false;
             pet.Close();
             CheckRunner.Until(() => Get(pet,"agentListener") == null && !pet.IsVisible, "Listener not released");
             pet = new PetWindow(prefs); pet.Show();
             CheckRunner.Until(() => pet.IsLoaded && Get(pet,"agentListener") != null, "Listener did not restart");
             Require(Get(pet,"agentListener") != null, "Reception restored");
+            recent = (MenuItem)Get(pet,"agentRecent");
+            Require(!recent.IsEnabled && recent.Items.Count == 0, "History does not survive restart");
             const string json = @"{""hook_event_name"":""Interrupt"",""session_id"":""ui-pipe-check""}";
             using (var input = new MemoryStream(Encoding.UTF8.GetBytes(json)))
                 AgentHook.Forward("Codex", input);
             WaitCue(pet,AgentPhase.Interrupted);
-            Require(!(bool)Get(pet,"agentDemo") && ((MenuItem)Get(pet,"agentStatus")).Header.ToString().StartsWith("最近收到 ") &&
+            Require(recent.Items.Count == 1 && ((MenuItem)recent.Items[0]).Header.ToString().EndsWith("Codex · 本轮中断") &&
+                !(bool)Get(pet,"agentDemo") && ((MenuItem)Get(pet,"agentStatus")).Header.ToString().StartsWith("最近收到 ") &&
                 ((MenuItem)Get(pet,"agentStatus")).Header.ToString().Contains("Codex · 本轮中断"),
                 "Codex Interrupt JSON through named pipe to visible cue");
             Call(pet,"SetAppearance",PetAppearance.All.First(a => a.Character != ((PetAppearance)Get(pet,"appearance")).Character));
@@ -172,6 +198,7 @@ internal static class AgentUiCheck
             Send(pet,"Codex",AgentPhase.Finished);
             Toggle(pet,false);
             DrainSignals();
+            Require(recent.Items.Count == 0 && !recent.IsEnabled, "Disabling reception clears history despite late callback");
             Require(Get(pet,"agentListener") == null && Get(pet,"agentPending") == null &&
                 Get(pet,"agentCue") == null && !File.Exists(Path.Combine(root,"AgentReception.enabled")), "Late callback ignored");
             pet.Close();
