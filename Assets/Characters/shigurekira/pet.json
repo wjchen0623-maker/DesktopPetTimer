@@ -13,6 +13,7 @@
     "caption": "糖露星霜"
   },
   "alertEffects": "ShigureKiraAlerts.json",
+  "thoughtBubble": "ThoughtBubble.json",
   "poses": [
     {
       "id": "shigurekira-standing",
