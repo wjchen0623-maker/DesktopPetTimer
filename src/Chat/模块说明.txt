@@ -91,9 +91,9 @@ ChatWebDavTransport 复用文件夹同步的合并器与数据格式。首次上
 五、跨设备与远期扩展。两台桌宠可以通过共同可访问的目录或 WebDAV 交换聊天记录。共享记忆、基础画像和角色设置需要分别设计同步权限与合并规则。账号在需要设备管理和自动远程同步时再评估。网页发消息、多个角色互相对话和本地模型接口留待本地会话框架稳定后。
 
 真实模型实测
-需要明确验证实际连接和效果时，可执行 .\scripts\Test.ps1 -ProbeSource .\Tests\ChatLiveCheck.cs -IsolatedDesktop。该专项读取正式配置的模型连接，在构建测试目录创建合成 1200 轮历史及测试角色资料，并显式发出最多五次模型请求。检查语义候选、摘要许可、模糊回忆、重开与会话隔离，以及免打扰、科研/八卦轮换、主动气泡与每日限额。不会把正式聊天历史或真实画像放入测试请求。测试目录由 Test.ps1 清理，日志记录测试结果和合成示例。普通 ChatCheck 不运行实际付费模型请求。
-用户画像实测可执行 .\scripts\Test.ps1 -ProbeSource .\Tests\ChatProfileLiveCheck.cs -IsolatedDesktop，使用合成 1200 轮历史进行一次联合分析及一次重启后普通回复。环境变量 DESKTOPPET_PROFILE_NICKNAME_CHECK=1 可单独运行一次昵称优先级复验，数据与正式资料隔离。
-更正机制实测可执行 .\scripts\Test.ps1 -ProbeSource .\Tests\ChatRevisionLiveCheck.cs -IsolatedDesktop，使用合成 1200 轮历史测试昵称、咖啡偏好、早起习惯和研究方向的版本更新。一次请求检验明确更正，再增加 30 轮记录并重开会话，第二次请求验证当前资料回忆。环境变量 DESKTOPPET_REVISION_RECALL_ONLY=1 在本地建立合成更正后仅发出一次回忆请求。两种方式均使用隔离数据目录；常规 ChatCheck 不发实际模型请求。
+需要明确验证实际连接和效果时，可执行 .\scripts\Test.ps1 -ProbeSource .\Tests\Chat\ChatLiveCheck.cs -IsolatedDesktop。该专项读取正式配置的模型连接，在构建测试目录创建合成 1200 轮历史及测试角色资料，并显式发出最多五次模型请求。检查语义候选、摘要许可、模糊回忆、重开与会话隔离，以及免打扰、科研/八卦轮换、主动气泡与每日限额。不会把正式聊天历史或真实画像放入测试请求。测试目录由 Test.ps1 清理，日志记录测试结果和合成示例。普通 ChatCheck 不运行实际付费模型请求。
+用户画像实测可执行 .\scripts\Test.ps1 -ProbeSource .\Tests\Chat\ChatProfileLiveCheck.cs -IsolatedDesktop，使用合成 1200 轮历史进行一次联合分析及一次重启后普通回复。环境变量 DESKTOPPET_PROFILE_NICKNAME_CHECK=1 可单独运行一次昵称优先级复验，数据与正式资料隔离。
+更正机制实测可执行 .\scripts\Test.ps1 -ProbeSource .\Tests\Chat\ChatRevisionLiveCheck.cs -IsolatedDesktop，使用合成 1200 轮历史测试昵称、咖啡偏好、早起习惯和研究方向的版本更新。一次请求检验明确更正，再增加 30 轮记录并重开会话，第二次请求验证当前资料回忆。环境变量 DESKTOPPET_REVISION_RECALL_ONLY=1 在本地建立合成更正后仅发出一次回忆请求。两种方式均使用隔离数据目录；常规 ChatCheck 不发实际模型请求。
 
 后续扩展
 接入其他模型协议：新增 IChatModelClient 实现。
@@ -106,9 +106,9 @@ ChatWebDavTransport 复用文件夹同步的合并器与数据格式。首次上
 普通聊天默认使用非流式接口，可在模型连接中开启兼容 Chat Completions SSE 的流式回复。只有完整完成的回复写入聊天历史。单次文本最多 4000 字，可附一张表情。上下文最多 20 轮，并有约 16000 字符的预算（按字符计数）。
 请求失败后保存新的模型来源或接口地址会结束原请求的重试状态，桌宠草稿继续保留，用户可确认内容后重新发送。来自网页的待发消息继续留在原队列，需要重新发起处理。聊天模型连接在队列同步期间发生变化时，正在准备的发起操作也会停止。仅修改同地址的超时等设置时，普通失败请求仍可重试。ChatCheck 使用受控模型验证本机请求失败后切换到第三方，旧重试无额外模型调用，新来源只接收用户明确发送的合成输入。
 桌宠代答网页消息时，如果本机流式回复中断，原消息留在中转目录的 web-outbox，桌宠草稿继续独立。点击重试按原消息 ID 加锁、检查同步状态和发起请求。已有桌宠草稿时先保留草稿，用户处理草稿后可重试。仅完整回复写入历史及同步包，重复重试或再次处理队列不会为已完成的消息生成新回复。ChatCheck 使用合成队列和回环 SSE 测试中断、恢复、草稿保护、单条同步记录与第三方连接隔离。
-真实本机专项可显式执行 scripts/Test.ps1 -ProbeSource Tests/ChatOllamaRecoveryProbe.cs -IsolatedDesktop。探针只连接已有的 127.0.0.1:11434，先核对 qwen2.5-coder:3b 的已安装本地 GGUF 权重与运行列表，再通过独立回环端口转发两次合成请求。2026-12-27 实测时模型初始未驻留。第一次在收到真实正文帧后切断测试连接，历史和桌宠草稿均无写入。第二次沿原队列 ID 重试，收到完整的「READY」，本地历史及同步包各保存一条完整回复，模拟第三方端点收到零次连接，两次请求均未传送第三方凭据。运行列表确认加载的是已安装模型的同一摘要。测试日志为 build/check-logs/20261227-001936-de04d756402649ec861bfb2fbbe548a7.log。测试只控制临时回环连接，Ollama 服务保持运行，守护进程冷启动和实际断网不在本次验收范围内。
+真实本机专项可显式执行 scripts/Test.ps1 -ProbeSource Tests/Chat/ChatOllamaRecoveryProbe.cs -IsolatedDesktop。探针只连接已有的 127.0.0.1:11434，先核对 qwen2.5-coder:3b 的已安装本地 GGUF 权重与运行列表，再通过独立回环端口转发两次合成请求。2026-12-27 实测时模型初始未驻留。第一次在收到真实正文帧后切断测试连接，历史和桌宠草稿均无写入。第二次沿原队列 ID 重试，收到完整的「READY」，本地历史及同步包各保存一条完整回复，模拟第三方端点收到零次连接，两次请求均未传送第三方凭据。运行列表确认加载的是已安装模型的同一摘要。测试日志为 build/check-logs/20261227-001936-de04d756402649ec861bfb2fbbe548a7.log。测试只控制临时回环连接，Ollama 服务保持运行，守护进程冷启动和实际断网不在本次验收范围内。
 设置 DESKTOPPET_OLLAMA_NAVIGATION_ONLY=1 后运行同一探针，可专项复验真实流式回复中切会话与切角色。探针用临时回环转发，在首段正文后暂停，完成切换后才放行剩余帧，并让受控客户端在取消后继续递送真实正文及最终结果。2026-12-28 实测中，切会话与切角色分别忽略了 12 和 4 次迟到正文更新及最终结果。原请求仍是原会话草稿，目标历史、草稿及正文预览保持原样，重试没有新请求，两次模拟第三方连接数均为零。角色用例按桌宠的会话释放与重建流程执行，未操作角色选择界面。日志为 build/check-logs/20261228-151136-693b3dd878fd4400b2cf86f1e3dbc0d9.log。
-守护进程重启专项可显式执行 scripts/Test.ps1 -ProbeSource Tests/ChatOllamaRestartProbe.cs -IsolatedDesktop。通过 DESKTOPPET_OLLAMA_RESTART_BIN 指定本机 ollama.exe，OLLAMA_MODELS 指向已安装模型目录。探针复制 qwen2.5-coder:3b 的清单和数据到临时目录，两次启动自有守护进程并确认云功能关闭。2026-12-28 实测首次守护进程退出后，发送失败并保留落盘草稿，无新历史。第二个进程在同一临时回环地址恢复，冷加载模型后流式回复「READY」，仅保存一轮，模拟第三方端点收到零次连接。原有 Ollama 进程 ID 前后相同，临时服务已停止。测试日志为 build/check-logs/20261228-021802-da006516abbd40a6b9f3ec924102d659.log。系统网络保持开启，实际断网仍待验收。
+守护进程重启专项可显式执行 scripts/Test.ps1 -ProbeSource Tests/Chat/ChatOllamaRestartProbe.cs -IsolatedDesktop。通过 DESKTOPPET_OLLAMA_RESTART_BIN 指定本机 ollama.exe，OLLAMA_MODELS 指向已安装模型目录。探针复制 qwen2.5-coder:3b 的清单和数据到临时目录，两次启动自有守护进程并确认云功能关闭。2026-12-28 实测首次守护进程退出后，发送失败并保留落盘草稿，无新历史。第二个进程在同一临时回环地址恢复，冷加载模型后流式回复「READY」，仅保存一轮，模拟第三方端点收到零次连接。原有 Ollama 进程 ID 前后相同，临时服务已停止。测试日志为 build/check-logs/20261228-021802-da006516abbd40a6b9f3ec924102d659.log。系统网络保持开启，实际断网仍待验收。
 完整窗口展示当前对话的最近 100 轮，本地保存各对话的全部已完成记录。
 时间信息仅添加到请求的 system 消息，用户和角色的消息正文保持原样，时间元数据也计入字符预算。
 新记录使用 UserTimeUtc 保存用户发送时间，TimeUtc 保留其原有含义（角色回复完成时间）；旧记录可直接读取，缺失时间标为未知。
@@ -122,14 +122,14 @@ ChatMemorySearch 在首次检索时从角色共享记忆库 shared-memory.json �
 检索前校验本会话授权、待审核冲突和本轮明确更正；固定资料优先，其他记忆按词频、逆文档频率、中文双字／三字片段、英文词和小型话题词表加权排序。短追问可参考最近两条普通用户消息，宽泛个人回忆按类别召回，并合并重复及等义事实。
 每个会话的 conversation-settings.json 保存 MemoryRetrievalLevel（0 精简、1 均衡、2 充分）；旧会话默认均衡。自动召回分别最多 4、8、12 条，估算 token 预算 420、850、1300，UTF-8 JSON 预算 1600、3000、4500 字节；固定资料优先，整体仍受 1800 字符硬上限约束。完整请求继续受 16000 字符预算约束，空间不足时从记忆结果末尾裁减。
 共享记忆面板的检索预览可输入测试话题，显示授权、匹配、实际选择及长度统计，无需调用模型。token 数是本机近似值，实际用量依据接口 tokenizer；非流式接口提供 usage.prompt_tokens 时可用于专项实测。
-常规 ChatCheck 覆盖 2007 条合成记忆、权限、话题承接、档位、长文本预算、编辑和界面；显式运行 scripts/Test.ps1 -ProbeSource Tests/ChatMemoryRetrievalLiveCheck.cs -IsolatedDesktop 可复验 1200 轮合成历史、2003 条合成记忆下的两次实际模型回复，会消耗配置模型额度。
+常规 ChatCheck 覆盖 2007 条合成记忆、权限、话题承接、档位、长文本预算、编辑和界面；显式运行 scripts/Test.ps1 -ProbeSource Tests/Chat/ChatMemoryRetrievalLiveCheck.cs -IsolatedDesktop 可复验 1200 轮合成历史、2003 条合成记忆下的两次实际模型回复，会消耗配置模型额度。
 
 长期记忆分类、价值评估和整理
 ChatMemoryQuality 根据明确自述、用户要求记住、事实类型及短期措辞评估九类资料（称呼、兴趣喜好、交流偏好、生活习惯、背景与目标、专项事实、短期信息、日常寒暄、其他资料）及三档重要程度。手填、已确认或固定记忆默认重要，可在修改记忆时指定 ImportanceOverride；共享记忆面板支持分类和状态筛选、每页50条，重要程度在相关性评分中仅作轻量加权。
 本地自动保存需要明确可验证的长期事实，低价值内容保留原聊天记录；模型分析要求独立、简洁、逐字来源的长期候选，本机拒绝明显寒暄、非显式要求记住的临时提议，并对同会话等义候选去重。候选级别可辅助人工审核，低价值项不自动勾选批量确认。
 当前会话的 conversation-settings.json 中 AutomaticMemoryOrganization 是独立开关，默认关闭；LastMemoryOrganizationUtc 持久化上次整理时间。桌宠空闲且无请求／备份／草稿时每七天检查，用户亦可预览和立即整理。自动整理只归档可安全移出的重复自动资料，以及有明确来源时间、已超过30天的低价值短期自动记录；保留手填、固定、重要、待更正、用户显式启用或恢复的记忆。未知时间和长期有效资料不会仅凭年龄归档。
 角色 shared-memory.json 的 OrganizedScopes 保存各会话归档时间、原因及重复关联，归档移出该会话当前使用列表，原文与其他会话授权保持。OrganizationProtectedScopes 记录用户恢复或手动启用的保护；恢复核对现存及待确认冲突。已有 ReplacedBy 历史版本仍单独管理。所有本地分类、预览和整理均不额外调用模型。
-ChatCheck 覆盖 1814 条合成资料、分类、候选质量、重复和过时归档、跨会话恢复及七天调度。真实服务专项 scripts/Test.ps1 -ProbeSource Tests/ChatMemoryOrganizationLiveCheck.cs -IsolatedDesktop 使用 24 轮合成聊天分析（单次模型请求）。
+ChatCheck 覆盖 1814 条合成资料、分类、候选质量、重复和过时归档、跨会话恢复及七天调度。真实服务专项 scripts/Test.ps1 -ProbeSource Tests/Chat/ChatMemoryOrganizationLiveCheck.cs -IsolatedDesktop 使用 24 轮合成聊天分析（单次模型请求）。
 
 公共记忆、角色独立记忆及会话继承
 本机 Chat/public-memory.json 是独立的明确发布资料库，保存稳定 ID、文本、AllRoles、RoleIds、来源角色／会话／原记忆 ID 及更新时间；首次发布才生成。Chat/public-memory.lock 用于修改时的独占锁。基础用户画像 user-profile.json 和用户授权的画像学习 user-profile-learning.json 仍为全局数据；角色独立记忆位于 characters/role-<id>/shared-memory.json。
@@ -137,20 +137,20 @@ ChatCheck 覆盖 1814 条合成资料、分类、候选质量、重复和过时�
 conversation-settings.json 的 UsePublicMemory 控制本会话使用公共记忆，旧会话及新独立对话默认允许已明确发布且授权给当前角色的公共条目；用户画像读取和画像提炼仍为独立权限。新建独立对话不继承角色记忆；「继承记忆新建」继承当前生效的同角色记忆授权、画像／公共使用选择和检索档位，不复制历史、性格或自动学习开关。继承授权随后可以单独撤回，同一角色共享条目的编辑向其已授权会话生效。
 公共库每次调用重新读取并在内容变化时刷新角色投影及检索索引。公共记忆与当前会话独立资料一起排序，共用 4／8／12 条和 1800 字符、token／字节限额；上下文区分来源，角色独立的明确事实、用户本轮更正和待审核冲突可压制矛盾公共信息。重叠授权范围内不允许写入明确冲突的公共事实；复杂语义矛盾仍由用户核对。
 使用公共资料的普通回复和个性化开场，以及承接这些历史的后续回复，记录 PublicMemoryKeys（公共条目 ID 与内容的派生标识）。后续请求按最新角色权限与本会话开关筛除失效依赖；已确认摘要或待分析历史同样基于当前允许使用的记录。聊天记录原文继续在本机展示。便携备份保留非空依赖标识；独立网页模型请求跳过有公共依赖的历史，公共资料库仍在本机管理。
-常规 scripts/Test.ps1 -Checks ChatPublicMemoryScopeCheck -IsolatedDesktop 验证多角色、权限、继承、公共内容更改、依赖链、备份和重启。显式运行 scripts/Test.ps1 -ProbeSource Tests/ChatPublicMemoryLiveCheck.cs -IsolatedDesktop 可用两条合成角色请求复验真实模型。
+常规 scripts/Test.ps1 -Checks ChatPublicMemoryScopeCheck -IsolatedDesktop 验证多角色、权限、继承、公共内容更改、依赖链、备份和重启。显式运行 scripts/Test.ps1 -ProbeSource Tests/Chat/ChatPublicMemoryLiveCheck.cs -IsolatedDesktop 可用两条合成角色请求复验真实模型。
 
 公共记忆与用户画像协同
 ChatProfileMemory 在每次模型请求前按已授权的画像字段、明确事实和当前话题整理上下文。支持常见称呼、兴趣、交流、背景和习惯表达及简短兴趣列表；等义资料去重，公共条目的明确冲突／重复子句临时剔除，剩余独立内容继续检索。优先本轮更正、当前会话选中的有效独立记忆及已授权的生效画像；复杂语义关系留给核对。原始公共记忆和画像保持独立保存与编辑权限。
 每个角色的 conversation-settings.json 新增 ProfileFieldMask（五位分别为称呼、兴趣、交流、背景、习惯，缺失默认31）及 ProfileContextMode（0按话题，1完整，缺失默认0）。继承记忆新建时沿用；独立新对话默认按话题并允许五类字段，既有用户画像总开关继续生效。具体话题保留称呼、交流偏好与相关资料；宽泛了解用户或明确自述时允许较完整画像。
 共享记忆的检索预览包含选中的画像行、来源、重复和冲突暂缓结果；公共记忆面板在编辑和列表中显示与当前生效画像的明确重复、冲突提示。普通聊天及个性化主动搭话使用统一协调后的资料，仍遵守记忆检索档位和完整请求预算。
 新聊天记录添加 ProfileMemoryKeys（画像字段及内容派生标识）；公共条目发生部分冲突时为有效子句生成稳定派生标识。撤回字段、改变内容或产生冲突时，失效依赖的历史和摘要不再带入模型，备份保留标识，独立网页请求无法验证权限时跳过有依赖的历史。原始记录保留；既有缺少调用标识的历史仍按本会话历史处理。公共记忆和基础画像数据文件无需迁移。
-scripts/Test.ps1 -Checks ChatProfileMemoryScopeCheck -IsolatedDesktop 验证两类资料协同、1001条公共记忆和权限边界；显式执行 scripts/Test.ps1 -ProbeSource Tests/ChatProfileMemoryLiveCheck.cs -IsolatedDesktop 复验两次真实模型合成请求。
+scripts/Test.ps1 -Checks ChatProfileMemoryScopeCheck -IsolatedDesktop 验证两类资料协同、1001条公共记忆和权限边界；显式执行 scripts/Test.ps1 -ProbeSource Tests/Chat/ChatProfileMemoryLiveCheck.cs -IsolatedDesktop 复验两次真实模型合成请求。
 
 主动搭话多来源选题与防打扰
 ChatOpeningPlanner 在已选话题类别内复用画像、公共与独立记忆协同检索；另按 UseRecentConversationForOpenings 许可使用本会话最近两轮普通用户消息，明确下次聊天意愿加权。优先明确的用户长期事实，筛除不适宜主动提起的敏感、临时或不相关资料，用角色反馈和近期展示记录调整类别。普通开场实际请求只传递与具体切入点相关的画像、最多三条记忆及相关近期历史，重新核对授权后才预约模型请求；输出最长80字，仅一个开场角度。
 Chat/proactive-engagement.json 保存 LastInteractionUtcTicks 和最近14天、最多128次普通搭话事件，包含角色／会话／话题标识、具体切入点和文本哈希、开场角度、展示时间及 pending／accepted／later／ignored／rejected 反馈；首次普通邀请展示或启用后的用户互动时生成。proactive-engagement.lock 保护修改。没有保存聊天原文或开场原文。跨角色和重启共用记录防止重复，具体切入点48小时避重，「少聊此类」使该类别冷却24小时，单类别轮换角度。近似开场采用本机三字片段匹配，达到相似阈值或完全重复时跳过显示，不发起重试请求。
 全局 settings.json 的 Proactive.GentlePacing 默认 true，可关闭。保留配置的日额度、间隔、免打扰、忙碌／计时器／草稿门控及独立28天时段统计。常规主动搭话在最近互动后至少等待一个设置间隔；连续两次、三次等未回应或拒绝时按2、4、8倍间隔递增（最多12小时），接受或主动聊天重置连续退避。对话 conversation-settings.json 的 BlockOrdinaryOpenings 是独立会话开关，继承记忆创建时沿用；日程邀请与模型问候保持各自授权及保护。
-设置「主动搭话」页可本机预览下一次普通搭话的主题、切入点及来源，不调用模型。scripts/Test.ps1 -Checks ChatProactivePlanningCheck -IsolatedDesktop 验证选题与反馈、跨角色、冷却、重启、重复、千条资料及权限；显式运行 scripts/Test.ps1 -ProbeSource Tests/ChatProactivePlanningLiveCheck.cs -IsolatedDesktop 进行两次合成真实模型开场，DESKTOPPET_PROACTIVE_FIRST_ONLY=1 时仅运行第一条研究复验。
+设置「主动搭话」页可本机预览下一次普通搭话的主题、切入点及来源，不调用模型。scripts/Test.ps1 -Checks ChatProactivePlanningCheck -IsolatedDesktop 验证选题与反馈、跨角色、冷却、重启、重复、千条资料及权限；显式运行 scripts/Test.ps1 -ProbeSource Tests/Chat/ChatProactivePlanningLiveCheck.cs -IsolatedDesktop 进行两次合成真实模型开场，DESKTOPPET_PROACTIVE_FIRST_ONLY=1 时仅运行第一条研究复验。
 
 构建与检查
 scripts/Build.ps1 和 scripts/Test.ps1 共用 tools/Compile.Common.ps1 中的源码、引用和资源清单，不需要额外 NuGet 包。

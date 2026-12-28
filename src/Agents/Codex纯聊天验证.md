@@ -20,10 +20,10 @@
 从仓库根目录用 Windows Python 3.10+ 运行。后端路径取自正在运行的桌面端，未找到时停止。
 
 ```powershell
-python -I -B Tests/CodexChatProbe.py (Get-Command codex).Source
+python -I -B Tests/Agents/CodexChatProbe.py (Get-Command codex).Source
 $backend = (Get-Process codex | Where-Object { $_.Path -like "$env:LOCALAPPDATA\OpenAI\Codex\bin\*\codex.exe" } | Select-Object -First 1).Path
 if (!$backend) { throw "未找到桌面后端" }
-python -I -B Tests/CodexChatProbe.py --capture $backend
+python -I -B Tests/Agents/CodexChatProbe.py --capture $backend
 ```
 
 探针使用独立临时 CODEX_HOME、合成工作目录和无凭据的子进程环境。默认只检查启动能力，`--control` 增加合成 MCP 对照。`--capture` 包含该对照，并仅在 `127.0.0.1` 临时端口、随机路径收取一次请求。模拟端故意返回 HTTP 400 结束测试，关闭重试和提供方回退，不生成回答，不落盘请求正文。临时目录随退出清理。末行 `BLOCKED` 表示仍未放行。

@@ -107,7 +107,7 @@ C# / WPF 桌面小程序，当前处于 **1.0.0 功能集成阶段**。人物采
 
 ```powershell
 .\scripts\Build.ps1                 # 从源码和原图生成 bin 中的程序
-.\scripts\TestReminders.ps1         # 五组提醒专项，日志、截图和样例数据位于 build/reminder-tests/<本次运行>/
+.\scripts\TestReminders.ps1         # 八组提醒专项，日志、截图和样例数据位于 build/reminder-tests/<本次运行>/
 .\scripts\Test.ps1                  # 完整验证，默认清理测试临时文件
 .\scripts\Test.ps1 -Checks SmoothAnimationCheck # 检查动画采样、过渡和实际播放
 .\scripts\Test.ps1 -Checks PetDisplayCheck # 检查计时开关无多余重排、动画亮度连续及软件渲染
@@ -118,7 +118,7 @@ C# / WPF 桌面小程序，当前处于 **1.0.0 功能集成阶段**。人物采
 .\scripts\Test.ps1 -Checks AlertCheck -AlertWaitSeconds 75 # 额外实际等待 75 秒，验证后台到时提醒
 .\scripts\Update.ps1                # 构建、替换并重启本地开发运行版本
 .\scripts\Clean.ps1 -WhatIf          # 预览构建目录清理
-.\scripts\Clean.ps1                  # 清理 build，不删除源码、素材或 Git 历史
+.\scripts\Clean.ps1                  # 仅移除以往日期的测试二进制文件，保留日志、截图、素材和备份
 ```
 
 测试运行时的输出、异常堆栈和退出码会保存在 `build/check-logs` 下，运行开始时会打印日志路径。测试进程关闭了 Windows 应用程序崩溃弹窗，失败仍会返回非零退出码。使用 `-KeepArtifacts` 可保留测试生成的截图和可执行文件。临时动画探针可通过 `scripts/Test.ps1 -ProbeSource <源文件路径>` 使用相同的日志和异常处理。探针文件名须与全局命名空间下的入口类名一致，例如 `AnimationProbe.cs` 内定义 `AnimationProbe.Main`。
@@ -139,19 +139,19 @@ C# / WPF 桌面小程序，当前处于 **1.0.0 功能集成阶段**。人物采
 
 | 路径 | 内容 |
 | --- | --- |
-| `src/Reminders/` | 事件与进度、三档调度、本地存储和供聊天读取的日程摘要 |
-| `src/Pet/` | `PetWindow.cs` 是程序入口，同目录维护角色形象、点击与缩放、计时、层级和动画 |
-| `src/UI/` | 计时设置、形象选择、到时特效窗口；`src/UI/Themes/` 存放通用对话框和桌宠菜单样式 |
+| `src/Reminders/` | 事件与进度、三档调度和聊天摘要，`Storage/` 负责存档与恢复 |
+| `src/Pet/` | `PetWindow.cs` 是程序入口，`Window/` 管理交互、计时与层级，`Animation/` 负责动作播放 |
+| `src/UI/` | 计时设置、角色小屋与到时特效，`Reminders/` 存放日程窗口，`Themes/` 存放共用样式 |
 | `src/Properties/` | `AssemblyInfo.cs` 记录程序名称、版本等程序集信息 |
-| `src/Chat/` | 模型客户端、会话、存储、聊天界面、增量消息列表 |
+| `src/Chat/` | `Session/` 会话与模型，`Memory/` 记忆与画像，`Proactive/` 主动搭话，`Sync/` 备份与同步，`UI/` 窗口与面板 |
 | `src/Infrastructure/` | 主题和图片的公共加载与缓存 |
 | `Assets/Characters/`、`Assets/Shared/` | [角色美术目录](Assets/Characters/README.md)、角色专属提醒特效、共用图标与入场轨迹。图片校验清单在 `Assets/素材清单.json` |
-| `Tests/` | 功能和性能检查源码 |
+| `Tests/` | 公共测试入口和工具。专项用例按 `Pet/`、`UI/`、`Chat/`、`Reminders/`、`Agents/` 分组 |
 | `scripts/` | 编译、测试、更新、清理和打包的入口脚本 |
 | `tools/` | 图标生成、着色器编译和共用构建函数 |
 | `installer/` | 安装包构建脚本和使用说明 |
 
-`bin`、`build`、`dist` 是生成物目录，不进入 Git。个人偏好、聊天记录、草稿和密钥保存在 `%LOCALAPPDATA%\DesktopPetTimer`，不进入仓库。
+`bin/` 存放运行程序，`dist/` 存放安装包与分享包。`build/` 包含本地测试、临时构建及历史资料，三者均不进入 Git。清理前可运行 `scripts/Clean.ps1 -WhatIf`。切勿整目录清空 `build/`，其中可能包含尚未入库的设计稿、工具和回滚副本。个人偏好、聊天记录、草稿和密钥保存在 `%LOCALAPPDATA%\DesktopPetTimer`，不进入仓库。
 
 ## 版本管理与后续开发
 
@@ -165,7 +165,7 @@ C# / WPF 桌面小程序，当前处于 **1.0.0 功能集成阶段**。人物采
 
 | 模块 | 已验证的范围 | 下一项验收 |
 | --- | --- | --- |
-| [聊天](web/progress.html) | [独立 Ollama 实测](Tests/ChatOllamaRestartProbe.cs)关闭云功能后冷启动，连续完成两轮普通回复。停服时保留草稿，重启后重试并再聊一轮，收到两轮流式回复。四轮记录无重复，模拟第三方端点未收到连接。 | 本阶段验收通过，转维护。整机断网冷启动未实测。 |
+| [聊天](web/progress.html) | [独立 Ollama 实测](Tests/Chat/ChatOllamaRestartProbe.cs)关闭云功能后冷启动，连续完成两轮普通回复。停服时保留草稿，重启后重试并再聊一轮，收到两轮流式回复。四轮记录无重复，模拟第三方端点未收到连接。 | 本阶段验收通过，转维护。整机断网冷启动未实测。 |
 | [Agent 联动](src/Agents/接入指南.md) | 已验证本地通知、命名管道和 MCP。本机 Codex 已观察到开始、授权、结束和中断通知，可在「近期通知」核对。 | 暂停扩展。Qoder 仅验证模拟事件。 |
 | [Codex 作为回答来源](src/Agents/Codex纯聊天验证.md) | 仅在模拟服务中验证了请求内容和空工具列表。 | 保持未开放。真实运行时的文件、工具与项目上下文隔离尚未确认。 |
 | [日程](web/reminders/index.html) | [三个独立进程](Tests/Reminders/ReminderRealtimeCheck.cs)跨实际分钟边界验证到点提醒、退出期间错过的提醒补发和确认后重启去重。[受控时钟测试](Tests/Reminders/ReminderReliabilityCheck.cs)覆盖跨午夜、免打扰及时间回拨。 | 本阶段验收通过，转维护。真实 Windows 休眠、重启及系统校时仍暂缓。 |

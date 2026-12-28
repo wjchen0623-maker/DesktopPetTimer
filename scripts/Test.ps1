@@ -54,13 +54,21 @@ try {
     $inputs = Get-PetCompileInputs $projectRoot
     [void][IO.Directory]::CreateDirectory($output)
     if ($KeepArtifacts) { Write-CheckLine "Test artifacts: $output" }
-    $runner = Join-Path $projectRoot 'Tests\CheckRunner.cs'
+    $testRoot = Join-Path $projectRoot 'Tests'
+    $runner = Join-Path $testRoot 'CheckRunner.cs'
+    $sources = @{}
+    if (!$probe) {
+        foreach ($file in Get-ChildItem -LiteralPath $testRoot -Recurse -File -Filter '*.cs') {
+            if ($file.BaseName -in $selectedChecks) { $sources.Add($file.BaseName, $file.FullName) }
+        }
+    }
     foreach ($check in $selectedChecks) {
         $directory = if ($ReminderArtifacts) { Join-Path $logDirectory $check } else { $output }
         [void][IO.Directory]::CreateDirectory($directory)
         $exe = Join-Path $directory 'Validation.exe'
         $entry = Join-Path $output 'CheckEntry.cs'
-        $source = if ($probe) { $probe.FullName } elseif ($check -like 'Reminder*') { Join-Path $projectRoot "Tests\Reminders\$check.cs" } else { Join-Path $projectRoot "Tests\$check.cs" }
+        $source = if ($probe) { $probe.FullName } else { $sources[$check] }
+        if (!$source) { throw "Missing test source under Tests: $check.cs" }
         [IO.File]::WriteAllText($entry, "internal static partial class CheckRunner { private static System.Type CheckType { get { return typeof(global::@$check); } } }")
         Write-CheckLine "Compiling $check"
         $compilerArguments = @('/nologo', '/target:exe', '/optimize+', '/debug:pdbonly', '/main:CheckRunner', '/codepage:65001', "/out:$exe")

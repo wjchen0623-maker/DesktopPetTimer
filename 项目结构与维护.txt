@@ -2,41 +2,43 @@
 
 文件职责
 src/Pet/PetWindow.cs：启动、主窗口组装、形象和缩放。
-src/Pet/：主窗口的交互、计时提醒、显示层级和偏好存储分文件维护。仍为同一个窗口类，不额外复制状态。
+src/Pet/Window/：主窗口的交互、计时提醒、显示层级和偏好存储分文件维护。仍为同一个窗口类，不额外复制状态。
 到时提醒：恢复角色的原生窗口可见性，将角色与特效一起置顶；窗口层级被系统改动时按事件校正，不使用持续轮询。确认提醒的单击不进入普通点击流程。
 普通设置开关、计时开始/停止只在层级需要改变时调用原生重排；拦截子窗口显示时对正确层级的角色产生的多余重排。主动切换层级、加载及到时提醒仍强制恢复层级，保留长计时后的置顶恢复能力。
 src/Pet/PetClickGesture.cs、src/Pet/PetScale.cs、src/Pet/PetAppearance.cs：点击判定、缩放规则和形象数据。
 PetAppearance.IdleActions：每张具体静图的只读动作列表，按立绘 ID 关联，不仅按“开心/生气”标签匹配；可追加多个 PetIdleAction（ID、显示名称、按需加载的片段）。
-src/Pet/PetIdleAction.cs：从当前立绘的列表中抽取动作，多动作时排除上一动作；空列表直接返回空，不借用其他形象。
+src/Pet/Animation/PetIdleAction.cs：从当前立绘的列表中抽取动作，多动作时排除上一动作；空列表直接返回空，不借用其他形象。
 src/Pet/PetOutline.cs：按透明度提取、缓存立绘外轮廓，按周长均匀采样发射点与方向；目前仅原始立绘启用。动画帧内不扫描图片。
-src/Pet/PetIdleClip.cs：高清关键姿势和时间轴，包含计时器区域、头部锚点、运动参数、预设台词和怒气状态；Sample 按真实时间连续插值，起止复用所属静图。高清纹理按需缓存，旧图集不再参与运行。
-src/Pet/PetPoseMotion.cs：关节、身体和发梢的运动映射；关键点之间保持速度连续，计时器与头部位置采用相同映射。
-src/Pet/PetPoseAlignment.cs：按两张立绘的脸、计时器边缘、裙摆和膝盖位置校准过渡网格，脚底一带保持固定。
-src/Pet/PetPoseRenderer.cs：复用二维三角网格与变换对象绘制高清纹理；仅更新顶点对应的仿射变换，不逐帧解码或创建位图。两张立绘对齐到同一中间姿势后混合，返回站姿时恢复原图并释放动作纹理引用。
-src/Pet/PetCrossFadeEffect.cs / PetCrossFade.hlsl：一次性插值预乘颜色和透明度，避免两层同时降低透明度造成过渡中点约 25% 的覆盖度损失。效果对象始终挂在人物上，静止时原样输出，避免动作前后更换渲染管线；提醒光晕由独立、不可点击的底图承载。
-src/Pet/PetIdleAnimator.cs：独立播放调度；空闲时一个计时器按保存的分钟范围随机抽取秒数等待（默认 10–60 分钟，允许 1–1440 分钟）；播放期间订阅 WPF Rendering，最多每秒采样 60 次，按经过时间跳过错过的帧，结束/取消/释放后解除订阅。配置改变重新等待；普通 Cancel 在没有动作播放时保留现有等待，避免用户操作不断延后触发。关闭/释放始终停止等待，过期回调也检查 enabled。
-src/Pet/PetActionCueWindow.cs：短台词和漫画怒气符号的非交互装饰窗口，随角色移动、缩放和层级变化，不抢焦点，不进入任务栏。台词字号对小尺寸角色设可读下限；怒气符号按角色等比缩放。窗口关闭时解除事件订阅和动画。
-src/Pet/PetWindow.Idle.cs：将空闲动作接入窗口、菜单和优先级；交互、设置/聊天窗口、提醒会阻止或打断动作，完成后恢复当前静态立绘。自动动作开关在 preferences.txt 第 8 行，旧配置默认开启。
+src/Pet/Animation/PetIdleClip.cs：高清关键姿势和时间轴，包含计时器区域、头部锚点、运动参数、预设台词和怒气状态；Sample 按真实时间连续插值，起止复用所属静图。高清纹理按需缓存，旧图集不再参与运行。
+src/Pet/Animation/PetPoseMotion.cs：关节、身体和发梢的运动映射；关键点之间保持速度连续，计时器与头部位置采用相同映射。
+src/Pet/Animation/PetPoseAlignment.cs：按两张立绘的脸、计时器边缘、裙摆和膝盖位置校准过渡网格，脚底一带保持固定。
+src/Pet/Animation/PetPoseRenderer.cs：复用二维三角网格与变换对象绘制高清纹理；仅更新顶点对应的仿射变换，不逐帧解码或创建位图。两张立绘对齐到同一中间姿势后混合，返回站姿时恢复原图并释放动作纹理引用。
+src/Pet/Animation/PetCrossFadeEffect.cs / PetCrossFade.hlsl：一次性插值预乘颜色和透明度，避免两层同时降低透明度造成过渡中点约 25% 的覆盖度损失。效果对象始终挂在人物上，静止时原样输出，避免动作前后更换渲染管线；提醒光晕由独立、不可点击的底图承载。
+src/Pet/Animation/PetIdleAnimator.cs：独立播放调度；空闲时一个计时器按保存的分钟范围随机抽取秒数等待（默认 10–60 分钟，允许 1–1440 分钟）；播放期间订阅 WPF Rendering，最多每秒采样 60 次，按经过时间跳过错过的帧，结束/取消/释放后解除订阅。配置改变重新等待；普通 Cancel 在没有动作播放时保留现有等待，避免用户操作不断延后触发。关闭/释放始终停止等待，过期回调也检查 enabled。
+src/Pet/Animation/PetActionCueWindow.cs：短台词和漫画怒气符号的非交互装饰窗口，随角色移动、缩放和层级变化，不抢焦点，不进入任务栏。台词字号对小尺寸角色设可读下限；怒气符号按角色等比缩放。窗口关闭时解除事件订阅和动画。
+src/Pet/Window/PetWindow.Idle.cs：将空闲动作接入窗口、菜单和优先级；交互、设置/聊天窗口、提醒会阻止或打断动作，完成后恢复当前静态立绘。自动动作开关在 preferences.txt 第 8 行，旧配置默认开启。
 右键/托盘的“动作预览”随当前立绘生成子菜单；“空闲时随机动作”控制自动播放。切换形象会取消旧动作并拒绝尚未执行的旧预览命令。
-src/Pet/IdleAnimationSettingsPanel.cs：角色小屋中“动作与特效”页的独立设置区，提供自动播放按钮与最短/最长分钟输入；回车仅保存动画间隔，方向键上下调整 1 分钟。与右键、托盘同步开关，不修改主倒计时。保存失败回滚状态并显示反馈。
+src/Pet/Animation/IdleAnimationSettingsPanel.cs：角色小屋中“动作与特效”页的独立设置区，提供自动播放按钮与最短/最长分钟输入；回车仅保存动画间隔，方向键上下调整 1 分钟。与右键、托盘同步开关，不修改主倒计时。保存失败回滚状态并显示反馈。
 动画间隔保存在 preferences.txt 第 9、10 行；第 8 行继续表示启用状态。旧配置、缺失/非法范围统一回退 10–60 分钟，保留已有关闭状态。范围与开关均为本地设置，无额外后台轮询。
 src/UI/TimerDialog.cs：计时、日程、层级、默认时长、特效、提示音及开机自启动单页显示。时分秒支持左右切换、上下加减 1。默认时长仍占 preferences.txt 第 7 行，与本轮计时独立。保留已废弃的第 11 行展开标记占位，避免动作、日程、角色偏好错位。
 src/UI/AppearanceDialog.cs：角色小屋分为形象与大小、动作与特效两页。先装配控件，再按桌宠所在屏幕的工作区定位。只滚动中间内容，保留顶部导航和底部完成按钮。人物移动时按上次实际位置跟随并限制在屏幕工作区，调节缩放时保持小屋稳定。
 src/Properties/AssemblyInfo.cs：程序名称及版本等程序集信息。
 src/UI/Themes/：DialogTheme.cs 和 DialogTheme.xaml 统一窗口控件、提示弹窗和折叠区的风格。ToolTip 使用隐式主题样式，深色圆角背景、粉色边框、浅色文字及长文本自动换行。
-src/Chat/：模型客户端、会话状态、存储、配置、气泡、完整窗口、消息列表，各自独立职责。
-src/Chat/ThoughtBubbleView.cs：独立矢量云朵视图，三种轮廓和六种短文案/颜文字，每轮随机且不与上一轮重复；含耳朵整体约 216×160 DIPs。云朵顶部留 16 DIPs 给猫耳，左耳星星为非交互装饰，右耳叉号保留 24×24 DIPs 点击范围。ChatTheme.xaml 的 ThoughtButton / ThoughtEarClose 统一重试与关闭的粉色、悬停/按下和键盘焦点样式。思考时只显示收起按钮；20 秒后改为仍在等待的提示，不误报失败。失败显示“呃呃呃~宕机了 (×﹏×)”及简短原因，增加重试，完整原因放在主题悬停提示和辅助阅读文本中。等待圆点沿用气泡定时器，失败后停表且常驻至用户操作。
-src/Chat/ChatBubbleWindow.cs：思考/失败状态切换云朵视图，输入/回复保留原面板。每轮进入思考时抽取外观，移动、刷新和到时提醒恢复保持同一外观；先测量新内容，再定位，避免使用上一面板的高度。ChatPlacement 对思考和失败均优先在整幅立绘顶部上方放置，空间不足时尝试左右上方，以头部上半身保护区域避免遮挡；窄屏两侧都不足时避到保护区下方。
-src/Chat/ChatSession.cs：请求版本隔离迟到结果；Stopwatch 提供当前请求等待时长，不因 UI 隐藏或刷新归零。配置的取消期限与请求任务并行等待，底层不响应取消时也能及时结束 UI 等待；只观察迟到异常，不接纳迟到结果。失败保留输入，不追加历史。ChatException.Summary 提供简短安全原因，Message 保留完整用户可读原因；不显示服务端原始响应或密钥。
-src/Pet/PetWindow.Development.cs：临时开发菜单与生命周期接入，角色右键及托盘提供四种思考框预览和关闭入口；随机样式下按“云朵 1／2／3 → 文案”指定外观，另保留“随机换一款”。菜单读取 ThoughtBubbleView 的同一份只读文案与轮廓数量，无需维护第二份清单。DevelopmentPreviewEnabled 改为 false 可集中隐藏两处入口。独立字段持有一个预览窗口，重复选择复用实例；真实提醒、特效预览、主动进入聊天或退出时关闭，不更改正在运行的倒计时。
-src/Chat/ThoughtPreviewWindow.cs：不依赖 ChatSession、模型客户端或存储的离线预览宿主，复用 ThoughtBubbleView 和 ChatPlacement。可传入指定轮廓与文案索引，仅影响预览，不保存为聊天设置；正式聊天省略索引继续随机。正常思考仅运行圆点动画，其他状态立即静态展示；预览中的重试只切换样式，提示文字明确不发送请求。跟随角色移动/缩放/换立绘与层级，关闭时停止计时器、撤销待执行定位并解除事件订阅。ThoughtBubbleView 将文字与圆点编组，在云朵主体区域内居中；有底部提示的状态缩小居中区域，避免与提示和重试重叠。
-src/Chat/ChatContext.cs：统一组织人设、近期消息、电脑当前时间和历史时间轴，按时区标记跨天间隔；不在空闲时轮询模型。
+src/Chat/ 保留聊天控制器、存储模型、迁移及样式入口。Session/ChatSession.cs 管理会话和配置，共用一份状态。Messages、Memory、Opening、Sync 四个分文件分别组织收发、记忆、搭话和备份同步。
+src/Chat/Memory/、Proactive/、Sync/ 保存对应业务逻辑。窗口位于 UI/，可复用面板位于 UI/Panels/。
+Tests/ 按 Pet、UI、Chat、Reminders、Agents 分组。常规检查以文件名查找，新增用例要保持文件名唯一并在 scripts/Test.ps1 注册。额外探针使用 -ProbeSource 指定文件路径。
+src/Chat/UI/ThoughtBubbleView.cs：独立矢量云朵视图，三种轮廓和六种短文案/颜文字，每轮随机且不与上一轮重复；含耳朵整体约 216×160 DIPs。云朵顶部留 16 DIPs 给猫耳，左耳星星为非交互装饰，右耳叉号保留 24×24 DIPs 点击范围。ChatTheme.xaml 的 ThoughtButton / ThoughtEarClose 统一重试与关闭的粉色、悬停/按下和键盘焦点样式。思考时只显示收起按钮；20 秒后改为仍在等待的提示，不误报失败。失败显示“呃呃呃~宕机了 (×﹏×)”及简短原因，增加重试，完整原因放在主题悬停提示和辅助阅读文本中。等待圆点沿用气泡定时器，失败后停表且常驻至用户操作。
+src/Chat/UI/ChatBubbleWindow.cs：思考/失败状态切换云朵视图，输入/回复保留原面板。每轮进入思考时抽取外观，移动、刷新和到时提醒恢复保持同一外观；先测量新内容，再定位，避免使用上一面板的高度。ChatPlacement 对思考和失败均优先在整幅立绘顶部上方放置，空间不足时尝试左右上方，以头部上半身保护区域避免遮挡；窄屏两侧都不足时避到保护区下方。
+src/Chat/Session/ChatSession.Messages.cs：请求版本隔离迟到结果；Stopwatch 提供当前请求等待时长，不因 UI 隐藏或刷新归零。配置的取消期限与请求任务并行等待，底层不响应取消时也能及时结束 UI 等待；只观察迟到异常，不接纳迟到结果。失败保留输入，不追加历史。ChatException.Summary 提供简短安全原因，Message 保留完整用户可读原因；不显示服务端原始响应或密钥。
+src/Pet/Window/PetWindow.Development.cs：临时开发菜单与生命周期接入，角色右键及托盘提供四种思考框预览和关闭入口；随机样式下按“云朵 1／2／3 → 文案”指定外观，另保留“随机换一款”。菜单读取 ThoughtBubbleView 的同一份只读文案与轮廓数量，无需维护第二份清单。DevelopmentPreviewEnabled 改为 false 可集中隐藏两处入口。独立字段持有一个预览窗口，重复选择复用实例；真实提醒、特效预览、主动进入聊天或退出时关闭，不更改正在运行的倒计时。
+src/Chat/UI/ThoughtPreviewWindow.cs：不依赖 ChatSession、模型客户端或存储的离线预览宿主，复用 ThoughtBubbleView 和 ChatPlacement。可传入指定轮廓与文案索引，仅影响预览，不保存为聊天设置；正式聊天省略索引继续随机。正常思考仅运行圆点动画，其他状态立即静态展示；预览中的重试只切换样式，提示文字明确不发送请求。跟随角色移动/缩放/换立绘与层级，关闭时停止计时器、撤销待执行定位并解除事件订阅。ThoughtBubbleView 将文字与圆点编组，在云朵主体区域内居中；有底部提示的状态缩小居中区域，避免与提示和重试重叠。
+src/Chat/Session/ChatContext.cs：统一组织人设、近期消息、电脑当前时间和历史时间轴，按时区标记跨天间隔；不在空闲时轮询模型。
 src/Infrastructure/AppResources.cs：统一加载、缓存 XAML 主题和冻结图片。
 src/Infrastructure/OwnedWindowLayers.cs：同步整个附属窗口树。先统一 WPF/原生置顶状态，再按父子顺序把窗口放到所属窗口上方；取消置顶不能替代实际退到底层。用于主动层级切换、到时/预览及结束后的恢复，聊天重新显示后再次同步；包括计时框、形象选择及嵌套聊天设置。不改变窗口可见性、坐标、焦点或输入内容，不在计时刷新时重复调用。
 src/UI/AlertEffectsWindow.cs：独立特效窗口；粒子用渲染位移更新，避免逐帧重排布局。
 Assets/Characters/<角色ID>/：按角色保存立绘、逐动作图层、制作源件和预览。Assets/Shared/ 存放跨角色共用资源。目录说明见 Assets/Characters/README.md。
 Tests/：验证源码；不存放生成的测试 EXE。
-Tests/Reminders/ 集中放置调度与存储、日程窗口、重启可靠性、提醒交互和可选聊天接口五组检查。scripts/TestReminders.ps1 执行全部专项，日志在 build/reminder-tests/<本次运行>/test.log，截图和测试日程在对应检查的子目录。窗口检查通过 Tests/CheckDesktop.cs 在独立 Win32 桌面执行，可直接断言正式程序的原生置顶和恢复。其他窗口回归也可给 scripts/Test.ps1 加上 -IsolatedDesktop。
+Tests/Reminders/ 集中放置调度与存储、日程窗口、重启可靠性、提醒交互和可选聊天接口等检查。scripts/TestReminders.ps1 执行全部专项，日志在 build/reminder-tests/<本次运行>/test.log，截图和测试日程在对应检查的子目录。窗口检查通过 Tests/CheckDesktop.cs 在独立 Win32 桌面执行，可直接断言正式程序的原生置顶和恢复。其他窗口回归也可给 scripts/Test.ps1 加上 -IsolatedDesktop。
 
 tools/Compile.Common.ps1：唯一编译资源/引用/源码清单和受限构建目录清理。
 tools/Compile.Shader.ps1：调用 Windows 的 d3dcompiler_47.dll 编译 PS 2.0 混合着色器，336 字节结果嵌入 EXE；运行时无编译步骤、无新增安装依赖。该着色器兼容 WPF 软件渲染。
@@ -45,12 +47,12 @@ dist/：2026-11-14 重新生成的当前 1.0.0 安装包、使用说明和校验
 
 事件提醒模块
 src/Reminders/ReminderEvent.cs 保存事件身份、本地时段、档位与回应进度。ReminderSchedule.cs 接受指定时钟和时区，仅在展示时记下已消费的提醒点。ReminderStore.cs 原子更新 Reminders/events.json，并重建 Days 中以日期命名的文本。DSH 交接版的 v1 JSON 可直接读取。
-src/Pet/PetWindow.Reminders.cs 在启动时和每 10 秒检查一次到期事件。一次展示一项，确认后重新计算其余事件的最新提醒点。倒计时响铃期间等待，正在运行的倒计时继续走时。修改日程时段或提醒规则会重新安排，修改标题则保留当前进度。
-src/Reminders/ReminderStore.History.cs 管理 history.json，首次归档时生成。每项保留 ID、时段、提醒进度、首次归档时间和完成情况。同一把写锁下先更新历史，再移出 events.json。尚有结束询问或稍后提醒的事件先保留调度记录，回应后更新历史。历史写入失败会保全活动记录并重试。
+src/Pet/Window/PetWindow.Reminders.cs 在启动时和每 10 秒检查一次到期事件。一次展示一项，确认后重新计算其余事件的最新提醒点。倒计时响铃期间等待，正在运行的倒计时继续走时。修改日程时段或提醒规则会重新安排，修改标题则保留当前进度。
+src/Reminders/Storage/ReminderStore.History.cs 管理 history.json，首次归档时生成。每项保留 ID、时段、提醒进度、首次归档时间和完成情况。同一把写锁下先更新历史，再移出 events.json。尚有结束询问或稍后提醒的事件先保留调度记录，回应后更新历史。历史写入失败会保全活动记录并重试。
 恢复提前完成的日程也由 ReminderStore.History.cs 处理，沿用 events.json 和 history.json。恢复时先把原事件及待撤销的历史 ID 一同写入活动文件，再清理对应历史；若中断，重启后接续。原定结束时刻起，历史只供查阅。
-src/UI/ReminderDialog.List.cs 管理近期列表、到期刷新及全部日程和历史日程侧栏的开合。默认展示数量保存在 preferences.txt 第 14 行，旧配置默认 3 项。src/UI/ReminderDateTimeInput.cs 管理日期和时间的固定分隔符、分段输入、方向键及粘贴。
-src/UI/ReminderDialog.History.cs 管理历史侧栏中的归档排序、分批显示及条目详情，读取现有 history.json。提前完成的日程可在展开详情中恢复，按钮在原定结束时刻消失。
-src/UI/ReminderDialog.cs 管理表单、日历输入、定点时刻跟随和回车保存。ReminderBubbleWindow.cs 显示提示并收取回应。附属窗口沿用计时设置的定位与角色层级，效果复用倒计时的视觉和声音配置。
+src/UI/Reminders/ReminderDialog.List.cs 管理近期列表、到期刷新及全部日程和历史日程侧栏的开合。默认展示数量保存在 preferences.txt 第 14 行，旧配置默认 3 项。src/UI/Reminders/ReminderDateTimeInput.cs 管理日期和时间的固定分隔符、分段输入、方向键及粘贴。
+src/UI/Reminders/ReminderDialog.History.cs 管理历史侧栏中的归档排序、分批显示及条目详情，读取现有 history.json。提前完成的日程可在展开详情中恢复，按钮在原定结束时刻消失。
+src/UI/Reminders/ReminderDialog.cs 管理表单、日历输入、定点时刻跟随和回车保存。ReminderBubbleWindow.cs 显示提示并收取回应。附属窗口沿用计时设置的定位与角色层级，效果复用倒计时的视觉和声音配置。
 
 日常操作（PowerShell，在本目录执行）
   .\scripts\Build.ps1                 编译到 bin；运行中的 EXE 会被占用，日常更新用下一条。
@@ -64,9 +66,9 @@ src/UI/ReminderDialog.cs 管理表单、日历输入、定点时刻跟随和回�
   .\scripts\Test.ps1 -Checks ThoughtPreviewCheck   验证右键/托盘四种预览、重复换样式、模拟重试、关闭与退出清理；确认不创建聊天数据、不改倒计时/偏好/已有草稿，检查移动缩放换立绘、原生层级及提醒优先级。
   .\scripts\Test.ps1 -Checks TimerInputCheck   验证方向键、默认时长保存/清除、重启恢复、旧配置兼容和保存失败反馈。
   .\scripts\Test.ps1 -Checks AlertCheck -AlertWaitSeconds 75   实际等待 75 秒验证后台提醒；同时检查隐藏、最小化、移出屏幕、层级重排及确认点击。
-  .\scripts\Test.ps1 -KeepArtifacts    调试时保留截图和测试产物；检查完后运行 scripts/Clean.ps1。
+  .\scripts\Test.ps1 -KeepArtifacts    调试时保留截图和测试产物。
   .\scripts\Clean.ps1 -WhatIf          预览清理。
-  .\scripts\Clean.ps1                  清理 build，不删除 bin、源码、Assets 或个人配置。
+  .\scripts\Clean.ps1                  只删除前一天及更早的测试编译文件，保留截图、日志、回滚程序和个人配置。
   .\scripts\BuildInstaller.ps1        手动生成安装包，并清理打包工作目录。
   .\scripts\BuildInstaller.ps1 -ShareZip    只有需要 ZIP 时才额外生成分享 ZIP。
 
