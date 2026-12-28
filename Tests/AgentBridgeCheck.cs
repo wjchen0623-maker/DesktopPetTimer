@@ -52,11 +52,30 @@ internal static class AgentBridgeCheck
         }
     }
 
-    private static void CheckCodexShell()
+    private static string ExportFromQuotedPath()
+    {
+        // Use the actual entry assembly path, including PowerShell's single-quote escape.
+        var folder = Directory.CreateDirectory(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "O'Brien Test"));
+        var copy = Path.Combine(folder.FullName, "Desktop Pet.exe");
+        File.Copy(Assembly.GetExecutingAssembly().Location, copy);
+        var start = new ProcessStartInfo(copy, "--export-test-hooks") {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+            StandardOutputEncoding = Encoding.UTF8, RedirectStandardError = true
+        };
+        using (var child = Process.Start(start))
+        {
+            var output = child.StandardOutput.ReadToEndAsync();
+            if (!child.WaitForExit(5000) || child.ExitCode != 0 || !output.Wait(2000))
+                throw new Exception("Cannot export hooks from the relocated test executable");
+            return output.Result;
+        }
+    }
+
+    private static void CheckCodexShell(string configuration, bool relocated)
     {
         // Launch the exported command exactly as PowerShell receives it. Calling
         // the EXE directly would miss quoting and stdin forwarding regressions.
-        var config = (Map)new JavaScriptSerializer().DeserializeObject(AgentHook.Configuration("Codex"));
+        var config = (Map)new JavaScriptSerializer().DeserializeObject(configuration);
         var events = (Map)config["hooks"];
         var names = new[] { "UserPromptSubmit", "PermissionRequest", "Stop", "Interrupt" };
         var phases = new[] { AgentPhase.Working, AgentPhase.Permission, AgentPhase.Finished, AgentPhase.Interrupted };
@@ -65,6 +84,8 @@ internal static class AgentBridgeCheck
         {
             var rule = (Map)((object[])events[names[i]])[0];
             var handler = (Map)((object[])rule["hooks"])[0];
+            if (relocated && !((string)handler["command"]).Contains("/O''Brien Test/Desktop Pet.exe' --agent-hook Codex"))
+                throw new Exception("The exported command did not quote the relocated executable");
             var start = new ProcessStartInfo(shell, "-NoProfile -NonInteractive -Command \"" + handler["command"] + "\"") {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
                 RedirectStandardOutput = true, RedirectStandardError = true
@@ -76,7 +97,8 @@ internal static class AgentBridgeCheck
                 AgentSignal signal;
                 Require(child.WaitForExit(5000) && child.ExitCode == 0 &&
                     Received.TryTake(out signal, 2000) && signal.Phase == phases[i] && signal.Source == "Codex",
-                    "Exported PowerShell hook receives stdin: " + names[i]);
+                    (relocated ? "Spaces and apostrophe" : "Standard path") +
+                    " - exported PowerShell hook receives stdin: " + names[i]);
             }
         }
     }
@@ -92,6 +114,11 @@ internal static class AgentBridgeCheck
 
     private static void Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--export-test-hooks")
+        {
+            Console.Write(AgentHook.Configuration("Codex"));
+            return;
+        }
         if (AgentHook.TryHandle(args)) return;
         Environment.SetEnvironmentVariable("PET_AGENT_TEST_CHANNEL", Guid.NewGuid().ToString("N"));
         Require(!AgentHook.TryHandle(new[] { "--resume-until" }), "ordinary startup unaffected");
@@ -116,7 +143,8 @@ internal static class AgentBridgeCheck
         using (var listener = new AgentListener(Received.Add))
         {
             listener.Start();
-            CheckCodexShell();
+            CheckCodexShell(AgentHook.Configuration("Codex"), false);
+            CheckCodexShell(ExportFromQuotedPath(), true);
             for (int i = 0; i < 50; i++)
             {
                 AgentSignal signal;
