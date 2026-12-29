@@ -99,6 +99,8 @@ internal static class AngryAnimationCheck
         }
         Call(pet, "SetAppearance", PetAppearance.All[0]);
         Require(!animator.IsPlaying && Get(pet, "actionCue") == null && ReferenceEquals(sprite.Source, PetAppearance.All[0].Image), "Appearance switch cancels frame and cue");
+        foreach (var action in pose.IdleActions)
+            Require(Get(action, "clip") == null, "Previous pose released its cached clip: " + action.Id);
         Call(pet, "SetAppearance", pose);
         Call(pet, "PreviewIdleAction", pose.IdleActions[1]); CheckRunner.Until(() => Get(pet, "actionCue") != null, "Missing preview cue");
         pet.WindowState = WindowState.Minimized; Pump(20);

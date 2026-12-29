@@ -280,6 +280,12 @@ internal sealed partial class PetWindow : Window
         CancelIdleAnimation();
         ClearAgentCue();
         selected.Arrange(sprite, screen, digits, 280, 420, 10);
+        if (appearance != selected)
+        {
+            // Keep repeated actions warm only while their pose is in use.
+            foreach (var action in appearance.IdleActions) action.ReleaseClip();
+            if (poseRenderer != null) poseRenderer.ReleaseLayers();
+        }
         appearance = selected;
         lastLooks[selected.Character.id] = selected.Id;
         if (appearanceDialog != null) appearanceDialog.ReflectSelection(selected);

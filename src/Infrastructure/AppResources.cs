@@ -6,6 +6,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Markup;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 internal static class AppResources
 {
@@ -16,6 +17,8 @@ internal static class AppResources
     // another window holding a frame must still get the same frozen instance.
     [ThreadStatic] private static Dictionary<string, WeakReference<BitmapSource>> artwork;
     [ThreadStatic] private static List<BitmapSource> recent;
+    [ThreadStatic] private static DispatcherTimer expireRecent;
+    [ThreadStatic] private static int decodedSinceSweep;
     private const int RecentLimit = 4;
     private static readonly ConcurrentDictionary<string, Func<BitmapSource, BitmapSource>> layers =
         new ConcurrentDictionary<string, Func<BitmapSource, BitmapSource>>();
@@ -46,7 +49,7 @@ internal static class AppResources
         if (images.TryGetValue(key, out value)) return value;
         WeakReference<BitmapSource> entry;
         if (artwork != null && artwork.TryGetValue(key, out entry) && entry.TryGetTarget(out value))
-            return Remember(value);
+            return expireRecent.IsEnabled ? Remember(value) : value;
         using (Stream stream = Open(name))
         {
             if (name.EndsWith(".ico", StringComparison.OrdinalIgnoreCase))
@@ -70,15 +73,41 @@ internal static class AppResources
         {
             if (artwork == null) artwork = new Dictionary<string, WeakReference<BitmapSource>>();
             artwork[key] = new WeakReference<BitmapSource>(value);
+            ScheduleReclaim();
             return Remember(value);
         }
         images.Add(key, value);
         return value;
     }
 
+    // Most WPF pixel storage is native. CLR heap activity alone can leave
+    // hundreds of MiB awaiting collection after a tour of the gallery.
+    private static void ScheduleReclaim()
+    {
+        if (expireRecent == null)
+        {
+            recent = new List<BitmapSource>(RecentLimit);
+            expireRecent = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+            expireRecent.Tick += delegate
+            {
+                expireRecent.Stop();
+                recent.Clear();
+                // Skip a lone startup image. Count isolated loads across bursts.
+                if (decodedSinceSweep < 2) return;
+                decodedSinceSweep = 0;
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, false);
+            };
+        }
+        expireRecent.Stop();
+        expireRecent.Start();
+        // Eight new 1024x1536 textures alone represent 48 MiB. Request
+        // background collection only on misses, never on animation ticks.
+        if (++decodedSinceSweep % 8 == 0)
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, false);
+    }
+
     private static BitmapSource Remember(BitmapSource value)
     {
-        if (recent == null) recent = new List<BitmapSource>(RecentLimit);
         if (recent.Count > 0 && ReferenceEquals(recent[recent.Count - 1], value)) return value;
         recent.Remove(value);
         if (recent.Count == RecentLimit) recent.RemoveAt(0);

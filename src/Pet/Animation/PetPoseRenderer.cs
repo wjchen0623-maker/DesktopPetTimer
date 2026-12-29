@@ -110,6 +110,8 @@ internal sealed class PetPoseRenderer
             moved[i] = new Point(p.X * 1024, p.Y * 1536);
         }
     }
+    internal void ReleaseLayers() { layers = null; }
+
     internal void Hide()
     {
         IsVisible = false; backImage.ImageSource = frontImage.ImageSource = null;

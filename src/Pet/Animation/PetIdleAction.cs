@@ -5,13 +5,15 @@ using System.Collections.Generic;
 internal sealed class PetIdleAction
 {
     internal readonly string Id, Label;
-    private readonly Lazy<PetIdleClip> clip;
-    internal PetIdleClip Clip { get { return clip.Value; } }
+    private readonly Func<PetIdleClip> load;
+    private PetIdleClip clip;
+    internal PetIdleClip Clip { get { return clip ?? (clip = load()); } }
+    internal void ReleaseClip() { clip = null; }
 
     internal PetIdleAction(string id, string label, Func<PetIdleClip> load)
     {
         Id = id; Label = label;
-        clip = new Lazy<PetIdleClip>(load);
+        this.load = load;
     }
 
     internal static PetIdleAction Pick(IList<PetIdleAction> actions, Random random, PetIdleAction previous)

@@ -27,12 +27,10 @@ internal static class ResourceCheck
             }
             var visible = PetAppearance.All[0].Image;
             var portraits = PetAppearance.All.Select(LoadPortrait).ToArray();
-            // Only the test forces collection. A live sprite must survive eviction from the recent list.
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
+            // Exercise the real idle path without collecting on the test's behalf.
+            CheckRunner.Until(() => portraits.Count(p => p.IsAlive) <= 1,
+                "Inactive full-size artwork still retained after gallery browsing", 20000);
             int alive = portraits.Count(p => p.IsAlive);
-            Require(alive <= 5, "Unused full-size portraits remain pinned: " + alive);
             Require(ReferenceEquals(visible, PetAppearance.All[0].Image), "Visible artwork reused after cycling through other characters");
             Console.WriteLine("PASS cached icons, original-resolution artwork and release of unused portraits ({0}/{1} retained)", alive, portraits.Length);
 

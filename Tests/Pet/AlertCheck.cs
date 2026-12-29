@@ -133,13 +133,21 @@ internal static class AlertCheck
     {
         foreach (int seconds in new[] { 1, 2 })
         {
-            Call(pet, "SetAlertHoldSeconds", seconds);
+            Require((bool)Call(pet, "SetAlertHoldSeconds", seconds), "Cannot save hold duration");
             Expire(pet);
-            Click(sprite); Pump(seconds * 1000 - 300);
-            Require(pet.Topmost && Above(pet, cover) && !(bool)Get(pet, "alerting") &&
-                Get(pet, "effectsWindow") == null && Get(pet, "settingsDialog") == null,
-                "Confirmed timer stays in front without effects for " + seconds + " seconds");
-            CheckRunner.Until(() => !(bool)Get(pet, "holdingAfterAlert"), "Post-alert hold did not end");
+            var elapsed = Stopwatch.StartNew();
+            Click(sprite);
+            Require((bool)Get(pet, "holdingAfterAlert"), "Acknowledgement did not enter the hold");
+            CheckRunner.Until(() =>
+            {
+                if (!(bool)Get(pet, "holdingAfterAlert")) return true;
+                Require(pet.Topmost && Above(pet, cover), "Pet left foreground during hold at " + elapsed.ElapsedMilliseconds + " ms");
+                Require(!(bool)Get(pet, "alerting") && Get(pet, "effectsWindow") == null &&
+                    Get(pet, "settingsDialog") == null, "Acknowledgement left effects or opened the timer");
+                return false;
+            }, "Post-alert hold did not end", seconds * 1000 + 1500);
+            Require(elapsed.ElapsedMilliseconds >= seconds * 1000 - 40, "Hold ended early: " + elapsed.ElapsedMilliseconds);
+            Console.WriteLine("PASS {0}s foreground hold: {1} ms", seconds, elapsed.ElapsedMilliseconds);
             CheckAcknowledged(pet, cover);
         }
         Call(pet, "PreviewEffect"); Click(sprite); Pump(100);
