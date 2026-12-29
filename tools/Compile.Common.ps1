@@ -92,6 +92,7 @@ function Get-PetCompileInputs {
             }
         }
     }
+    & (Join-Path $ProjectRoot 'tools\Compile.Png.ps1') -ProjectRoot $ProjectRoot -Files $files
     $resources = @($files.Keys | Sort-Object | ForEach-Object { '/resource:' + $files[$_] + ',' + $_ })
     $resources += '/resource:' + $shader + ',PetCrossFade.ps'
     [pscustomobject]@{ Compiler = (Join-Path $framework 'csc.exe'); References = $references; Sources = $sources; Resources = $resources }

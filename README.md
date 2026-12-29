@@ -92,7 +92,7 @@ C# / WPF 桌面小程序，当前处于 **1.0.0 功能集成阶段**。人物采
 
 ## 成品与开发目录
 
-- **运行文件**：`bin/DesktopPetTimer.exe` 和同目录的 `.config`，约 36.7 MiB。图片资源已嵌入 EXE。
+- **运行文件**：`bin/DesktopPetTimer.exe` 和同目录的 `.config`，当前使用无损压缩构建约 53.6 MiB。图片资源已嵌入 EXE。
 - **源码**：`.cs`、`.xaml`、配置及脚本。C# 源码编译成 EXE 内的程序代码，运行时不需要原始 `.cs` 文件。
 - **工作目录**：包含源码、原始素材、测试、运行文件和本地 Git 历史。它可以大于运行程序。
 - **容量目标**：运行文件尽量不超过 60 MB；源码保持清晰、精简、可维护。Git 历史及开发资料不计入运行包目标。
@@ -102,6 +102,8 @@ C# / WPF 桌面小程序，当前处于 **1.0.0 功能集成阶段**。人物采
 ## 构建与验证
 
 需要 Windows 10 / 11、.NET Framework 4.8，以及 PowerShell 7。当前构建使用 Windows 自带的 .NET Framework C# 编译器，无需额外 NuGet 包。
+
+可选的发行版压缩：将 [OxiPNG 10.2.1 Windows x64](https://github.com/oxipng/oxipng/releases/download/v10.2.1/oxipng-10.2.1-x86_64-pc-windows-msvc.zip) 里的 `oxipng.exe` 放到 `build/tools/`。构建和测试会先核对工具的 SHA256，然后以 `--nx -o 3` 无损重压 PNG 副本，按原图哈希缓存到 `build/png-cache/`。不改变像素、尺寸或色深，重编码会移除失效的 caBX 来源元数据。原图保留在 Assets。没有该工具时仍可离线编译，直接嵌入原图。用户运行程序无需该工具。
 
 在项目目录执行：
 
